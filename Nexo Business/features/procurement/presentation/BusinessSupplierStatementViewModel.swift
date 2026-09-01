@@ -426,23 +426,3 @@ private extension String {
         isEmpty ? nil : self
     }
 }
-
-enum Business30RPGDSupplierStatementState: Equatable {
-    case idle
-    case loading
-    case ready(Business30RPGDSupplierStatementProjection)
-    case failed(String)
-}
-
-final class Business30RPGDSupplierStatementViewModel {
-    private let repository: any Business30RPGDProcurementAuthorityRepository
-    private(set) var state: Business30RPGDSupplierStatementState = .idle
-
-    init(repository: any Business30RPGDProcurementAuthorityRepository) { self.repository = repository }
-
-    func load(supplierId: String) async {
-        state = .loading
-        do { state = .ready(try await repository.loadSupplierStatement(supplierId: supplierId)) }
-        catch { state = .failed(String(describing: error)) }
-    }
-}

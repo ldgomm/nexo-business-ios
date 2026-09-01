@@ -27,12 +27,3 @@ protocol ReceivablesRepository: Sendable {
         request: CollectReceivableRequest
     ) async throws -> ReceivableCollectionResponse
 }
-
-protocol Business30RPGDReceivablesAuthorityRepository {
-    func loadReceivables() async throws -> [Business30RPGDReceivableProjection]
-    func loadReceivable(id: String) async throws -> Business30RPGDReceivableProjection
-    func submitCollection(
-        _ intent: Business30RPGDReceivableCollectionIntent,
-        identity: Business30RPGDCommandIdentity
-    ) async throws -> Business30RPGDReceivableCollectionOutcome
-}

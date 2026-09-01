@@ -1189,39 +1189,3 @@ private enum BusinessCapabilitiesFallbackResolver {
         )
     }
 }
-
-enum Business30RPGHProfileVocabulary {
-    static let retailProfileCode = "retail"
-    static let legacyRetailActivityCode = "retail_store"
-
-    static func normalised(_ value: String) -> String {
-        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    static func specialisedVerticalCode(_ value: String) -> String? {
-        switch normalised(value) {
-        case "vts", "technical_service", "technical-service": return "vts"
-        case "vres", "restaurant": return "vres"
-        case "vhlt", "health": return "vhlt"
-        case "vfit", "fitness": return "vfit"
-        default: return nil
-        }
-    }
-}
-
-extension BusinessVerticalContext {
-    var nexo30rpgHSpecialisedActiveVerticals: [BusinessActiveVertical] {
-        activeVerticals.filter { vertical in
-            Business30RPGHProfileVocabulary.normalised(vertical.status) == "active"
-                && Business30RPGHProfileVocabulary.specialisedVerticalCode(vertical.code) != nil
-        }
-    }
-
-    var nexo30rpgHContainsLegacyRetailVertical: Bool {
-        activeVerticals.contains {
-            let code = Business30RPGHProfileVocabulary.normalised($0.code)
-            return code == Business30RPGHProfileVocabulary.retailProfileCode
-                || code == Business30RPGHProfileVocabulary.legacyRetailActivityCode
-        }
-    }
-}

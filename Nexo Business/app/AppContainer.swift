@@ -33,7 +33,6 @@ class AppContainer: @unchecked Sendable {
     let supportNotificationsRepository: BusinessSupportNotificationsRepository
     let procurementRepository: BusinessProcurementRepository
     let financeControlRepository: any BusinessFinanceControlRepository
-    let accountingReviewRepository: any BusinessAccountingReviewRepository
 
     init(
         tokenStore: AuthTokenStoring,
@@ -60,8 +59,7 @@ class AppContainer: @unchecked Sendable {
         proformasRepository: BusinessProformasRepository,
         supportNotificationsRepository: BusinessSupportNotificationsRepository,
         procurementRepository: BusinessProcurementRepository,
-        financeControlRepository: any BusinessFinanceControlRepository = BusinessFinanceControlDeferredRepository(),
-        accountingReviewRepository: any BusinessAccountingReviewRepository = BusinessAccountingReviewDeferredRepository()
+        financeControlRepository: any BusinessFinanceControlRepository = BusinessFinanceControlDeferredRepository()
     ) {
         self.tokenStore = tokenStore
         self.selectionStore = selectionStore
@@ -88,7 +86,6 @@ class AppContainer: @unchecked Sendable {
         self.supportNotificationsRepository = supportNotificationsRepository
         self.procurementRepository = procurementRepository
         self.financeControlRepository = financeControlRepository
-        self.accountingReviewRepository = accountingReviewRepository
     }
 
     static func live(config: RuntimeConfig) -> AppContainer {
@@ -141,111 +138,6 @@ class AppContainer: @unchecked Sendable {
             supportNotificationsRepository: BusinessSupportNotificationsAPIRepository(apiClient: apiClient),
             procurementRepository: BusinessProcurementAPIRepository(apiClient: apiClient),
             financeControlRepository: BusinessFinanceControlAPIRepository(apiClient: apiClient),
-            accountingReviewRepository: BusinessAccountingReviewAPIRepository(apiClient: apiClient),
-        )
-    }
-}
-
-struct Business30RPGERepositoryBundle {
-    let workforce: any BusinessWorkforceRepository
-    let payrollReview: any BusinessPayrollReviewRepository
-}
-
-enum Business30RPGERepositoryFactory {
-    static func make(
-        workforceTransport: @escaping BusinessWorkforceAPIRepository.Transport,
-        payrollTransport: @escaping BusinessPayrollReviewAPIRepository.Transport
-    ) -> Business30RPGERepositoryBundle {
-        .init(
-            workforce: BusinessWorkforceAPIRepository(transport: workforceTransport),
-            payrollReview: BusinessPayrollReviewAPIRepository(transport: payrollTransport)
-        )
-    }
-}
-
-struct Business30RPGFRepositoryBundle {
-    let logistics: any Business30RPGFLogisticsRepository
-    let transport: any Business30RPGFTransportRepository
-    let commercialImports: any Business30RPGFCommercialImportRepository
-    let production: any Business30RPGFProductionRepository
-}
-
-extension AppContainer {
-    static func nexo30rpgFRepositories(transport: @escaping Business30RPGFHTTPTransport) -> Business30RPGFRepositoryBundle {
-        Business30RPGFRepositoryBundle(
-            logistics: BusinessLogisticsAPIRepository(transport: transport),
-            transport: BusinessTransportAPIRepository(transport: transport),
-            commercialImports: BusinessCommercialImportAPIRepository(transport: transport),
-            production: BusinessProductionAPIRepository(transport: transport)
-        )
-    }
-}
-
-struct Business30RPGGRepositoryBundle {
-    let foundations: any Business30RPGGFoundationOperationsRepository
-}
-
-extension AppContainer {
-    static func nexo30rpgGRepositories(transport: @escaping Business30RPGFHTTPTransport) -> Business30RPGGRepositoryBundle {
-        Business30RPGGRepositoryBundle(foundations: BusinessFoundationOperationsAPIRepository(transport: transport))
-    }
-}
-
-struct Business30RPGHRepositoryBundle {
-    let retailProfile: any BusinessRetailProfileRepository
-}
-
-extension AppContainer {
-    static func nexo30rpgHRepositories(transport: @escaping Business30RPGFHTTPTransport) -> Business30RPGHRepositoryBundle {
-        Business30RPGHRepositoryBundle(retailProfile: BusinessRetailProfileAPIRepository(transport: transport))
-    }
-}
-struct BusinessCommandSecurityBundle {
-    let policy: BusinessCommandSecurityPolicy
-    let repository: BusinessCommandSecurityAPIRepository
-
-    @MainActor
-    func makeCoordinator() -> BusinessOperationSecurityCoordinator {
-        BusinessOperationSecurityCoordinator(repository: repository)
-    }
-}
-
-extension AppContainer {
-    static func commandSecurityBundle(
-        transport: @escaping BusinessCommandSecurityTransport
-    ) -> BusinessCommandSecurityBundle {
-        let policy = BusinessCommandSecurityPolicy()
-        return BusinessCommandSecurityBundle(
-            policy: policy,
-            repository: BusinessCommandSecurityAPIRepository(transport: transport, policy: policy)
-        )
-    }
-}
-
-struct BusinessReportsComposition {
-    let repository: any BusinessReportsRepository
-    let accessPolicy: BusinessReportAccessPolicy
-
-    init(
-        repository: any BusinessReportsRepository,
-        accessPolicy: BusinessReportAccessPolicy = BusinessReportAccessPolicy()
-    ) {
-        self.repository = repository
-        self.accessPolicy = accessPolicy
-    }
-
-    @MainActor
-    func makeViewModels() -> (
-        reports: BusinessReportsViewModel,
-        dailyFinance: DailyFinanceViewModel,
-        drillDown: ReportDrillDownViewModel,
-        export: ReportExportViewModel
-    ) {
-        (
-            BusinessReportsViewModel(repository: repository),
-            DailyFinanceViewModel(repository: repository),
-            ReportDrillDownViewModel(repository: repository),
-            ReportExportViewModel(repository: repository)
         )
     }
 }

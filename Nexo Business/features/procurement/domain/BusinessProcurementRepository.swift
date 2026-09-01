@@ -326,13 +326,3 @@ protocol BusinessProcurementRepository: Sendable {
         expectedSourceVersion: Int64
     ) async throws
 }
-
-protocol Business30RPGDProcurementAuthorityRepository {
-    func loadPurchaseOrders() async throws -> [Business30RPGDPurchaseOrderProjection]
-    func submitPurchaseOrder(_ intent: Business30RPGDPurchaseOrderIntent, identity: Business30RPGDCommandIdentity) async throws -> Business30RPGDPurchaseOrderProjection
-    func loadReceipts() async throws -> [Business30RPGDPurchaseReceiptProjection]
-    func submitReceipt(_ intent: Business30RPGDPurchaseReceiptIntent, identity: Business30RPGDCommandIdentity) async throws -> Business30RPGDPurchaseReceiptProjection
-    func loadPayables() async throws -> [Business30RPGDPayableProjection]
-    func loadSupplierStatement(supplierId: String) async throws -> Business30RPGDSupplierStatementProjection
-    func submitSupplierPayment(_ intent: Business30RPGDSupplierPaymentIntent, identity: Business30RPGDCommandIdentity) async throws -> Business30RPGDSupplierPaymentOutcome
-}

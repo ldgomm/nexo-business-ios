@@ -65,7 +65,7 @@ struct BusinessHomeView: View {
 
     private var sellTab: some View {
         NavigationStack {
-            if roleCapabilityNavigation.allows(.sales) {
+            if capabilityGate.canAccessSales {
                 SaleCartView(
                     viewModel: SaleCartViewModel(
                         organizationId: organizationId,
@@ -106,7 +106,7 @@ struct BusinessHomeView: View {
 
     private var todayTab: some View {
         NavigationStack {
-            if roleCapabilityNavigation.allows(.today) {
+            if capabilityGate.canAccessToday {
                 DailyClosureView(
                     viewModel: DailyClosureViewModel(
                         organizationId: organizationId,
@@ -143,7 +143,7 @@ struct BusinessHomeView: View {
 
     private var cashTab: some View {
         NavigationStack {
-            if roleCapabilityNavigation.allows(.cash) {
+            if capabilityGate.canAccessCash {
                 CashDashboardView(
                     viewModel: CashDashboardViewModel(
                         organizationId: organizationId,
@@ -172,7 +172,7 @@ struct BusinessHomeView: View {
 
     private var historyTab: some View {
         NavigationStack {
-            if roleCapabilityNavigation.allows(.history) {
+            if capabilityGate.canAccessHistory {
                 SalesHistoryView(
                     viewModel: SalesHistoryViewModel(
                         organizationId: organizationId,
@@ -253,14 +253,6 @@ struct BusinessHomeView: View {
                 Image(systemName: "ellipsis.circle")
             }
         }
-    }
-
-    private var roleCapabilityNavigation: BusinessRoleCapabilityNavigation {
-        BusinessRoleCapabilityNavigation(
-            capabilities: context.capabilities,
-            effectivePermissions: context.effectivePermissions,
-            verticalContext: context.verticals
-        )
     }
 
     private var capabilityGate: BusinessCapabilityGate {

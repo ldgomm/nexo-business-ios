@@ -92,13 +92,3 @@ enum InventoryRepositoryCapabilityError: LocalizedError {
         "La consulta individual de stock no está disponible."
     }
 }
-
-protocol Business30RPGDInventoryAuthorityRepository {
-    func loadWarehouses() async throws -> [Business30RPGDWarehouseProjection]
-    func loadInventory(warehouseId: String) async throws -> [Business30RPGDInventoryItemProjection]
-    func loadItem(id: String, warehouseId: String) async throws -> Business30RPGDInventoryItemProjection
-    func submit(
-        command: Business30RPGDInventoryCommand,
-        identity: Business30RPGDCommandIdentity
-    ) async throws -> Business30RPGDInventoryCommandOutcome
-}

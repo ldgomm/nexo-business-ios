@@ -412,10 +412,7 @@ class CashDashboardViewModel {
     }
 
     private func hasAnyPermission(_ candidates: [String]) -> Bool {
-        if permissions.contains("*") || permissions.contains("business.full_access") {
-            return true
-        }
-        return permissions.contains("*") || candidates.contains { permissions.contains($0) }
+        permissions.contains("*") || candidates.contains { permissions.contains($0) }
     }
 
     private func validateAmount(_ value: String, fieldName: String, allowsZero: Bool) -> Bool {
@@ -546,56 +543,4 @@ class CashDashboardViewModel {
         "cash.adjust",
         "business.cash.adjust"
     ]
-}
-
-enum BusinessCashAuthorityViewState: Equatable, Sendable {
-    case idle
-    case loading
-    case ready(BusinessCashWorkspaceProjection)
-    case failed(String)
-}
-
-@MainActor
-final class BusinessCashAuthorityViewModel {
-    private let repository: any BusinessCashAuthorityRepository
-    private(set) var state: BusinessCashAuthorityViewState = .idle
-    private(set) var lastSubmittedIdentity: BusinessCashCommandIdentity?
-
-    init(repository: any BusinessCashAuthorityRepository) {
-        self.repository = repository
-    }
-
-    var workspace: BusinessCashWorkspaceProjection? {
-        guard case .ready(let workspace) = state else { return nil }
-        return workspace
-    }
-
-    func load() async {
-        await execute { try await repository.loadWorkspace() }
-    }
-
-    func selectRegister(id: String) async {
-        await execute { try await repository.selectRegister(id: id) }
-    }
-
-    func submit(
-        intent: BusinessCashCommandIntent,
-        identity: BusinessCashCommandIdentity
-    ) async {
-        lastSubmittedIdentity = identity
-        await execute { try await repository.submit(intent: intent, identity: identity) }
-    }
-
-    private func execute(
-        _ operation: () async throws -> BusinessCashWorkspaceProjection
-    ) async {
-        state = .loading
-        do {
-            state = .ready(try await operation())
-        } catch let failure as BusinessCashAuthorityFailure {
-            state = .failed(failure.description)
-        } catch {
-            state = .failed("Cash authority is temporarily unavailable.")
-        }
-    }
 }

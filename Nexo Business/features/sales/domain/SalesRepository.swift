@@ -74,17 +74,3 @@ protocol SalesRepository: Sendable {
         request: CancelSaleRequest
     ) async throws -> CancelSaleResponse
 }
-
-// One command identity is created once and reused after an ambiguous response.
-struct BusinessSalesOrderCommandIdentity {
-    let requestId: String
-    let idempotencyKey: IdempotencyKey
-
-    static func make(prefix: String) -> BusinessSalesOrderCommandIdentity {
-        let key = IdempotencyKey.generate(prefix: prefix)
-        return BusinessSalesOrderCommandIdentity(requestId: key.rawValue, idempotencyKey: key)
-    }
-
-    func reusedForRetry() -> BusinessSalesOrderCommandIdentity { self }
-}
-

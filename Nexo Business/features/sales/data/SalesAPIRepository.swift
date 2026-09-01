@@ -649,24 +649,3 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         return headers
     }
 }
-
-// The existing sale-detail route transports the backend-owned order projection.
-extension BusinessSalesRoutes {
-    static func authoritativeSalesOrderProjection(saleId: String) -> String {
-        detail(saleId: saleId)
-    }
-}
-
-enum BusinessSalesOrderProjectionContract {
-    static let authority = "BACKEND_COMMERCE_F02_F03_F05"
-    static let optimisticRevisionRequired = true
-    static let retryMustReuseCommandIdentity = true
-}
-
-extension SalesAPIRepository: BusinessCommandSecurityParticipant {
-    static let commandSecurityBinding = BusinessCommandSecurityBinding(
-        feature: "sales_fulfilment",
-        requirement: .init(permission: "sales.mutate", capability: "sales"),
-        supportsMutation: true
-    )
-}

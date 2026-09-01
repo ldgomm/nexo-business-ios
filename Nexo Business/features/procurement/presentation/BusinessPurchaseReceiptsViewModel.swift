@@ -808,23 +808,3 @@ private extension String {
         isEmpty ? nil : self
     }
 }
-
-enum Business30RPGDPurchaseReceiptsState: Equatable {
-    case idle
-    case loading
-    case ready([Business30RPGDPurchaseReceiptProjection])
-    case failed(String)
-}
-
-final class Business30RPGDPurchaseReceiptsViewModel {
-    private let repository: any Business30RPGDProcurementAuthorityRepository
-    private(set) var state: Business30RPGDPurchaseReceiptsState = .idle
-
-    init(repository: any Business30RPGDProcurementAuthorityRepository) { self.repository = repository }
-
-    func load() async {
-        state = .loading
-        do { state = .ready(try await repository.loadReceipts()) }
-        catch { state = .failed(String(describing: error)) }
-    }
-}

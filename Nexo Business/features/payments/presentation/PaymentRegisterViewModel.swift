@@ -903,24 +903,6 @@ class PaymentRegisterViewModel {
     }
 
     private func handle(apiError: APIError) {
-        // NEXO_V26_PAYMENT_ERROR_DIAGNOSTIC_BEGIN
-        #if DEBUG
-        let reflectedFields = Mirror(reflecting: apiError).children.map { child in
-            "\(child.label ?? "_")=\(String(reflecting: child.value))"
-        }
-        let diagnostic = (["reflecting=\(String(reflecting: apiError))"] + reflectedFields)
-            .joined(separator: "\n") + "\n"
-        let diagnosticURL = FileManager.default.urls(
-            for: .cachesDirectory,
-            in: .userDomainMask
-        ).first?.appendingPathComponent("nexo_payment_400_diagnostic.txt")
-        if let diagnosticURL = diagnosticURL,
-           let diagnosticData = diagnostic.data(using: .utf8) {
-            try? diagnosticData.write(to: diagnosticURL, options: .atomic)
-        }
-        #endif
-        // NEXO_V26_PAYMENT_ERROR_DIAGNOSTIC_END
-
         errorMessage = humanMessage(for: apiError)
     }
 
@@ -970,10 +952,7 @@ class PaymentRegisterViewModel {
     }
 
     private func hasPermission(_ candidates: [String]) -> Bool {
-        if effectivePermissions.contains("*") || effectivePermissions.contains("business.full_access") {
-            return true
-        }
-        return effectivePermissions.contains("*") || candidates.contains { effectivePermissions.contains($0) }
+        effectivePermissions.contains("*") || candidates.contains { effectivePermissions.contains($0) }
     }
 
     private func isValidAmount(_ text: String) -> Bool {
@@ -1114,48 +1093,5 @@ private extension String {
     var nilIfBlank: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
-    }
-}
-
-enum BusinessPaymentCashAuthorityPolicy {
-    static func decide(
-        method: BusinessPaymentMethodKind,
-        orderId: String?,
-        soldByUserId: String?,
-        collectedByUserId: String?,
-        workspace: BusinessCashWorkspaceProjection?
-    ) -> BusinessPaymentCashAuthorityDecision {
-        switch method {
-        case .cash:
-            guard let workspace,
-                  let register = workspace.resolvedRegister,
-                  register.canCollect,
-                  let session = workspace.session,
-                  session.registerId == register.id,
-                  session.status == .open else {
-                return .denied("An authorised open cash session is required.")
-            }
-            return .authorised(
-                BusinessPaymentCashAttribution(
-                    orderId: orderId,
-                    soldByUserId: soldByUserId,
-                    collectedByUserId: collectedByUserId,
-                    registerId: register.id,
-                    cashSessionId: session.id
-                )
-            )
-        case .card, .transfer, .online:
-            return .authorised(
-                BusinessPaymentCashAttribution(
-                    orderId: orderId,
-                    soldByUserId: soldByUserId,
-                    collectedByUserId: collectedByUserId,
-                    registerId: nil,
-                    cashSessionId: nil
-                )
-            )
-        case .unknown(let value):
-            return .denied("Unknown payment method: \(value)")
-        }
     }
 }

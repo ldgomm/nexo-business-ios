@@ -555,23 +555,3 @@ private extension String {
         isEmpty ? nil : self
     }
 }
-
-enum Business30RPGDPurchaseOrdersState: Equatable {
-    case idle
-    case loading
-    case ready([Business30RPGDPurchaseOrderProjection])
-    case failed(String)
-}
-
-final class Business30RPGDPurchaseOrdersViewModel {
-    private let repository: any Business30RPGDProcurementAuthorityRepository
-    private(set) var state: Business30RPGDPurchaseOrdersState = .idle
-
-    init(repository: any Business30RPGDProcurementAuthorityRepository) { self.repository = repository }
-
-    func load() async {
-        state = .loading
-        do { state = .ready(try await repository.loadPurchaseOrders()) }
-        catch { state = .failed(String(describing: error)) }
-    }
-}

@@ -246,29 +246,3 @@ class ReceivableCollectionViewModel {
         return value.isEmpty ? nil : value
     }
 }
-
-enum Business30RPGDReceivableCollectionState: Equatable {
-    case idle
-    case submitting
-    case submitted(Business30RPGDReceivableCollectionOutcome)
-    case conflict(currentRevision: String)
-    case overAllocation
-    case failed(String)
-}
-
-final class Business30RPGDReceivableCollectionViewModel {
-    private let repository: any Business30RPGDReceivablesAuthorityRepository
-    private(set) var state: Business30RPGDReceivableCollectionState = .idle
-    private(set) var lastIdentity: Business30RPGDCommandIdentity?
-
-    init(repository: any Business30RPGDReceivablesAuthorityRepository) { self.repository = repository }
-
-    func submit(intent: Business30RPGDReceivableCollectionIntent, identity: Business30RPGDCommandIdentity) async {
-        lastIdentity = identity
-        state = .submitting
-        do { state = .submitted(try await repository.submitCollection(intent, identity: identity)) }
-        catch Business30RPGDAuthorityFailure.revisionConflict(let revision) { state = .conflict(currentRevision: revision) }
-        catch Business30RPGDAuthorityFailure.overAllocation { state = .overAllocation }
-        catch { state = .failed(String(describing: error)) }
-    }
-}

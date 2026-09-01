@@ -86,39 +86,3 @@ class ReceivablesAPIRepository: ReceivablesRepository, @unchecked Sendable {
         )
     }
 }
-
-enum Business30RPGDReceivablesRoutes {
-    static let receivables = "/api/v1/business/receivables"
-
-    static func receivable(_ id: String) -> String { "\(receivables)/\(id)" }
-    static func collections(_ id: String) -> String { "\(receivable(id))/collections" }
-}
-
-final class Business30RPGDReceivablesAPIRepository: Business30RPGDReceivablesAuthorityRepository {
-    typealias ListLoader = () async throws -> [Business30RPGDReceivableProjection]
-    typealias ItemLoader = (String) async throws -> Business30RPGDReceivableProjection
-    typealias CollectionSender = (Business30RPGDReceivableCollectionIntent, Business30RPGDCommandIdentity) async throws -> Business30RPGDReceivableCollectionOutcome
-
-    private let listLoader: ListLoader
-    private let itemLoader: ItemLoader
-    private let collectionSender: CollectionSender
-
-    init(listLoader: @escaping ListLoader, itemLoader: @escaping ItemLoader, collectionSender: @escaping CollectionSender) {
-        self.listLoader = listLoader
-        self.itemLoader = itemLoader
-        self.collectionSender = collectionSender
-    }
-
-    func loadReceivables() async throws -> [Business30RPGDReceivableProjection] { try await listLoader() }
-    func loadReceivable(id: String) async throws -> Business30RPGDReceivableProjection { try await itemLoader(id) }
-    func submitCollection(_ intent: Business30RPGDReceivableCollectionIntent, identity: Business30RPGDCommandIdentity) async throws -> Business30RPGDReceivableCollectionOutcome {
-        try await collectionSender(intent, identity)
-    }
-}
-extension ReceivablesAPIRepository: BusinessCommandSecurityParticipant {
-    static let commandSecurityBinding = BusinessCommandSecurityBinding(
-        feature: "receivables",
-        requirement: .init(permission: "receivables.mutate", capability: "receivables"),
-        supportsMutation: true
-    )
-}

@@ -443,10 +443,7 @@ class SaleDetailViewModel {
     }
 
     private func hasPermission(_ permissions: [String]) -> Bool {
-        if effectivePermissions.contains("*") || effectivePermissions.contains("business.full_access") {
-            return true
-        }
-        return effectivePermissions.contains("*") || permissions.contains { effectivePermissions.contains($0) }
+        effectivePermissions.contains("*") || permissions.contains { effectivePermissions.contains($0) }
     }
 
     private func handle(apiError: APIError) {
@@ -480,10 +477,3 @@ private extension BusinessSale {
         items.isEmpty
     }
 }
-
-extension SaleDetailViewModel {
-    var authoritativeSalesOrderProjection: BusinessSalesOrderProjection? {
-        sale?.orderFulfilmentProjection
-    }
-}
-

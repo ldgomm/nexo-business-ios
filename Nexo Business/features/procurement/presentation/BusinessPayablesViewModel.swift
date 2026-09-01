@@ -937,23 +937,3 @@ private extension String {
         }
     }
 }
-
-enum Business30RPGDPayablesState: Equatable {
-    case idle
-    case loading
-    case ready([Business30RPGDPayableProjection])
-    case failed(String)
-}
-
-final class Business30RPGDPayablesViewModel {
-    private let repository: any Business30RPGDProcurementAuthorityRepository
-    private(set) var state: Business30RPGDPayablesState = .idle
-
-    init(repository: any Business30RPGDProcurementAuthorityRepository) { self.repository = repository }
-
-    func load() async {
-        state = .loading
-        do { state = .ready(try await repository.loadPayables()) }
-        catch { state = .failed(String(describing: error)) }
-    }
-}

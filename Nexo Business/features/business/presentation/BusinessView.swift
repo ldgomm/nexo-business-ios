@@ -129,7 +129,7 @@ struct BusinessView: View {
             subtitle: "Lo que se usa durante el turno: vender, cobrar, revisar caja y cerrar el día."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 12) {
-                if roleCapabilityNavigation.allows(.sales) {
+                if capabilityGate.canAccessSales {
                     NavigationLink {
                         makeSaleCartView()
                     } label: {
@@ -151,7 +151,7 @@ struct BusinessView: View {
                     )
                 }
 
-                if roleCapabilityNavigation.allows(.cash) {
+                if capabilityGate.canAccessCash {
                     NavigationLink {
                         makeCashDashboardView(refreshOnAppear: true)
                     } label: {
@@ -173,7 +173,7 @@ struct BusinessView: View {
                     )
                 }
 
-                if roleCapabilityNavigation.allows(.history) {
+                if capabilityGate.canAccessHistory {
                     NavigationLink {
                         SalesHistoryView(
                             viewModel: SalesHistoryViewModel(
@@ -214,7 +214,7 @@ struct BusinessView: View {
                     )
                 }
 
-                if roleCapabilityNavigation.allows(.history) {
+                if capabilityGate.canAccessHistory {
                     NavigationLink {
                         UnpaidSalesListView(
                             viewModel: UnpaidSalesListViewModel(
@@ -254,7 +254,7 @@ struct BusinessView: View {
                     )
                 }
 
-                if roleCapabilityNavigation.allows(.today) {
+                if capabilityGate.canAccessToday {
                     NavigationLink {
                         makeDailyClosureView()
                     } label: {
@@ -292,7 +292,7 @@ struct BusinessView: View {
             subtitle: "Clientes, productos, cotizaciones, cartera e inventario."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 12) {
-                if roleCapabilityNavigation.allows(.customers) {
+                if capabilityGate.canAccessCustomers {
                     NavigationLink {
                         CustomerDirectoryView(
                             viewModel: CustomerDirectoryViewModel(
@@ -320,7 +320,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if roleCapabilityNavigation.allows(.sales) {
+                if capabilityGate.canAccessSales {
                     NavigationLink {
                         ProductsListView(
                             viewModel: ProductsListViewModel(
@@ -345,7 +345,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if roleCapabilityNavigation.allows(.sales) {
+                if capabilityGate.canAccessSales {
                     NavigationLink {
                         makeBusinessProformasView()
                     } label: {
@@ -367,7 +367,7 @@ struct BusinessView: View {
                     )
                 }
 
-                if roleCapabilityNavigation.allows(.receivables) {
+                if capabilityGate.canAccessReceivables {
                     NavigationLink {
                         ReceivablesListView(
                             viewModel: ReceivablesListViewModel(
@@ -396,7 +396,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if roleCapabilityNavigation.allows(.inventory) {
+                if capabilityGate.canAccessInventory {
                     NavigationLink {
                         makeInventoryDashboardView()
                     } label: {
@@ -687,36 +687,6 @@ struct BusinessView: View {
                         isDisabled: true
                     )
                 }
-                if accountingReviewAccessPolicy.canViewSurface {
-                    NavigationLink {
-                        BusinessAccountingReviewSurfaceView(
-                            scope: BusinessAccountingReviewScope(
-                                organizationId: organizationId,
-                                branchId: branchId,
-                                activityId: activityId
-                            ),
-                            effectivePermissions: permissions,
-                            repository: container.accountingReviewRepository
-                        )
-                    } label: {
-                        BusinessToolTile(
-                            title: "Revisión contable",
-                            subtitle: "Asientos, cierre y estados",
-                            systemImage: "books.vertical.fill",
-                            tint: .indigo
-                        )
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Revisión contable",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
-                }
-
             }
 
             BusinessInlineMessage(
@@ -1146,14 +1116,6 @@ struct BusinessView: View {
         }
     }
 
-    private var roleCapabilityNavigation: BusinessRoleCapabilityNavigation {
-        BusinessRoleCapabilityNavigation(
-            capabilities: context.capabilities,
-            effectivePermissions: context.effectivePermissions,
-            verticalContext: context.verticals
-        )
-    }
-
     private var capabilityGate: BusinessCapabilityGate {
         BusinessCapabilityGate(capabilities: context.capabilities)
     }
@@ -1168,10 +1130,6 @@ struct BusinessView: View {
 
     private var financeControlAccessPolicy: BusinessFinanceControlAccessPolicy {
         BusinessFinanceControlAccessPolicy(effectivePermissions: permissions)
-    }
-
-    private var accountingReviewAccessPolicy: BusinessAccountingReviewAccessPolicy {
-        BusinessAccountingReviewAccessPolicy(effectivePermissions: permissions)
     }
 
     private var procurementAccessPolicy: BusinessProcurementAccessPolicy {
@@ -1207,7 +1165,7 @@ struct BusinessView: View {
 
 
     private var canAccessOperationalExports: Bool {
-        guard roleCapabilityNavigation.allows(.today) || context.effectivePermissions.contains("*") else {
+        guard capabilityGate.canAccessToday || context.effectivePermissions.contains("*") else {
             return false
         }
 
@@ -1342,14 +1300,14 @@ private struct BusinessTechnicalStatusView: View {
             subtitle: "Qué pantallas y flujos puede usar este usuario en este negocio."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 8) {
-                technicalCapabilityRow("Ventas", enabled: roleCapabilityNavigation.allows(.sales))
-                technicalCapabilityRow("Hoy", enabled: roleCapabilityNavigation.allows(.today))
-                technicalCapabilityRow("Caja", enabled: roleCapabilityNavigation.allows(.cash))
-                technicalCapabilityRow("Historial", enabled: roleCapabilityNavigation.allows(.history))
-                technicalCapabilityRow("Ventas pendientes", enabled: roleCapabilityNavigation.allows(.history))
-                technicalCapabilityRow("Clientes", enabled: roleCapabilityNavigation.allows(.customers))
-                technicalCapabilityRow("Cuentas por cobrar", enabled: roleCapabilityNavigation.allows(.receivables))
-                technicalCapabilityRow("Inventario", enabled: roleCapabilityNavigation.allows(.inventory))
+                technicalCapabilityRow("Ventas", enabled: capabilityGate.canAccessSales)
+                technicalCapabilityRow("Hoy", enabled: capabilityGate.canAccessToday)
+                technicalCapabilityRow("Caja", enabled: capabilityGate.canAccessCash)
+                technicalCapabilityRow("Historial", enabled: capabilityGate.canAccessHistory)
+                technicalCapabilityRow("Ventas pendientes", enabled: capabilityGate.canAccessHistory)
+                technicalCapabilityRow("Clientes", enabled: capabilityGate.canAccessCustomers)
+                technicalCapabilityRow("Cuentas por cobrar", enabled: capabilityGate.canAccessReceivables)
+                technicalCapabilityRow("Inventario", enabled: capabilityGate.canAccessInventory)
                 technicalCapabilityRow("Comprobantes", enabled: canAccessElectronicDocumentVault)
                 technicalCapabilityRow("Exportaciones", enabled: canAccessOperationalExports)
                 technicalCapabilityRow("Equipo", enabled: canAccessTeamManagement)
@@ -1559,14 +1517,6 @@ private struct BusinessTechnicalStatusView: View {
         }
     }
 
-    private var roleCapabilityNavigation: BusinessRoleCapabilityNavigation {
-        BusinessRoleCapabilityNavigation(
-            capabilities: context.capabilities,
-            effectivePermissions: context.effectivePermissions,
-            verticalContext: context.verticals
-        )
-    }
-
     private var capabilityGate: BusinessCapabilityGate {
         BusinessCapabilityGate(capabilities: context.capabilities)
     }
@@ -1593,7 +1543,7 @@ private struct BusinessTechnicalStatusView: View {
     }
 
     private var canAccessOperationalExports: Bool {
-        guard roleCapabilityNavigation.allows(.today) || context.effectivePermissions.contains("*") else {
+        guard capabilityGate.canAccessToday || context.effectivePermissions.contains("*") else {
             return false
         }
 
@@ -1892,7 +1842,7 @@ private struct BusinessHeroCard: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color.accentColor .opacity(0.16),
+                    Color.black.opacity(0.16),
                     Color(.secondarySystemGroupedBackground)
                 ],
                 startPoint: .topLeading,
@@ -2125,45 +2075,5 @@ private struct BusinessIconBadge: View {
             .foregroundStyle(tint)
             .frame(width: 42, height: 42)
             .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-    }
-}
-
-struct Business30RPGHUnifiedOperationsHost<Content: View>: View {
-    let composition: BusinessRetailComposition
-    private let content: Content
-
-    init(composition: BusinessRetailComposition, @ViewBuilder content: () -> Content) {
-        self.composition = composition
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            content
-            if !composition.isEmpty {
-                BusinessRetailProfileSurfaceView(composition: composition)
-            }
-        }
-    }
-}
-
-extension BusinessView {
-    @ViewBuilder
-    static func nexo30rpgHRetailCompositionSurface(_ composition: BusinessRetailComposition) -> some View {
-        if !composition.isEmpty {
-            BusinessRetailProfileSurfaceView(composition: composition)
-        }
-    }
-}
-
-enum BusinessReportsDestinationResolver {
-    static let destinationIdentifier = "business.reports"
-
-    static func resolves(
-        destination: String,
-        context: BusinessReportSecurityContext
-    ) -> Bool {
-        destination == destinationIdentifier &&
-            BusinessReportsNavigationContract().isAvailable(context: context)
     }
 }
