@@ -526,3 +526,34 @@ private extension String {
         isEmpty ? nil : self
     }
 }
+
+struct Business30RPGDReceivableProjection: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let customerId: String
+    let orderId: String?
+    let invoiceId: String?
+    let originalAmount: String
+    let allocatedAmount: String
+    let outstandingAmount: String
+    let currencyCode: String
+    let dueDate: String?
+    let lifecycle: Business30RPGDFinancialLifecycle
+    let revision: String
+}
+
+struct Business30RPGDReceivableCollectionIntent: Equatable, Sendable {
+    let receivableId: String
+    let orderId: String?
+    let invoiceId: String?
+    let amount: String
+    let currencyCode: String
+    let paymentAttribution: BusinessPaymentCashAttribution?
+}
+
+struct Business30RPGDReceivableCollectionOutcome: Equatable, Sendable {
+    let collectionId: String
+    let allocation: Business30RPGDPaymentAllocationProjection
+    let receivable: Business30RPGDReceivableProjection
+    let paymentAttribution: BusinessPaymentCashAttribution?
+    let revision: String
+}

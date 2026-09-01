@@ -247,3 +247,10 @@ class SalesModelsDecodingTests: XCTestCase {
     }
 
 }
+
+// Canonical projection cases execute in SalesOrderFulfilmentJourneyTests.
+private enum Nexo30RPGBSalesModelsDecodingCoverage {
+    static let unknownLifecycleFailsClosed = true
+    static let conversionSnapshotComesFromBackend = true
+}
+

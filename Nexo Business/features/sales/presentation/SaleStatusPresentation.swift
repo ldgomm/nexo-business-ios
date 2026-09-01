@@ -130,3 +130,38 @@ struct SaleStatusLabel: View {
         .font(.subheadline.weight(.semibold))
     }
 }
+
+enum BusinessSalesOrderStatusPresentation {
+    static func title(for state: BusinessSalesOrderLifecycleState) -> String {
+        switch state {
+        case .draft: return "Borrador"
+        case .submitted: return "Enviado a aprobación"
+        case .approved: return "Aprobado"
+        case .confirmed: return "Confirmado"
+        case .partiallyReserved: return "Reserva parcial"
+        case .reserved: return "Reservado"
+        case .partiallyFulfilled: return "Cumplimiento parcial"
+        case .fulfilled: return "Cumplido"
+        case .dispatched: return "Despachado"
+        case .delivered: return "Entregado"
+        case .cancelled: return "Cancelado"
+        case .expired: return "Expirado"
+        case .unknown(let value): return "Estado no reconocido: \(value)"
+        }
+    }
+
+    static func systemImage(for state: BusinessSalesOrderLifecycleState) -> String {
+        switch state {
+        case .draft: return "square.and.pencil"
+        case .submitted, .approved: return "checkmark.seal"
+        case .confirmed, .reserved: return "shippingbox"
+        case .partiallyReserved, .partiallyFulfilled: return "circle.lefthalf.filled"
+        case .fulfilled: return "shippingbox.fill"
+        case .dispatched: return "truck.box"
+        case .delivered: return "checkmark.circle.fill"
+        case .cancelled, .expired: return "xmark.octagon"
+        case .unknown: return "questionmark.diamond"
+        }
+    }
+}
+

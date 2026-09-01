@@ -68,6 +68,7 @@ struct SaleDetailView: View {
                     heroSection(sale)
                     customerSection(sale)
                     itemsSection(sale)
+                    salesOrderFulfilmentSection(sale)
                     totalsSection(sale)
                     paymentSection(sale)
                     electronicDocumentSection(sale)
@@ -1327,3 +1328,65 @@ private struct SaleDetailEmptyState: View {
         )
     }
 }
+
+private extension SaleDetailView {
+    @ViewBuilder
+    func salesOrderFulfilmentSection(_ sale: BusinessSale) -> some View {
+        if let projection = sale.orderFulfilmentProjection {
+            SaleDetailCard(
+                title: "Pedido y cumplimiento",
+                subtitle: "Estado, cantidades y entrega confirmados por el servidor"
+            ) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SaleDetailPill(
+                        title: BusinessSalesOrderStatusPresentation.title(for: projection.state),
+                        systemImage: BusinessSalesOrderStatusPresentation.systemImage(for: projection.state),
+                        tint: projection.state.isUnknown ? .orange : .accentColor
+                    )
+
+                    if let number = projection.orderNumber {
+                        SaleDetailMetaRow(title: "Pedido", value: number, isMonospaced: true)
+                    } else if let orderId = projection.orderId {
+                        SaleDetailMetaRow(title: "ID de pedido", value: orderId, isMonospaced: true)
+                    }
+                    if let revision = projection.revision {
+                        SaleDetailMetaRow(title: "Revisión", value: revision, isMonospaced: true)
+                    }
+                    if !projection.quantitySnapshots.isEmpty {
+                        SaleDetailMetaRow(
+                            title: "Conversiones de cantidad",
+                            value: String(projection.quantitySnapshots.count)
+                        )
+                    }
+                    if !projection.reservations.isEmpty {
+                        SaleDetailMetaRow(title: "Reservas", value: String(projection.reservations.count))
+                    }
+                    if !projection.fulfilments.isEmpty {
+                        SaleDetailMetaRow(title: "Cumplimientos", value: String(projection.fulfilments.count))
+                    }
+                    if let delivery = projection.deliveryHandoff {
+                        SaleDetailMetaRow(
+                            title: "Entrega",
+                            value: delivery.reference ?? delivery.status ?? "Registrada"
+                        )
+                    }
+                    if projection.state.isUnknown {
+                        SaleDetailInlineMessage(
+                            message: "El servidor devolvió un estado nuevo. Actualiza Nexo antes de ejecutar otra acción.",
+                            systemImage: "exclamationmark.triangle.fill",
+                            tint: .orange
+                        )
+                    }
+                    if let failure = projection.recoverableFailure, !failure.isEmpty {
+                        SaleDetailInlineMessage(
+                            message: failure,
+                            systemImage: "arrow.clockwise.circle",
+                            tint: .orange
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

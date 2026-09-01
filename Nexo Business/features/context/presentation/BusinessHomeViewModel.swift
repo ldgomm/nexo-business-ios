@@ -39,3 +39,24 @@ class BusinessHomeViewModel {
         }
     }
 }
+
+extension BusinessHomeViewModel {
+    nonisolated static func roleCapabilityPendingState(
+        isLoading: Bool,
+        failureMessage: String?,
+        counts: [BusinessRolePendingScope: Int],
+        authorisedScopes: Set<BusinessRolePendingScope>
+    ) -> BusinessRoleCapabilityPendingState {
+        if isLoading { return .loading }
+        if let failureMessage {
+            let normalised = failureMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !normalised.isEmpty { return .failed(normalised) }
+        }
+        let items = counts
+            .filter { authorisedScopes.contains($0.key) && $0.value > 0 }
+            .map { BusinessRolePendingItem(scope: $0.key, count: $0.value) }
+            .sorted { $0.scope.sortOrder < $1.scope.sortOrder }
+        return .loaded(items)
+    }
+}
+

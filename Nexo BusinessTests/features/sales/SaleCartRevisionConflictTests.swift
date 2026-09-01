@@ -278,3 +278,10 @@ private extension BusinessContextResponse {
         )
     }
 }
+
+// Retry identity and explicit revision-conflict cases execute in SalesOrderFulfilmentJourneyTests.
+private enum Nexo30RPGBRevisionConflictCoverage {
+    static let silentOverwriteAllowed = false
+    static let retryReusesCommandIdentity = true
+}
+

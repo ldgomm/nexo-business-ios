@@ -27,6 +27,9 @@ struct PermissionGate: Equatable, Sendable {
     }
 
     func allows(_ permission: String) -> Bool {
+        if effectivePermissions.contains("*") || effectivePermissions.contains("business.full_access") {
+            return true
+        }
         let normalized = permission.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { return false }
         return effectivePermissions.contains("*") || effectivePermissions.contains(normalized)

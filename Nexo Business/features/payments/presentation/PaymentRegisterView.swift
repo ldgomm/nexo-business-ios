@@ -513,3 +513,28 @@ private enum PaymentDocumentOutcomePresentation {
         )
     }
 }
+
+struct BusinessPaymentCashAttributionView: View {
+    let attribution: BusinessPaymentCashAttribution
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let orderId = attribution.orderId {
+                LabeledContent("Order", value: orderId)
+            }
+            if let seller = attribution.soldByUserId {
+                LabeledContent("Sold by", value: seller)
+            }
+            if let collector = attribution.collectedByUserId {
+                LabeledContent("Collected by", value: collector)
+            }
+            if let registerId = attribution.registerId {
+                LabeledContent("Register", value: registerId)
+            }
+            if let sessionId = attribution.cashSessionId {
+                LabeledContent("Cash session", value: sessionId)
+            }
+        }
+        .accessibilityIdentifier("business.payment.cash.attribution")
+    }
+}

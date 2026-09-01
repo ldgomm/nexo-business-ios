@@ -242,3 +242,10 @@ class SaleBuilderViewModel {
             .replacingOccurrences(of: ",", with: ".")
     }
 }
+
+extension SaleBuilderViewModel {
+    var authoritativeSalesOrderProjection: BusinessSalesOrderProjection? {
+        createdSale?.orderFulfilmentProjection
+    }
+}
+

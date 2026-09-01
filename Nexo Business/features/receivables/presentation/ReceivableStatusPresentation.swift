@@ -65,3 +65,24 @@ enum ReceivableStatusPresentation {
         }
     }
 }
+
+enum Business30RPGDReceivableStatusPresentation {
+    static func label(for state: Business30RPGDFinancialLifecycle) -> String {
+        switch state {
+        case .draft: return "Draft"
+        case .pendingApproval: return "Pending approval"
+        case .open: return "Open"
+        case .partiallySettled: return "Partially settled"
+        case .settled: return "Settled"
+        case .rejected: return "Rejected"
+        case .unknown(let raw): return "Unknown (\(raw))"
+        }
+    }
+
+    static func allowsCollection(for state: Business30RPGDFinancialLifecycle) -> Bool {
+        switch state {
+        case .open, .partiallySettled: return true
+        case .draft, .pendingApproval, .settled, .rejected, .unknown: return false
+        }
+    }
+}

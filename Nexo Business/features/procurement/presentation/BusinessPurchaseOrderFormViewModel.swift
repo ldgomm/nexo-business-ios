@@ -564,3 +564,27 @@ private extension String {
         isEmpty ? nil : self
     }
 }
+
+enum Business30RPGDPurchaseOrderFormState: Equatable {
+    case idle
+    case submitting
+    case submitted(Business30RPGDPurchaseOrderProjection)
+    case conflict(currentRevision: String)
+    case failed(String)
+}
+
+final class Business30RPGDPurchaseOrderFormViewModel {
+    private let repository: any Business30RPGDProcurementAuthorityRepository
+    private(set) var state: Business30RPGDPurchaseOrderFormState = .idle
+    private(set) var lastIdentity: Business30RPGDCommandIdentity?
+
+    init(repository: any Business30RPGDProcurementAuthorityRepository) { self.repository = repository }
+
+    func submit(intent: Business30RPGDPurchaseOrderIntent, identity: Business30RPGDCommandIdentity) async {
+        lastIdentity = identity
+        state = .submitting
+        do { state = .submitted(try await repository.submitPurchaseOrder(intent, identity: identity)) }
+        catch Business30RPGDAuthorityFailure.revisionConflict(let revision) { state = .conflict(currentRevision: revision) }
+        catch { state = .failed(String(describing: error)) }
+    }
+}

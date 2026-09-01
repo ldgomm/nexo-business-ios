@@ -137,3 +137,43 @@ class CatalogAPIRepository: CatalogRepository, @unchecked Sendable {
         return headers
     }
 }
+
+enum Business30RPGDCatalogueRoutes {
+    static let catalogue = "/api/v1/business/catalogue"
+
+    static func item(_ id: String) -> String {
+        "\(catalogue)/\(id)"
+    }
+
+    static func activation(_ id: String) -> String {
+        "\(item(id))/activation-requests"
+    }
+}
+
+final class Business30RPGDCatalogueAPIRepository: Business30RPGDCatalogueAuthorityRepository {
+    typealias PageLoader = (String?) async throws -> Business30RPGDCataloguePage
+    typealias ItemLoader = (String) async throws -> Business30RPGDCatalogueItemProjection
+    typealias CommandSender = (Business30RPGDCatalogueCommand, Business30RPGDCommandIdentity) async throws -> Business30RPGDCatalogueItemProjection
+
+    private let pageLoader: PageLoader
+    private let itemLoader: ItemLoader
+    private let commandSender: CommandSender
+
+    init(pageLoader: @escaping PageLoader, itemLoader: @escaping ItemLoader, commandSender: @escaping CommandSender) {
+        self.pageLoader = pageLoader
+        self.itemLoader = itemLoader
+        self.commandSender = commandSender
+    }
+
+    func loadPage(cursor: String?) async throws -> Business30RPGDCataloguePage {
+        try await pageLoader(cursor)
+    }
+
+    func loadItem(id: String) async throws -> Business30RPGDCatalogueItemProjection {
+        try await itemLoader(id)
+    }
+
+    func submit(command: Business30RPGDCatalogueCommand, identity: Business30RPGDCommandIdentity) async throws -> Business30RPGDCatalogueItemProjection {
+        try await commandSender(command, identity)
+    }
+}

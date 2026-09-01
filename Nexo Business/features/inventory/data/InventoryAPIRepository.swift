@@ -175,3 +175,42 @@ class InventoryAPIRepository: InventoryRepository, @unchecked Sendable {
         )
     }
 }
+
+enum Business30RPGDInventoryRoutes {
+    static let warehouses = "/api/v1/business/inventory/warehouses"
+    static let inventory = "/api/v1/business/inventory/items"
+    static let counts = "/api/v1/business/inventory/counts"
+    static let adjustments = "/api/v1/business/inventory/adjustments"
+    static let transfers = "/api/v1/business/inventory/transfers"
+}
+
+final class Business30RPGDInventoryAPIRepository: Business30RPGDInventoryAuthorityRepository {
+    typealias WarehousesLoader = () async throws -> [Business30RPGDWarehouseProjection]
+    typealias InventoryLoader = (String) async throws -> [Business30RPGDInventoryItemProjection]
+    typealias ItemLoader = (String, String) async throws -> Business30RPGDInventoryItemProjection
+    typealias CommandSender = (Business30RPGDInventoryCommand, Business30RPGDCommandIdentity) async throws -> Business30RPGDInventoryCommandOutcome
+
+    private let warehousesLoader: WarehousesLoader
+    private let inventoryLoader: InventoryLoader
+    private let itemLoader: ItemLoader
+    private let commandSender: CommandSender
+
+    init(
+        warehousesLoader: @escaping WarehousesLoader,
+        inventoryLoader: @escaping InventoryLoader,
+        itemLoader: @escaping ItemLoader,
+        commandSender: @escaping CommandSender
+    ) {
+        self.warehousesLoader = warehousesLoader
+        self.inventoryLoader = inventoryLoader
+        self.itemLoader = itemLoader
+        self.commandSender = commandSender
+    }
+
+    func loadWarehouses() async throws -> [Business30RPGDWarehouseProjection] { try await warehousesLoader() }
+    func loadInventory(warehouseId: String) async throws -> [Business30RPGDInventoryItemProjection] { try await inventoryLoader(warehouseId) }
+    func loadItem(id: String, warehouseId: String) async throws -> Business30RPGDInventoryItemProjection { try await itemLoader(id, warehouseId) }
+    func submit(command: Business30RPGDInventoryCommand, identity: Business30RPGDCommandIdentity) async throws -> Business30RPGDInventoryCommandOutcome {
+        try await commandSender(command, identity)
+    }
+}

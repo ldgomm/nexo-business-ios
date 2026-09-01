@@ -120,3 +120,22 @@ enum InventoryStatusPresentation {
             .capitalized
     }
 }
+
+enum Business30RPGDInventoryStatusPresentation {
+    static func label(for state: Business30RPGDInventoryLifecycle) -> String {
+        switch state {
+        case .pending: return "Pending"
+        case .inTransit: return "In transit"
+        case .posted: return "Posted"
+        case .rejected: return "Rejected"
+        case .unknown(let raw): return "Unknown (\(raw))"
+        }
+    }
+
+    static func allowsMutation(for state: Business30RPGDInventoryLifecycle) -> Bool {
+        switch state {
+        case .pending: return true
+        case .inTransit, .posted, .rejected, .unknown: return false
+        }
+    }
+}

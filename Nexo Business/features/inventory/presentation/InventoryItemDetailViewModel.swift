@@ -393,3 +393,38 @@ class InventoryItemDetailViewModel {
         return value.isEmpty ? nil : value
     }
 }
+
+enum Business30RPGDInventoryItemDetailState: Equatable {
+    case idle
+    case loading
+    case ready(Business30RPGDInventoryItemProjection)
+    case conflict(currentRevision: String)
+    case failed(String)
+}
+
+final class Business30RPGDInventoryItemDetailViewModel {
+    private let repository: any Business30RPGDInventoryAuthorityRepository
+    private(set) var state: Business30RPGDInventoryItemDetailState = .idle
+    private(set) var lastCommandIdentity: Business30RPGDCommandIdentity?
+
+    init(repository: any Business30RPGDInventoryAuthorityRepository) {
+        self.repository = repository
+    }
+
+    func refresh(itemId: String, warehouseId: String) async {
+        state = .loading
+        do { state = .ready(try await repository.loadItem(id: itemId, warehouseId: warehouseId)) }
+        catch { state = .failed(String(describing: error)) }
+    }
+
+    func submit(command: Business30RPGDInventoryCommand, identity: Business30RPGDCommandIdentity) async {
+        lastCommandIdentity = identity
+        do {
+            state = .ready(try await repository.submit(command: command, identity: identity).authoritativeItem)
+        } catch Business30RPGDAuthorityFailure.revisionConflict(let currentRevision) {
+            state = .conflict(currentRevision: currentRevision)
+        } catch {
+            state = .failed(String(describing: error))
+        }
+    }
+}

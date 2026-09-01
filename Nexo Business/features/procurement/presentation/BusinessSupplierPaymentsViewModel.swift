@@ -771,3 +771,27 @@ private extension String {
         isEmpty ? nil : self
     }
 }
+
+enum Business30RPGDSupplierPaymentState: Equatable {
+    case idle
+    case submitting
+    case submitted(Business30RPGDSupplierPaymentOutcome)
+    case conflict(currentRevision: String)
+    case failed(String)
+}
+
+final class Business30RPGDSupplierPaymentsViewModel {
+    private let repository: any Business30RPGDProcurementAuthorityRepository
+    private(set) var state: Business30RPGDSupplierPaymentState = .idle
+    private(set) var lastIdentity: Business30RPGDCommandIdentity?
+
+    init(repository: any Business30RPGDProcurementAuthorityRepository) { self.repository = repository }
+
+    func submit(intent: Business30RPGDSupplierPaymentIntent, identity: Business30RPGDCommandIdentity) async {
+        lastIdentity = identity
+        state = .submitting
+        do { state = .submitted(try await repository.submitSupplierPayment(intent, identity: identity)) }
+        catch Business30RPGDAuthorityFailure.revisionConflict(let revision) { state = .conflict(currentRevision: revision) }
+        catch { state = .failed(String(describing: error)) }
+    }
+}

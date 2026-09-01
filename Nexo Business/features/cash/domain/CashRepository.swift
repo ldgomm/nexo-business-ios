@@ -33,3 +33,12 @@ protocol CashRepository: Sendable {
         request: CloseCashSessionRequest
     ) async throws -> CashSessionResponse
 }
+
+protocol BusinessCashAuthorityRepository: Sendable {
+    func loadWorkspace() async throws -> BusinessCashWorkspaceProjection
+    func selectRegister(id: String) async throws -> BusinessCashWorkspaceProjection
+    func submit(
+        intent: BusinessCashCommandIntent,
+        identity: BusinessCashCommandIdentity
+    ) async throws -> BusinessCashWorkspaceProjection
+}

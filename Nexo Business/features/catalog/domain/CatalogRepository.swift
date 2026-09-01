@@ -55,3 +55,17 @@ extension CatalogRepository {
         throw APIError.transport("La adopción desde sugerencias no está disponible en este repositorio.")
     }
 }
+
+enum Business30RPGDCatalogueCommand: Equatable, Sendable {
+    case refresh(itemId: String)
+    case requestActivation(itemId: String)
+}
+
+protocol Business30RPGDCatalogueAuthorityRepository {
+    func loadPage(cursor: String?) async throws -> Business30RPGDCataloguePage
+    func loadItem(id: String) async throws -> Business30RPGDCatalogueItemProjection
+    func submit(
+        command: Business30RPGDCatalogueCommand,
+        identity: Business30RPGDCommandIdentity
+    ) async throws -> Business30RPGDCatalogueItemProjection
+}

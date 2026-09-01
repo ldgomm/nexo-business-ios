@@ -2234,3 +2234,10 @@ private extension String {
             .folding(options: [.diacriticInsensitive], locale: .current)
     }
 }
+
+extension SaleCartViewModel {
+    var authoritativeSalesOrderProjection: BusinessSalesOrderProjection? {
+        createdSale?.orderFulfilmentProjection
+    }
+}
+
