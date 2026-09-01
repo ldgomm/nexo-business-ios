@@ -33,6 +33,7 @@ class AppContainer: @unchecked Sendable {
     let supportNotificationsRepository: BusinessSupportNotificationsRepository
     let procurementRepository: BusinessProcurementRepository
     let financeControlRepository: any BusinessFinanceControlRepository
+    let accountingReviewRepository: any BusinessAccountingReviewRepository
 
     init(
         tokenStore: AuthTokenStoring,
@@ -59,7 +60,8 @@ class AppContainer: @unchecked Sendable {
         proformasRepository: BusinessProformasRepository,
         supportNotificationsRepository: BusinessSupportNotificationsRepository,
         procurementRepository: BusinessProcurementRepository,
-        financeControlRepository: any BusinessFinanceControlRepository = BusinessFinanceControlDeferredRepository()
+        financeControlRepository: any BusinessFinanceControlRepository = BusinessFinanceControlDeferredRepository(),
+        accountingReviewRepository: any BusinessAccountingReviewRepository = BusinessAccountingReviewDeferredRepository()
     ) {
         self.tokenStore = tokenStore
         self.selectionStore = selectionStore
@@ -86,6 +88,7 @@ class AppContainer: @unchecked Sendable {
         self.supportNotificationsRepository = supportNotificationsRepository
         self.procurementRepository = procurementRepository
         self.financeControlRepository = financeControlRepository
+        self.accountingReviewRepository = accountingReviewRepository
     }
 
     static func live(config: RuntimeConfig) -> AppContainer {
@@ -138,6 +141,7 @@ class AppContainer: @unchecked Sendable {
             supportNotificationsRepository: BusinessSupportNotificationsAPIRepository(apiClient: apiClient),
             procurementRepository: BusinessProcurementAPIRepository(apiClient: apiClient),
             financeControlRepository: BusinessFinanceControlAPIRepository(apiClient: apiClient),
+            accountingReviewRepository: BusinessAccountingReviewAPIRepository(apiClient: apiClient),
         )
     }
 }

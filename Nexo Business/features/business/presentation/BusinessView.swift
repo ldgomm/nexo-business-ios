@@ -687,6 +687,36 @@ struct BusinessView: View {
                         isDisabled: true
                     )
                 }
+                if accountingReviewAccessPolicy.canViewSurface {
+                    NavigationLink {
+                        BusinessAccountingReviewSurfaceView(
+                            scope: BusinessAccountingReviewScope(
+                                organizationId: organizationId,
+                                branchId: branchId,
+                                activityId: activityId
+                            ),
+                            effectivePermissions: permissions,
+                            repository: container.accountingReviewRepository
+                        )
+                    } label: {
+                        BusinessToolTile(
+                            title: "Revisión contable",
+                            subtitle: "Asientos, cierre y estados",
+                            systemImage: "books.vertical.fill",
+                            tint: .indigo
+                        )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    BusinessToolTile(
+                        title: "Revisión contable",
+                        subtitle: "Sin permiso",
+                        systemImage: "lock",
+                        tint: .secondary,
+                        isDisabled: true
+                    )
+                }
+
             }
 
             BusinessInlineMessage(
@@ -1130,6 +1160,10 @@ struct BusinessView: View {
 
     private var financeControlAccessPolicy: BusinessFinanceControlAccessPolicy {
         BusinessFinanceControlAccessPolicy(effectivePermissions: permissions)
+    }
+
+    private var accountingReviewAccessPolicy: BusinessAccountingReviewAccessPolicy {
+        BusinessAccountingReviewAccessPolicy(effectivePermissions: permissions)
     }
 
     private var procurementAccessPolicy: BusinessProcurementAccessPolicy {
