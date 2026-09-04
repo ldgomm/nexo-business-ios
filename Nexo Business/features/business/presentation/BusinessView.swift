@@ -51,11 +51,24 @@ struct BusinessView: View {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     operationHero
-                    dailyOperationCard
-                    toolsCard
-                    procurementCard
-                    financeControlCard
-                    reportingCard
+                    if hasDailyOperationContribution {
+                        dailyOperationCard
+                    }
+                    if hasCommercialContribution {
+                        toolsCard
+                    }
+                    if procurementAccessPolicy.canEnterProcurement {
+                        procurementCard
+                    }
+                    if BusinessWorkforcePayrollContextResolver.hasVisibleDestination(context) {
+                        workforcePayrollCard
+                    }
+                    if financeControlAccessPolicy.canViewSurface {
+                        financeControlCard
+                    }
+                    if hasReportingContribution {
+                        reportingCard
+                    }
                     contextCard
                     businessCard
                     accountCard
@@ -129,7 +142,7 @@ struct BusinessView: View {
             subtitle: "Lo que se usa durante el turno: vender, cobrar, revisar caja y cerrar el día."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 12) {
-                if capabilityGate.canAccessSales {
+                if navigationComposition.showsSales {
                     NavigationLink {
                         makeSaleCartView()
                     } label: {
@@ -141,17 +154,9 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Venta rápida",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
-                if capabilityGate.canAccessCash {
+                if navigationComposition.showsCash {
                     NavigationLink {
                         makeCashDashboardView(refreshOnAppear: true)
                     } label: {
@@ -163,17 +168,9 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Caja",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
-                if capabilityGate.canAccessHistory {
+                if navigationComposition.showsHistory {
                     NavigationLink {
                         SalesHistoryView(
                             viewModel: SalesHistoryViewModel(
@@ -204,17 +201,9 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Historial",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
-                if capabilityGate.canAccessHistory {
+                if navigationComposition.showsHistory {
                     NavigationLink {
                         UnpaidSalesListView(
                             viewModel: UnpaidSalesListViewModel(
@@ -244,17 +233,9 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Ventas pendientes",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
-                if capabilityGate.canAccessToday {
+                if navigationComposition.showsToday {
                     NavigationLink {
                         makeDailyClosureView()
                     } label: {
@@ -266,14 +247,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Reporte de hoy",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
             }
 
@@ -292,7 +265,7 @@ struct BusinessView: View {
             subtitle: "Clientes, productos, cotizaciones, cartera e inventario."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 12) {
-                if capabilityGate.canAccessCustomers {
+                if navigationComposition.showsCustomers {
                     NavigationLink {
                         CustomerDirectoryView(
                             viewModel: CustomerDirectoryViewModel(
@@ -320,7 +293,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if capabilityGate.canAccessSales {
+                if navigationComposition.showsCatalog {
                     NavigationLink {
                         ProductsListView(
                             viewModel: ProductsListViewModel(
@@ -345,7 +318,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if capabilityGate.canAccessSales {
+                if navigationComposition.showsSales {
                     NavigationLink {
                         makeBusinessProformasView()
                     } label: {
@@ -357,17 +330,9 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Proformas",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
-                if capabilityGate.canAccessReceivables {
+                if navigationComposition.showsReceivables {
                     NavigationLink {
                         ReceivablesListView(
                             viewModel: ReceivablesListViewModel(
@@ -396,7 +361,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if capabilityGate.canAccessInventory {
+                if navigationComposition.showsInventory {
                     NavigationLink {
                         makeInventoryDashboardView()
                     } label: {
@@ -408,14 +373,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Inventario",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if canAccessTeamManagement {
@@ -475,14 +432,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Proveedores",
-                        subtitle: procurementUnavailableSubtitle,
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView) {
@@ -510,14 +459,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Órdenes de compra",
-                        subtitle: procurementUnavailableSubtitle,
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView) {
@@ -542,14 +483,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Recepciones de compra",
-                        subtitle: procurementUnavailableSubtitle,
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if procurementAccessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView) {
@@ -574,14 +507,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Documentos de proveedor",
-                        subtitle: procurementUnavailableSubtitle,
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if procurementAccessPolicy.allows(BusinessProcurementPermission.payablesView) {
@@ -606,14 +531,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Cuentas por pagar",
-                        subtitle: procurementUnavailableSubtitle,
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if procurementAccessPolicy.allows(BusinessProcurementPermission.supplierPaymentsView) {
@@ -638,15 +555,33 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
+                }
+            }
+        }
+    }
+    
+    @ViewBuilder
+    private var workforcePayrollCard: some View {
+        BusinessCard(
+            title: "Personal y nómina",
+            subtitle: "Asistencia, permisos y revisión de nómina según tus permisos."
+        ) {
+            LazyVGrid(columns: toolColumns, spacing: 12) {
+                NavigationLink {
+                    BusinessWorkforcePayrollHubView(
+                        context: context,
+                        operationalSelection: operationalSelection,
+                        tokenStore: container.tokenStore
+                    )
+                } label: {
                     BusinessToolTile(
-                        title: "Pagos a proveedores",
-                        subtitle: procurementUnavailableSubtitle,
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
+                        title: "Personal y nómina",
+                        subtitle: "Acceso según permisos",
+                        systemImage: "person.3.sequence",
+                        tint: .indigo
                     )
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -678,14 +613,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Finanzas operativas",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
             }
 
@@ -723,14 +650,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Comprobantes",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if canAccessOperationalExports {
@@ -745,14 +664,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Exportación diaria",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
 
                 if canAccessOperationalExports {
@@ -767,14 +678,6 @@ struct BusinessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else {
-                    BusinessToolTile(
-                        title: "Paquete contador",
-                        subtitle: "Sin permiso",
-                        systemImage: "lock",
-                        tint: .secondary,
-                        isDisabled: true
-                    )
                 }
             }
 
@@ -1012,21 +915,6 @@ struct BusinessView: View {
         )
     }
 
-    private func capabilityDiagnosticRow(_ title: String, enabled: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .font(.footnote)
-
-            Spacer(minLength: 12)
-
-            Label(enabled ? "Activo" : "No disponible", systemImage: enabled ? "checkmark.circle.fill" : "minus.circle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(enabled ? Color.green : Color.secondary)
-        }
-        .padding(10)
-        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
     private func verticalReadinessRow(_ check: BusinessVerticalReadiness) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: verticalReadinessSystemImage(check.normalizedStatus))
@@ -1124,8 +1012,35 @@ struct BusinessView: View {
         ModuleGate(activeModules: context.activeModules)
     }
 
+    private var navigationComposition: BusinessNavigationComposition {
+        BusinessNavigationComposition(
+            moduleGate: moduleGate,
+            capabilityGate: capabilityGate
+        )
+    }
+
     private var permissionGate: PermissionGate {
         PermissionGate(effectivePermissions: context.effectivePermissions)
+    }
+
+    private var hasDailyOperationContribution: Bool {
+        navigationComposition.showsSales
+            || navigationComposition.showsToday
+            || navigationComposition.showsCash
+            || navigationComposition.showsHistory
+    }
+
+    private var hasCommercialContribution: Bool {
+        navigationComposition.showsCustomers
+            || navigationComposition.showsCatalog
+            || navigationComposition.showsSales
+            || navigationComposition.showsReceivables
+            || navigationComposition.showsInventory
+            || canAccessTeamManagement
+    }
+
+    private var hasReportingContribution: Bool {
+        canAccessElectronicDocumentVault || canAccessOperationalExports
     }
 
     private var financeControlAccessPolicy: BusinessFinanceControlAccessPolicy {
@@ -1139,13 +1054,6 @@ struct BusinessView: View {
         )
     }
 
-    private var procurementUnavailableSubtitle: String {
-        if !procurementAccessPolicy.isModuleActive {
-            return "Módulo no activo"
-        }
-        return "Sin permiso"
-    }
-
     private var canAccessTeamManagement: Bool {
         permissionGate.allows("credentials.users.view") ||
         permissionGate.allows("credentials.roles.view") ||
@@ -1154,7 +1062,11 @@ struct BusinessView: View {
     }
 
     private var canAccessElectronicDocumentVault: Bool {
-        permissionGate.allows("documents.electronic_invoice.list") ||
+        guard navigationComposition.showsDocuments else {
+            return false
+        }
+
+        return permissionGate.allows("documents.electronic_invoice.list") ||
         permissionGate.allows("documents.electronic_invoice.view") ||
         permissionGate.allows("documents.electronic_invoice.download_ride") ||
         permissionGate.allows("documents.electronic_invoice.download_xml") ||
@@ -1165,7 +1077,7 @@ struct BusinessView: View {
 
 
     private var canAccessOperationalExports: Bool {
-        guard capabilityGate.canAccessToday || context.effectivePermissions.contains("*") else {
+        guard navigationComposition.showsReports else {
             return false
         }
 
@@ -1228,9 +1140,15 @@ private struct BusinessTechnicalStatusView: View {
             LazyVStack(spacing: 12) {
                 summaryCard
                 operationStatusCard
-                capabilitiesCard
-                verticalsCard
-                modulesCard
+                if hasCapabilityContribution {
+                    capabilitiesCard
+                }
+                if !context.verticals.activeVerticals.isEmpty {
+                    verticalsCard
+                }
+                if !context.activeModules.isEmpty {
+                    modulesCard
+                }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 11)
@@ -1264,7 +1182,7 @@ private struct BusinessTechnicalStatusView: View {
                             .font(.title3.weight(.bold))
                             .foregroundStyle(readinessTint)
 
-                        Text("Diagnóstico únicamente. La operación diaria vive en Vender, Caja, Productos, Clientes, Historial y Documentos.")
+                        Text("Diagnóstico únicamente. La aplicación muestra solo las operaciones habilitadas para este contexto.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1300,17 +1218,40 @@ private struct BusinessTechnicalStatusView: View {
             subtitle: "Qué pantallas y flujos puede usar este usuario en este negocio."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 8) {
-                technicalCapabilityRow("Ventas", enabled: capabilityGate.canAccessSales)
-                technicalCapabilityRow("Hoy", enabled: capabilityGate.canAccessToday)
-                technicalCapabilityRow("Caja", enabled: capabilityGate.canAccessCash)
-                technicalCapabilityRow("Historial", enabled: capabilityGate.canAccessHistory)
-                technicalCapabilityRow("Ventas pendientes", enabled: capabilityGate.canAccessHistory)
-                technicalCapabilityRow("Clientes", enabled: capabilityGate.canAccessCustomers)
-                technicalCapabilityRow("Cuentas por cobrar", enabled: capabilityGate.canAccessReceivables)
-                technicalCapabilityRow("Inventario", enabled: capabilityGate.canAccessInventory)
-                technicalCapabilityRow("Comprobantes", enabled: canAccessElectronicDocumentVault)
-                technicalCapabilityRow("Exportaciones", enabled: canAccessOperationalExports)
-                technicalCapabilityRow("Equipo", enabled: canAccessTeamManagement)
+                if navigationComposition.showsSales {
+                    technicalCapabilityRow("Ventas")
+                }
+                if navigationComposition.showsToday {
+                    technicalCapabilityRow("Hoy")
+                }
+                if navigationComposition.showsCash {
+                    technicalCapabilityRow("Caja")
+                }
+                if navigationComposition.showsHistory {
+                    technicalCapabilityRow("Historial")
+                    technicalCapabilityRow("Ventas pendientes")
+                }
+                if navigationComposition.showsCustomers {
+                    technicalCapabilityRow("Clientes")
+                }
+                if navigationComposition.showsCatalog {
+                    technicalCapabilityRow("Productos")
+                }
+                if navigationComposition.showsReceivables {
+                    technicalCapabilityRow("Cuentas por cobrar")
+                }
+                if navigationComposition.showsInventory {
+                    technicalCapabilityRow("Inventario")
+                }
+                if canAccessElectronicDocumentVault {
+                    technicalCapabilityRow("Comprobantes")
+                }
+                if canAccessOperationalExports {
+                    technicalCapabilityRow("Exportaciones")
+                }
+                if canAccessTeamManagement {
+                    technicalCapabilityRow("Equipo")
+                }
             }
         }
     }
@@ -1321,21 +1262,13 @@ private struct BusinessTechnicalStatusView: View {
             subtitle: "Paquetes verticales habilitados para esta organización."
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                if context.verticals.activeVerticals.isEmpty {
-                    BusinessInlineMessage(
-                        message: "Sin verticales activos.",
+                ForEach(context.verticals.activeVerticals) { vertical in
+                    technicalCodeRow(
+                        title: vertical.code,
+                        value: "\(vertical.status) · v\(vertical.packageVersion)",
                         systemImage: "square.stack.3d.up",
-                        tint: .secondary
+                        tint: vertical.status.lowercased() == "active" ? .green : .orange
                     )
-                } else {
-                    ForEach(context.verticals.activeVerticals) { vertical in
-                        technicalCodeRow(
-                            title: vertical.code,
-                            value: "\(vertical.status) · v\(vertical.packageVersion)",
-                            systemImage: "square.stack.3d.up",
-                            tint: vertical.status.lowercased() == "active" ? .green : .orange
-                        )
-                    }
                 }
             }
         }
@@ -1346,46 +1279,38 @@ private struct BusinessTechnicalStatusView: View {
             title: "Módulos activos",
             subtitle: "Módulos técnicos recibidos desde el contexto del negocio."
         ) {
-            if context.activeModules.isEmpty {
-                BusinessInlineMessage(
-                    message: "Sin módulos activos reportados.",
-                    systemImage: "square.grid.2x2",
-                    tint: .secondary
-                )
-            } else {
-                LazyVGrid(columns: toolColumns, spacing: 8) {
-                    ForEach(context.activeModules.map(\.rawValue).sorted(), id: \.self) { module in
-                        technicalModulePill(module)
-                    }
+            LazyVGrid(columns: toolColumns, spacing: 8) {
+                ForEach(context.activeModules.map(\.rawValue).sorted(), id: \.self) { module in
+                    technicalModulePill(module)
                 }
             }
         }
     }
 
-    private func technicalCapabilityRow(_ title: String, enabled: Bool) -> some View {
+    private func technicalCapabilityRow(_ title: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: enabled ? "checkmark.circle.fill" : "minus.circle")
+            Image(systemName: "checkmark.circle.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(enabled ? Color.green : Color.secondary)
+                .foregroundStyle(Color.green)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.primary)
 
-                Text(enabled ? "Activo" : "No disponible")
+                Text("Activo")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(enabled ? Color.green : Color.secondary)
+                    .foregroundStyle(Color.green)
             }
 
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .padding(10)
-        .background((enabled ? Color.green : Color.secondary).opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder((enabled ? Color.green : Color.secondary).opacity(0.10))
+                .strokeBorder(Color.green.opacity(0.10))
         )
     }
 
@@ -1521,8 +1446,33 @@ private struct BusinessTechnicalStatusView: View {
         BusinessCapabilityGate(capabilities: context.capabilities)
     }
 
+    private var moduleGate: ModuleGate {
+        ModuleGate(activeModules: context.activeModules)
+    }
+
+    private var navigationComposition: BusinessNavigationComposition {
+        BusinessNavigationComposition(
+            moduleGate: moduleGate,
+            capabilityGate: capabilityGate
+        )
+    }
+
     private var permissionGate: PermissionGate {
         PermissionGate(effectivePermissions: context.effectivePermissions)
+    }
+
+    private var hasCapabilityContribution: Bool {
+        navigationComposition.showsSales
+            || navigationComposition.showsToday
+            || navigationComposition.showsCash
+            || navigationComposition.showsHistory
+            || navigationComposition.showsCustomers
+            || navigationComposition.showsCatalog
+            || navigationComposition.showsReceivables
+            || navigationComposition.showsInventory
+            || canAccessElectronicDocumentVault
+            || canAccessOperationalExports
+            || canAccessTeamManagement
     }
 
     private var canAccessTeamManagement: Bool {
@@ -1533,7 +1483,11 @@ private struct BusinessTechnicalStatusView: View {
     }
 
     private var canAccessElectronicDocumentVault: Bool {
-        permissionGate.allows("documents.electronic_invoice.list") ||
+        guard navigationComposition.showsDocuments else {
+            return false
+        }
+
+        return permissionGate.allows("documents.electronic_invoice.list") ||
         permissionGate.allows("documents.electronic_invoice.view") ||
         permissionGate.allows("documents.electronic_invoice.download_ride") ||
         permissionGate.allows("documents.electronic_invoice.download_xml") ||
@@ -1543,7 +1497,7 @@ private struct BusinessTechnicalStatusView: View {
     }
 
     private var canAccessOperationalExports: Bool {
-        guard capabilityGate.canAccessToday || context.effectivePermissions.contains("*") else {
+        guard navigationComposition.showsReports else {
             return false
         }
 

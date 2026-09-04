@@ -36,25 +36,33 @@ struct BusinessHomeView: View {
 
     var body: some View {
         TabView {
-            sellTab
-                .tabItem {
-                    Label("Vender", systemImage: "cart.badge.plus")
-                }
+            if navigationComposition.showsSales {
+                sellTab
+                    .tabItem {
+                        Label("Vender", systemImage: "cart.badge.plus")
+                    }
+            }
 
-            todayTab
-                .tabItem {
-                    Label("Hoy", systemImage: "chart.bar.doc.horizontal")
-                }
+            if navigationComposition.showsToday {
+                todayTab
+                    .tabItem {
+                        Label("Hoy", systemImage: "chart.bar.doc.horizontal")
+                    }
+            }
 
-            cashTab
-                .tabItem {
-                    Label("Caja", systemImage: "banknote")
-                }
+            if navigationComposition.showsCash {
+                cashTab
+                    .tabItem {
+                        Label("Caja", systemImage: "banknote")
+                    }
+            }
 
-            historyTab
-                .tabItem {
-                    Label("Historial", systemImage: "clock.arrow.circlepath")
-                }
+            if navigationComposition.showsHistory {
+                historyTab
+                    .tabItem {
+                        Label("Historial", systemImage: "clock.arrow.circlepath")
+                    }
+            }
 
             businessTab
                 .tabItem {
@@ -257,6 +265,13 @@ struct BusinessHomeView: View {
 
     private var capabilityGate: BusinessCapabilityGate {
         BusinessCapabilityGate(capabilities: context.capabilities)
+    }
+
+    private var navigationComposition: BusinessNavigationComposition {
+        BusinessNavigationComposition(
+            moduleGate: ModuleGate(activeModules: context.activeModules),
+            capabilityGate: capabilityGate
+        )
     }
 
     private var organizationId: String {

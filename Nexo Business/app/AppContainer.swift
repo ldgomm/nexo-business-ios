@@ -141,3 +141,20 @@ class AppContainer: @unchecked Sendable {
         )
     }
 }
+
+struct BusinessWorkforceRepositoryBundle {
+    let workforce: any BusinessWorkforceRepository
+    let payrollReview: any BusinessPayrollReviewRepository
+}
+
+enum BusinessWorkforceRepositoryFactory {
+    static func make(
+        workforceTransport: @escaping BusinessWorkforceAPIRepository.Transport,
+        payrollTransport: @escaping BusinessPayrollReviewAPIRepository.Transport
+    ) -> BusinessWorkforceRepositoryBundle {
+        .init(
+            workforce: BusinessWorkforceAPIRepository(transport: workforceTransport),
+            payrollReview: BusinessPayrollReviewAPIRepository(transport: payrollTransport)
+        )
+    }
+}

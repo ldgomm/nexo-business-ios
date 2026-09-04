@@ -51,4 +51,125 @@ class GatesTests: XCTestCase {
         XCTAssertTrue(gate.canAccessCash)
         XCTAssertFalse(gate.canAccessInventory)
     }
+
+    func testNavigationCompositionOmitsCapabilitiesWhoseModulesAreAbsent() {
+        let capabilityGate = BusinessCapabilityGate(
+            capabilities: BusinessCapabilities(
+                sales: SalesCapabilities(canView: true, canCreate: true),
+                cash: CashCapabilities(canViewCurrent: true, canOpen: true),
+                receivables: ReceivableCapabilities(canView: true),
+                documents: DocumentCapabilities(canView: true),
+                reports: ReportCapabilities(canViewToday: true),
+                catalog: CatalogCapabilities(canView: true),
+                customers: CustomerCapabilities(canView: true),
+                inventory: InventoryCapabilities(canView: true)
+            )
+        )
+        let composition = BusinessNavigationComposition(
+            moduleGate: ModuleGate(activeModules: []),
+            capabilityGate: capabilityGate
+        )
+
+        XCTAssertFalse(composition.showsSales)
+        XCTAssertFalse(composition.showsToday)
+        XCTAssertFalse(composition.showsCash)
+        XCTAssertFalse(composition.showsHistory)
+        XCTAssertFalse(composition.showsCustomers)
+        XCTAssertFalse(composition.showsCatalog)
+        XCTAssertFalse(composition.showsReceivables)
+        XCTAssertFalse(composition.showsInventory)
+        XCTAssertFalse(composition.showsDocuments)
+        XCTAssertFalse(composition.showsReports)
+    }
+
+    func testNavigationCompositionRequiresBothModuleAndAuthorisedCapability() {
+        let capabilityGate = BusinessCapabilityGate(
+            capabilities: BusinessCapabilities(
+                sales: SalesCapabilities(canView: true, canCreate: true),
+                cash: CashCapabilities(canViewCurrent: true),
+                receivables: ReceivableCapabilities(canView: true),
+                documents: DocumentCapabilities(canView: true),
+                reports: ReportCapabilities(canViewToday: true),
+                catalog: CatalogCapabilities(canView: true),
+                customers: CustomerCapabilities(canView: true),
+                inventory: InventoryCapabilities(canView: true)
+            )
+        )
+        let composition = BusinessNavigationComposition(
+            moduleGate: ModuleGate(
+                activeModules: [
+                    .coreSales,
+                    .coreCash,
+                    .coreReceivables,
+                    .coreDocuments,
+                    .coreReports,
+                    .coreCatalog,
+                    .coreCustomers,
+                    .coreInventoryBasic
+                ]
+            ),
+            capabilityGate: capabilityGate
+        )
+
+        XCTAssertTrue(composition.showsSales)
+        XCTAssertTrue(composition.showsToday)
+        XCTAssertTrue(composition.showsCash)
+        XCTAssertTrue(composition.showsHistory)
+        XCTAssertTrue(composition.showsCustomers)
+        XCTAssertTrue(composition.showsCatalog)
+        XCTAssertTrue(composition.showsReceivables)
+        XCTAssertTrue(composition.showsInventory)
+        XCTAssertTrue(composition.showsDocuments)
+        XCTAssertTrue(composition.showsReports)
+    }
+
+    func testNavigationCompositionAllowsReportBackedHistoryWithoutSalesModule() {
+        let composition = BusinessNavigationComposition(
+            moduleGate: ModuleGate(activeModules: [.coreReports]),
+            capabilityGate: BusinessCapabilityGate(
+                capabilities: BusinessCapabilities(
+                    reports: ReportCapabilities(canViewSales: true)
+                )
+            )
+        )
+
+        XCTAssertFalse(composition.showsSales)
+        XCTAssertTrue(composition.showsToday)
+        XCTAssertTrue(composition.showsHistory)
+        XCTAssertTrue(composition.showsReports)
+    }
+
+    func testNavigationCompositionHidesActiveModuleWhenCapabilityIsDenied() {
+        let composition = BusinessNavigationComposition(
+            moduleGate: ModuleGate(activeModules: [.coreSales, .coreCash, .coreReports]),
+            capabilityGate: BusinessCapabilityGate(capabilities: BusinessCapabilities())
+        )
+
+        XCTAssertFalse(composition.showsSales)
+        XCTAssertFalse(composition.showsToday)
+        XCTAssertFalse(composition.showsCash)
+        XCTAssertFalse(composition.showsHistory)
+        XCTAssertFalse(composition.showsCustomers)
+        XCTAssertFalse(composition.showsCatalog)
+        XCTAssertFalse(composition.showsReceivables)
+        XCTAssertFalse(composition.showsInventory)
+        XCTAssertFalse(composition.showsDocuments)
+        XCTAssertFalse(composition.showsReports)
+    }
+
+    func testNavigationCompositionDoesNotCrossMatchUnrelatedModuleAndCapability() {
+        let composition = BusinessNavigationComposition(
+            moduleGate: ModuleGate(activeModules: [.coreDocuments, .coreSales]),
+            capabilityGate: BusinessCapabilityGate(
+                capabilities: BusinessCapabilities(
+                    reports: ReportCapabilities(canViewSales: true)
+                )
+            )
+        )
+
+        XCTAssertFalse(composition.showsToday)
+        XCTAssertFalse(composition.showsHistory)
+        XCTAssertFalse(composition.showsDocuments)
+        XCTAssertFalse(composition.showsReports)
+    }
 }

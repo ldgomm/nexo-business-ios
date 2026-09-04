@@ -158,13 +158,15 @@ class BusinessProcurementNavigationContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("title: \"Compras\""))
         XCTAssertTrue(source.contains("title: \"Proveedores\""))
+        XCTAssertTrue(source.contains("if procurementAccessPolicy.canEnterProcurement"))
+        XCTAssertTrue(source.contains("if procurementAccessPolicy.allows(BusinessProcurementPermission.suppliersView)"))
         XCTAssertTrue(source.contains("BusinessProcurementPermission.suppliersView"))
         XCTAssertTrue(source.contains("BusinessProcurementAccessPolicy("))
         XCTAssertTrue(source.contains("BusinessSuppliersView("))
         XCTAssertTrue(source.contains("BusinessSuppliersViewModel("))
         XCTAssertTrue(source.contains("repository: container.procurementRepository"))
-        XCTAssertTrue(source.contains("Módulo no activo"))
-        XCTAssertTrue(source.contains("Sin permiso"))
+        XCTAssertFalse(source.contains("Módulo no activo"))
+        XCTAssertFalse(source.contains("Sin permiso"))
     }
 
     func testBusinessHubLinksPurchaseOrdersThroughTheAcceptedPolicy() throws {

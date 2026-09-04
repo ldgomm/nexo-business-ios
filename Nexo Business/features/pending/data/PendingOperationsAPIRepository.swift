@@ -84,3 +84,22 @@ class PendingOperationsAPIRepository: PendingOperationsRepository, @unchecked Se
         )
     }
 }
+
+protocol BusinessWorkforcePendingWorkRepository {
+    func loadWorkforceAndPayrollPendingWork() async throws -> BusinessWorkforcePendingWorkSnapshot
+}
+
+enum BusinessWorkforcePendingWorkFilter {
+    static func visibleCounts(
+        _ snapshot: BusinessWorkforcePendingWorkSnapshot,
+        workforce: BusinessWorkforceAccessContext,
+        payroll: BusinessPayrollReviewAccessContext
+    ) -> BusinessWorkforcePendingWorkSnapshot {
+        .init(
+            attendanceExceptionCount: BusinessWorkforceAccessPolicy.canAccess(.attendanceExceptions, context: workforce) ? snapshot.attendanceExceptionCount : 0,
+            leaveDecisionCount: BusinessWorkforceAccessPolicy.canAccess(.leaveDecisions, context: workforce) ? snapshot.leaveDecisionCount : 0,
+            payrollReviewCount: BusinessPayrollReviewAccessPolicy.canAccess(.payrollRunReview, context: payroll) ? snapshot.payrollReviewCount : 0,
+            revision: snapshot.revision
+        )
+    }
+}

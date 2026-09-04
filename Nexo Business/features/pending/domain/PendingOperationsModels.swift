@@ -102,3 +102,12 @@ struct PendingDocumentsResponse: Decodable, Equatable, Sendable {
         total = try container.decodeIfPresent(Int.self, forKey: .total)
     }
 }
+
+struct BusinessWorkforcePendingWorkSnapshot: Codable, Equatable {
+    let attendanceExceptionCount: Int
+    let leaveDecisionCount: Int
+    let payrollReviewCount: Int
+    let revision: String
+
+    var totalCount: Int { attendanceExceptionCount + leaveDecisionCount + payrollReviewCount }
+}
