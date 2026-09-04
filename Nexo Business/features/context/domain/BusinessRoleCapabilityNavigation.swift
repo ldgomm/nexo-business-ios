@@ -1,3 +1,10 @@
+//
+//  BusinessRoleCapabilityNavigation.swift
+//  Nexo Business
+//
+//  Created by José Ruiz on 21/6/26.
+//
+
 import Foundation
 
 enum BusinessWorkforceNavigationDestination: String, CaseIterable, Equatable {

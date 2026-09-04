@@ -1,3 +1,10 @@
+//
+//  BusinessWorkforceSurfaceView.swift
+//  Nexo Business
+//
+//  Created by José Ruiz on 21/6/26.
+//
+
 import Foundation
 import SwiftUI
 
