@@ -61,7 +61,11 @@ enum APIError: Error, Equatable, Sendable {
     }
 
     var isMaxSessionsReached: Bool {
-        code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "max_sessions_reached"
+        guard let normalizedCode = code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return false
+        }
+        return normalizedCode == "max_sessions_reached" ||
+            normalizedCode == "active_session_limit_reached"
     }
 
     var isLockedByTooManyAttempts: Bool {
@@ -126,12 +130,21 @@ enum APIErrorHumanizer {
         fallback: String
     ) -> String {
         let normalizedCode = code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if normalizedCode == "max_sessions_reached" {
+        if normalizedCode == "max_sessions_reached" ||
+            normalizedCode == "active_session_limit_reached" {
             return "Ya alcanzaste el máximo de dispositivos activos. Puedes cerrar las sesiones anteriores e ingresar nuevamente."
         }
 
         if normalizedCode == "account_locked_too_many_attempts" {
             return "Usuario bloqueado temporalmente por demasiados intentos. Contacte al administrador de la empresa."
+        }
+
+        if normalizedCode == "catalog_item_stock_profile_required" {
+            return "Este producto no tiene inventario configurado para la sucursal. Configura su perfil y saldo antes de venderlo."
+        }
+
+        if normalizedCode == "insufficient_stock" {
+            return "No existe stock suficiente para registrar esta venta. Actualiza el inventario o reduce la cantidad."
         }
 
         if let businessMessage = humanizedBusinessMessage(fallback) {
@@ -316,13 +329,11 @@ struct APIErrorBody: Decodable, Sendable {
     let details: [String: String]?
 }
 
-
 struct APIFlatErrorEnvelope: Decodable, Sendable {
     let error: String?
     let message: String?
     let requestId: String?
 }
-
 
 struct APITolerantErrorEnvelope: Decodable, Sendable {
     let error: APITolerantErrorBody

@@ -81,3 +81,13 @@ final class BusinessWorkforceAPIRepository: BusinessWorkforceRepository {
         return try decoder.decode(BusinessWorkforceCommandOutcome.self, from: data)
     }
 }
+
+extension BusinessWorkforceAPIRepository: BusinessCommandSecurityParticipant {
+    static let commandSecurityBinding = BusinessCommandSecurityBinding(
+        feature: "workforce",
+        requirement: .init(
+            permission: "workforce.mutate", capability: "workforce", containsSensitiveFields: true
+        ),
+        supportsMutation: true
+    )
+}

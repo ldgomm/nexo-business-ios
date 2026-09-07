@@ -111,3 +111,44 @@ struct BusinessWorkforcePendingWorkSnapshot: Codable, Equatable {
 
     var totalCount: Int { attendanceExceptionCount + leaveDecisionCount + payrollReviewCount }
 }
+
+struct FoundationPendingProjection: Codable, Equatable {
+    let tenantId: String
+    let branchId: String
+    let actorId: String
+    let knownState: Bool
+    let approvals: Int
+    let reservations: Int
+    let jobs: Int
+    let events: Int
+    let reconciliation: Int
+    let evidenceFields: Int
+    let retention: Int
+    let explicitErrors: Int
+    let revision: Int
+
+    func navigationContext(activeCapabilities: Set<String>, permissions: Set<String>) -> FoundationOperationsNavigationContext {
+        FoundationOperationsNavigationContext(
+            tenantId: tenantId,
+            branchId: branchId,
+            actorId: actorId,
+            activeCapabilities: activeCapabilities,
+            permissions: permissions,
+            knownState: knownState,
+            approvalCount: max(0, approvals),
+            reservationCount: max(0, reservations),
+            jobCount: max(0, jobs),
+            eventCount: max(0, events),
+            reconciliationCount: max(0, reconciliation),
+            evidenceFieldCount: max(0, evidenceFields),
+            retentionCount: max(0, retention)
+        )
+    }
+
+    func homeState(activeCapabilities: Set<String>, permissions: Set<String>) -> FoundationOperationsHomeState {
+        FoundationOperationsHomeComposer.composeState(
+            navigationContext(activeCapabilities: activeCapabilities, permissions: permissions),
+            explicitErrorCount: explicitErrors
+        )
+    }
+}

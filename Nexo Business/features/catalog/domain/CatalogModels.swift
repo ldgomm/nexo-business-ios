@@ -712,6 +712,32 @@ extension BusinessCatalogItem {
         return hasStockProfile == false || normalizedStockStatus == "no_profile" || isSaleOutOfStock
     }
 
+    func saleStockRiskBlocksSale(for quantity: String) -> Bool {
+        if saleStockRiskBlocksSale { return true }
+        guard tracksInventory == true,
+              hasStockProfile != false,
+              let availableStockDecimal,
+              let requestedQuantity = Decimal(
+                string: quantity
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: ",", with: "."),
+                locale: Locale(identifier: "en_US_POSIX")
+              ),
+              requestedQuantity > availableStockDecimal else {
+            return false
+        }
+        return blockSaleWhenInsufficientStock == true || allowNegativeStock != true
+    }
+
+    func saleStockRiskMessage(for quantity: String) -> String? {
+        guard saleStockRiskBlocksSale(for: quantity) else { return saleStockRiskMessage }
+        guard !saleStockRiskBlocksSale, let availableStockDecimal else {
+            return saleStockRiskMessage
+                ?? "El backend no permite vender este producto con el stock actual."
+        }
+        return "Stock insuficiente. Solo hay \(InventoryPresentationFormatter.number(NSDecimalNumber(decimal: availableStockDecimal).stringValue)) disponibles."
+    }
+
     private var isPhysicalProductWithoutInventoryControl: Bool {
         type?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "product"
             && tracksInventory == false

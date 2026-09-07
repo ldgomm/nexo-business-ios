@@ -51,6 +51,28 @@ class CustomerPickerViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.customers[0].id, "cus_1")
     }
 
+    func testBusinessFullAccessEnablesCustomerSearchAndCreationSurfaces() async {
+        let repository = CustomersRepositorySpy()
+        let picker = CustomerPickerViewModel(
+            organizationId: "org_1",
+            effectivePermissions: ["business.full_access"],
+            customersRepository: repository
+        )
+        let directory = CustomerDirectoryViewModel(
+            organizationId: "org_1",
+            effectivePermissions: ["business.full_access"],
+            customersRepository: repository
+        )
+
+        await picker.search()
+
+        XCTAssertTrue(picker.canSearch)
+        XCTAssertTrue(picker.canCreate)
+        XCTAssertTrue(directory.canView)
+        XCTAssertTrue(directory.canCreate)
+        XCTAssertEqual(repository.searchCalls, 1)
+    }
+
     func testAddOrReplaceKeepsCustomerUnique() {
         let repository = CustomersRepositorySpy()
         let viewModel = CustomerPickerViewModel(

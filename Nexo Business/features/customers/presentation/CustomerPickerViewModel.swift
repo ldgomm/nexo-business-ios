@@ -98,6 +98,8 @@ class CustomerPickerViewModel {
     }
 
     private func hasPermission(_ candidates: [String]) -> Bool {
-        candidates.contains { effectivePermissions.contains($0) }
+        effectivePermissions.contains("*")
+            || effectivePermissions.contains("business.full_access")
+            || candidates.contains { effectivePermissions.contains($0) }
     }
 }

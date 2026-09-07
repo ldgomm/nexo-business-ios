@@ -148,6 +148,66 @@ class SaleCartViewModelTests: XCTestCase {
         XCTAssertTrue(item.saleStockRiskBlocksSale)
     }
 
+    func testRequestedQuantityCannotExceedAvailableStock() {
+        let viewModel = makeViewModel()
+        let item = BusinessCatalogItem(
+            id: "item_habas",
+            name: "Habas con queso",
+            type: "product",
+            canSell: true,
+            price: MoneyAmount(amount: "4.00"),
+            tracksInventory: true,
+            hasStockProfile: true,
+            stockStatus: "available",
+            availableStock: "3",
+            allowNegativeStock: false,
+            blockSaleWhenInsufficientStock: true
+        )
+
+        viewModel.addToCart(item)
+        viewModel.addToCart(item)
+        viewModel.addToCart(item)
+        viewModel.addToCart(item)
+
+        XCTAssertEqual(viewModel.cartItems.first?.quantity, "3")
+        XCTAssertFalse(viewModel.canAddCatalogItem(item))
+        XCTAssertTrue(viewModel.errorMessage?.contains("Solo hay 3 disponibles") == true)
+    }
+
+    func testSaleActionsStayDisabledWhileEnteredQuantityExceedsAvailableStock() {
+        let viewModel = makeViewModel()
+        let item = BusinessCatalogItem(
+            id: "item_last_habas",
+            name: "Habas con queso",
+            type: "product",
+            canSell: true,
+            price: MoneyAmount(amount: "4.00"),
+            tracksInventory: true,
+            hasStockProfile: true,
+            stockStatus: "low_stock",
+            availableStock: "1",
+            allowNegativeStock: false,
+            blockSaleWhenInsufficientStock: true
+        )
+
+        viewModel.addToCart(item)
+
+        XCTAssertTrue(viewModel.canPreview)
+        XCTAssertTrue(viewModel.canCreateSale)
+
+        viewModel.updateQuantity(cartItemId: viewModel.cartItems[0].id, quantity: "2")
+
+        XCTAssertFalse(viewModel.canPreview)
+        XCTAssertFalse(viewModel.canCreateSale)
+        XCTAssertTrue(viewModel.errorMessage?.contains("Solo hay 1 disponibles") == true)
+
+        viewModel.updateQuantity(cartItemId: viewModel.cartItems[0].id, quantity: "1")
+
+        XCTAssertTrue(viewModel.canPreview)
+        XCTAssertTrue(viewModel.canCreateSale)
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
     func testBackendPreviewWarningsRemainVisibleWithoutChangingTotals() async {
         let baseline = PreviewData.previewResponse
         let sales = SalesRepositorySpy(

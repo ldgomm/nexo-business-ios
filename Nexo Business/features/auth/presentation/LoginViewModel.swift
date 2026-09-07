@@ -35,9 +35,10 @@ class LoginViewModel {
     }
 
     func login() async {
+        guard !didLogin, !isLoading, !isRecoveringSessions, !isSessionLimitReached else { return }
+        isLoading = true
         errorMessage = nil
         sessionLimitMessage = nil
-        isLoading = true
 
         defer {
             isLoading = false
@@ -60,6 +61,7 @@ class LoginViewModel {
     }
 
     func recoverSessionsAndLogin() async {
+        guard !didLogin, !isLoading, !isRecoveringSessions else { return }
         errorMessage = nil
         guard !normalizedEmail.isEmpty, !password.isEmpty else {
             errorMessage = "Ingresa correo y contraseña para cerrar sesiones anteriores."

@@ -783,6 +783,8 @@ struct BusinessContextResponse: Decodable, Equatable, Sendable {
     let activities: [BusinessActivity]
     let activeModules: Set<ModuleCode>
     let effectivePermissions: Set<String>
+    let foundationCapabilities: Set<String>
+    let capabilityComposition: BusinessCapabilityComposition?
     let capabilities: BusinessCapabilities
     let verticals: BusinessVerticalContext
     let revisions: BusinessRevisions
@@ -799,6 +801,8 @@ struct BusinessContextResponse: Decodable, Equatable, Sendable {
         case activities
         case activeModules
         case effectivePermissions
+        case foundationCapabilities
+        case capabilityComposition
         case capabilities
         case verticals
         case revisions
@@ -817,6 +821,8 @@ struct BusinessContextResponse: Decodable, Equatable, Sendable {
         activities: [BusinessActivity],
         activeModules: Set<ModuleCode>,
         effectivePermissions: Set<String>,
+        foundationCapabilities: Set<String> = [],
+        capabilityComposition: BusinessCapabilityComposition? = nil,
         capabilities: BusinessCapabilities? = nil,
         verticals: BusinessVerticalContext = .empty,
         revisions: BusinessRevisions,
@@ -831,6 +837,8 @@ struct BusinessContextResponse: Decodable, Equatable, Sendable {
         self.activities = activities
         self.activeModules = activeModules
         self.effectivePermissions = effectivePermissions
+        self.foundationCapabilities = foundationCapabilities
+        self.capabilityComposition = capabilityComposition
         self.capabilities = capabilities ?? BusinessCapabilities.fallback(
             activeModules: activeModules,
             effectivePermissions: effectivePermissions
@@ -852,6 +860,8 @@ struct BusinessContextResponse: Decodable, Equatable, Sendable {
         self.activities = try container.decodeIfPresent([BusinessActivity].self, forKey: .activities) ?? []
         self.activeModules = try container.decodeIfPresent(Set<ModuleCode>.self, forKey: .activeModules) ?? []
         self.effectivePermissions = try container.decodeIfPresent(Set<String>.self, forKey: .effectivePermissions) ?? []
+        self.foundationCapabilities = try container.decodeIfPresent(Set<String>.self, forKey: .foundationCapabilities) ?? []
+        self.capabilityComposition = try container.decodeIfPresent(BusinessCapabilityComposition.self, forKey: .capabilityComposition)
 
         self.activeBranchId = try container.decodeIfPresent(String.self, forKey: .activeBranchId)
         self.activeActivityId = try container.decodeIfPresent(String.self, forKey: .activeActivityId)

@@ -185,7 +185,7 @@ struct LoginView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(viewModel.isLoading || viewModel.isRecoveringSessions)
+            .disabled(viewModel.didLogin || viewModel.isLoading || viewModel.isRecoveringSessions)
         }
     }
 
@@ -208,6 +208,8 @@ struct LoginView: View {
     }
 
     private var canLogin: Bool {
+        !viewModel.didLogin &&
+        !viewModel.isSessionLimitReached &&
         !viewModel.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !viewModel.password.isEmpty &&
         !viewModel.isLoading &&

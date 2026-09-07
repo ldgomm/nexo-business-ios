@@ -495,11 +495,14 @@ class SaleCartViewModel {
     }
 
     var canPreview: Bool {
-        canEditCart && !cartItems.isEmpty
+        canEditCart && validateCart(showErrors: false)
     }
 
     var canCreateSale: Bool {
-        !isOrderLocked && !cartItems.isEmpty && !isCreatingSale && !isPreviewing
+        !isOrderLocked &&
+        !isCreatingSale &&
+        !isPreviewing &&
+        validateCart(showErrors: false)
     }
 
     var supportsRestaurantServiceType: Bool {
@@ -520,9 +523,8 @@ class SaleCartViewModel {
         createdSale != nil &&
         registeredSaleHasUnsavedChanges &&
         canEditRegisteredSaleItems &&
-        !cartItems.isEmpty &&
-        cartItems.allSatisfy { isValidQuantity($0.quantity) } &&
-        !isCreatingSale
+        !isCreatingSale &&
+        validateCart(showErrors: false)
     }
 
     var registeredSaleEditBlockedMessage: String? {
@@ -1397,17 +1399,24 @@ class SaleCartViewModel {
 
         errorMessage = nil
         infoMessage = nil
-        if item.saleStockRiskBlocksSale {
-            errorMessage = item.saleStockRiskMessage ?? "El backend no permite vender este producto con el stock actual."
+        if let index = cartItems.firstIndex(where: { $0.catalogItem.id == item.id }) {
+            let nextQuantity = incrementQuantity(cartItems[index].quantity)
+            if item.saleStockRiskBlocksSale(for: nextQuantity) {
+                errorMessage = item.saleStockRiskMessage(for: nextQuantity)
+                return
+            }
+            cartItems[index].quantity = nextQuantity
+            markCalculationDirty(shouldScheduleAutomaticPreview: true)
+            return
+        }
+
+        if item.saleStockRiskBlocksSale(for: "1") {
+            errorMessage = item.saleStockRiskMessage(for: "1")
+                ?? "El backend no permite vender este producto con el stock actual."
             return
         }
         if let stockRisk = item.saleStockRiskMessage {
             infoMessage = stockRisk
-        }
-        if let index = cartItems.firstIndex(where: { $0.catalogItem.id == item.id }) {
-            cartItems[index].quantity = incrementQuantity(cartItems[index].quantity)
-            markCalculationDirty(shouldScheduleAutomaticPreview: true)
-            return
         }
 
         cartItems.append(
@@ -1421,7 +1430,12 @@ class SaleCartViewModel {
     }
 
     func canAddCatalogItem(_ item: BusinessCatalogItem) -> Bool {
-        canEditCart && !item.saleStockRiskBlocksSale
+        guard canEditCart else { return false }
+        let nextQuantity = cartItems
+            .first(where: { $0.catalogItem.id == item.id })
+            .map { incrementQuantity($0.quantity) }
+            ?? "1"
+        return !item.saleStockRiskBlocksSale(for: nextQuantity)
     }
 
     var backendPreviewWarnings: [String] {
@@ -1434,8 +1448,15 @@ class SaleCartViewModel {
         guard ensureOrderIsEditable() else { return }
         guard let index = cartItems.firstIndex(where: { $0.id == cartItemId }) else { return }
 
+        let catalogItem = cartItems[index].catalogItem
+        let previousStockError = catalogItem.saleStockRiskMessage(for: cartItems[index].quantity)
         let normalized = normalizeQuantity(quantity)
         cartItems[index].quantity = normalized
+        if catalogItem.saleStockRiskBlocksSale(for: normalized) {
+            errorMessage = catalogItem.saleStockRiskMessage(for: normalized)
+        } else if let previousStockError, errorMessage == previousStockError {
+            errorMessage = nil
+        }
         markCalculationDirty(shouldScheduleAutomaticPreview: true, showMessage: false)
     }
 
@@ -1959,6 +1980,16 @@ class SaleCartViewModel {
 
         guard cartItems.allSatisfy({ isValidQuantity($0.quantity) }) else {
             if showErrors { errorMessage = "Revisa las cantidades. Deben ser mayores a cero." }
+            return false
+        }
+
+        if let blockedItem = cartItems.first(where: {
+            $0.catalogItem.saleStockRiskBlocksSale(for: $0.quantity)
+        }) {
+            if showErrors {
+                errorMessage = blockedItem.catalogItem.saleStockRiskMessage(for: blockedItem.quantity)
+                    ?? "No existe stock suficiente para registrar la venta."
+            }
             return false
         }
 

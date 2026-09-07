@@ -899,3 +899,11 @@ private extension Data {
         appendUTF8("\(value)\r\n")
     }
 }
+
+extension BusinessProcurementAPIRepository: BusinessCommandSecurityParticipant {
+    static let commandSecurityBinding = BusinessCommandSecurityBinding(
+        feature: "procurement_payables",
+        requirement: .init(permission: "procurement.mutate", capability: "procurement"),
+        supportsMutation: true
+    )
+}

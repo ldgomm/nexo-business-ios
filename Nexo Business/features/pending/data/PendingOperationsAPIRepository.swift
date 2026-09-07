@@ -103,3 +103,32 @@ enum BusinessWorkforcePendingWorkFilter {
         )
     }
 }
+
+protocol FoundationPendingRepository {
+    func loadFoundationPending(tenantId: String, branchId: String, actorId: String) async throws -> FoundationPendingProjection
+}
+
+final class FoundationPendingAPIRepository: FoundationPendingRepository {
+    private let apiClient: APIClient
+
+    init(apiClient: APIClient) { self.apiClient = apiClient }
+
+    func loadFoundationPending(tenantId: String, branchId: String, actorId: String) async throws -> FoundationPendingProjection {
+        let projection: FoundationPendingProjection = try await apiClient.send(
+            APIRequest(
+                method: .get,
+                path: "/api/v1/business/pending/foundations",
+                headers: [
+                    BusinessHeaders.organizationId: tenantId,
+                    BusinessHeaders.branchId: branchId,
+                    "X-Nexo-Actor-ID": actorId,
+                ]
+            )
+        )
+        guard projection.tenantId == tenantId else { throw FoundationOperationsError.tenantMismatch }
+        guard projection.branchId == branchId else { throw FoundationOperationsError.branchMismatch }
+        guard projection.actorId == actorId else { throw FoundationOperationsError.actorMismatch }
+        guard projection.knownState else { throw FoundationOperationsError.unknownState("PENDING_PROJECTION") }
+        return projection
+    }
+}

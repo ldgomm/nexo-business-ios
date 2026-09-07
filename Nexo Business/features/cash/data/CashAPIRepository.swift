@@ -141,3 +141,11 @@ class CashAPIRepository: CashRepository, @unchecked Sendable {
         )
     }
 }
+
+extension CashAPIRepository: BusinessCommandSecurityParticipant {
+    static let commandSecurityBinding = BusinessCommandSecurityBinding(
+        feature: "cash",
+        requirement: .init(permission: "cash.mutate", capability: "cash"),
+        supportsMutation: true
+    )
+}

@@ -63,7 +63,14 @@ struct BusinessView: View {
                     if BusinessWorkforcePayrollContextResolver.hasVisibleDestination(context) {
                         workforcePayrollCard
                     }
-                    if financeControlAccessPolicy.canViewSurface {
+                    if BusinessOperationsContextResolver.hasVisibleModule(context)
+                        || BusinessFoundationOperationsContextResolver.hasVisibleModule(
+                            context,
+                            operationalSelection: operationalSelection
+                        ) {
+                        sharedOperationsCard
+                    }
+                    if canAccessFinanceControl {
                         financeControlCard
                     }
                     if hasReportingContribution {
@@ -82,6 +89,8 @@ struct BusinessView: View {
                 commonToolbar
             }
         }
+        .id(context.capabilityCompositionCacheKey)
+        .accessibilityIdentifier(context.resolvedCapabilityComposition.accessibilityIdentifier)
         .confirmationDialog(
             "¿Cerrar sesión?",
             isPresented: $isLogoutConfirmationPresented,
@@ -587,13 +596,65 @@ struct BusinessView: View {
     }
 
     @ViewBuilder
+    private var sharedOperationsCard: some View {
+        BusinessCard(
+            title: "Operaciones compartidas",
+            subtitle: "Cadena operativa, colas, errores y recuperación con autoridad del servidor."
+        ) {
+            LazyVGrid(columns: toolColumns, spacing: 12) {
+                if capabilityRoutePolicy.allows(.sharedOperations)
+                    && BusinessOperationsContextResolver.hasVisibleModule(context) {
+                    NavigationLink {
+                        BusinessOperationsHubView(
+                            context: context,
+                            operationalSelection: operationalSelection,
+                            repository: container.operationsRepository
+                        )
+                    } label: {
+                        BusinessToolTile(
+                            title: "Cadena operativa",
+                            subtitle: "Entregas, costes y materiales",
+                            systemImage: "shippingbox.and.arrow.backward",
+                            tint: .orange
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if capabilityRoutePolicy.allows(.foundationOperations)
+                    && BusinessFoundationOperationsContextResolver.hasVisibleModule(
+                        context,
+                        operationalSelection: operationalSelection
+                    ) {
+                    NavigationLink {
+                        BusinessFoundationOperationsSurfaceView(
+                            context: context,
+                            operationalSelection: operationalSelection,
+                            repository: container.foundationOperationsRepository
+                        )
+                    } label: {
+                        BusinessToolTile(
+                            title: "Colas y recuperación",
+                            subtitle: "F01–F11, errores y reintentos",
+                            systemImage: "arrow.triangle.2.circlepath",
+                            tint: .indigo
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("business-foundation-operations-entry")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private var financeControlCard: some View {
         BusinessCard(
             title: "Control financiero",
             subtitle: "Movimientos, saldos, importaciones y conciliación con datos del backend."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 12) {
-                if financeControlAccessPolicy.canViewSurface {
+                if canAccessFinanceControl {
                     NavigationLink {
                         BusinessFinanceControlSurfaceView(
                             scope: BusinessFinanceControlScope(
@@ -1004,6 +1065,10 @@ struct BusinessView: View {
         }
     }
 
+    private var capabilityRoutePolicy: BusinessCapabilityRoutePolicy {
+        BusinessCapabilityRoutePolicy(resolution: context.resolvedCapabilityComposition)
+    }
+
     private var capabilityGate: BusinessCapabilityGate {
         BusinessCapabilityGate(capabilities: context.capabilities)
     }
@@ -1045,6 +1110,11 @@ struct BusinessView: View {
 
     private var financeControlAccessPolicy: BusinessFinanceControlAccessPolicy {
         BusinessFinanceControlAccessPolicy(effectivePermissions: permissions)
+    }
+
+    private var canAccessFinanceControl: Bool {
+        capabilityRoutePolicy.allows(.financeControl)
+            && financeControlAccessPolicy.canViewSurface
     }
 
     private var procurementAccessPolicy: BusinessProcurementAccessPolicy {
@@ -2029,5 +2099,17 @@ private struct BusinessIconBadge: View {
             .foregroundStyle(tint)
             .frame(width: 42, height: 42)
             .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+}
+
+enum BusinessReportsDestinationResolver {
+    static let destinationIdentifier = "business.reports"
+
+    static func resolves(
+        destination: String,
+        context: BusinessReportSecurityContext
+    ) -> Bool {
+        destination == destinationIdentifier &&
+            BusinessReportsNavigationContract().isAvailable(context: context)
     }
 }

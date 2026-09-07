@@ -92,7 +92,9 @@ class CustomerDirectoryViewModel {
     }
 
     private func hasPermission(_ candidates: [String]) -> Bool {
-        candidates.contains { effectivePermissions.contains($0) }
+        effectivePermissions.contains("*")
+            || effectivePermissions.contains("business.full_access")
+            || candidates.contains { effectivePermissions.contains($0) }
     }
 }
 
@@ -458,7 +460,9 @@ class CustomerDetail360ViewModel {
     }
 
     private func hasPermission(_ candidates: [String]) -> Bool {
-        effectivePermissions.contains("*") || candidates.contains { effectivePermissions.contains($0) }
+        effectivePermissions.contains("*")
+            || effectivePermissions.contains("business.full_access")
+            || candidates.contains { effectivePermissions.contains($0) }
     }
 
     private func normalized(_ value: String?) -> String? {

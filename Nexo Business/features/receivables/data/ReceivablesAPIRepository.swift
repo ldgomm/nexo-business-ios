@@ -86,3 +86,11 @@ class ReceivablesAPIRepository: ReceivablesRepository, @unchecked Sendable {
         )
     }
 }
+
+extension ReceivablesAPIRepository: BusinessCommandSecurityParticipant {
+    static let commandSecurityBinding = BusinessCommandSecurityBinding(
+        feature: "receivables",
+        requirement: .init(permission: "receivables.mutate", capability: "receivables"),
+        supportsMutation: true
+    )
+}

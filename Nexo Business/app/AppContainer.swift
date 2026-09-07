@@ -15,6 +15,7 @@ class AppContainer: @unchecked Sendable {
     let authRepository: AuthRepository
     let organizationAccessRepository: BusinessOrganizationAccessRepository
     let contextRepository: BusinessContextRepository
+    let capabilityCompositionCache: BusinessCapabilityCompositionCache
     let catalogRepository: CatalogRepository
     let productsRepository: ProductsRepository
     let salesRepository: SalesRepository
@@ -33,6 +34,8 @@ class AppContainer: @unchecked Sendable {
     let supportNotificationsRepository: BusinessSupportNotificationsRepository
     let procurementRepository: BusinessProcurementRepository
     let financeControlRepository: any BusinessFinanceControlRepository
+    let operationsRepository: any BusinessOperationsRepository
+    let foundationOperationsRepository: any FoundationOperationsRepository
 
     init(
         tokenStore: AuthTokenStoring,
@@ -59,7 +62,10 @@ class AppContainer: @unchecked Sendable {
         proformasRepository: BusinessProformasRepository,
         supportNotificationsRepository: BusinessSupportNotificationsRepository,
         procurementRepository: BusinessProcurementRepository,
-        financeControlRepository: any BusinessFinanceControlRepository = BusinessFinanceControlDeferredRepository()
+        financeControlRepository: any BusinessFinanceControlRepository = BusinessFinanceControlDeferredRepository(),
+        operationsRepository: any BusinessOperationsRepository = BusinessOperationsUnavailableRepository(),
+        foundationOperationsRepository: any FoundationOperationsRepository = FoundationOperationsUnavailableRepository(),
+        capabilityCompositionCache: BusinessCapabilityCompositionCache = BusinessCapabilityCompositionCache()
     ) {
         self.tokenStore = tokenStore
         self.selectionStore = selectionStore
@@ -68,6 +74,7 @@ class AppContainer: @unchecked Sendable {
         self.authRepository = authRepository
         self.organizationAccessRepository = organizationAccessRepository
         self.contextRepository = contextRepository
+        self.capabilityCompositionCache = capabilityCompositionCache
         self.catalogRepository = catalogRepository
         self.productsRepository = productsRepository
         self.salesRepository = salesRepository
@@ -86,6 +93,8 @@ class AppContainer: @unchecked Sendable {
         self.supportNotificationsRepository = supportNotificationsRepository
         self.procurementRepository = procurementRepository
         self.financeControlRepository = financeControlRepository
+        self.operationsRepository = operationsRepository
+        self.foundationOperationsRepository = foundationOperationsRepository
     }
 
     static func live(config: RuntimeConfig) -> AppContainer {
@@ -109,6 +118,12 @@ class AppContainer: @unchecked Sendable {
             logger: AppLogger.shared
         )
 
+        let capabilityCompositionCache = BusinessCapabilityCompositionCache()
+        let contextRepository = BusinessCapabilityAwareContextRepository(
+            wrapping: BusinessContextAPIRepository(apiClient: apiClient),
+            cache: capabilityCompositionCache
+        )
+
         return AppContainer(
             tokenStore: tokenStore,
             selectionStore: selectionStore,
@@ -119,7 +134,7 @@ class AppContainer: @unchecked Sendable {
                 tokenStore: tokenStore
             ),
             organizationAccessRepository: BusinessOrganizationAccessAPIRepository(apiClient: apiClient),
-            contextRepository: BusinessContextAPIRepository(apiClient: apiClient),
+            contextRepository: contextRepository,
             catalogRepository: CatalogAPIRepository(apiClient: apiClient),
             productsRepository: ProductsAPIRepository(apiClient: apiClient),
             salesRepository: SalesAPIRepository(apiClient: apiClient),
@@ -138,6 +153,9 @@ class AppContainer: @unchecked Sendable {
             supportNotificationsRepository: BusinessSupportNotificationsAPIRepository(apiClient: apiClient),
             procurementRepository: BusinessProcurementAPIRepository(apiClient: apiClient),
             financeControlRepository: BusinessFinanceControlAPIRepository(apiClient: apiClient),
+            operationsRepository: BusinessOperationsAPIRepository(apiClient: apiClient),
+            foundationOperationsRepository: BusinessFoundationOperationsAPIRepository(apiClient: apiClient),
+            capabilityCompositionCache: capabilityCompositionCache
         )
     }
 }
@@ -155,6 +173,66 @@ enum BusinessWorkforceRepositoryFactory {
         .init(
             workforce: BusinessWorkforceAPIRepository(transport: workforceTransport),
             payrollReview: BusinessPayrollReviewAPIRepository(transport: payrollTransport)
+        )
+    }
+}
+
+struct FoundationOperationsRepositoryBundle {
+    let foundations: any FoundationOperationsRepository
+}
+
+extension AppContainer {
+    static func foundationOperationsRepositories(apiClient: APIClient) -> FoundationOperationsRepositoryBundle {
+        FoundationOperationsRepositoryBundle(foundations: BusinessFoundationOperationsAPIRepository(apiClient: apiClient))
+    }
+}
+
+struct BusinessCommandSecurityBundle {
+    let policy: BusinessCommandSecurityPolicy
+    let repository: BusinessCommandSecurityAPIRepository
+
+    @MainActor
+    func makeCoordinator() -> BusinessOperationSecurityCoordinator {
+        BusinessOperationSecurityCoordinator(repository: repository)
+    }
+}
+
+extension AppContainer {
+    static func commandSecurityBundle(
+        transport: @escaping BusinessCommandSecurityTransport
+    ) -> BusinessCommandSecurityBundle {
+        let policy = BusinessCommandSecurityPolicy()
+        return BusinessCommandSecurityBundle(
+            policy: policy,
+            repository: BusinessCommandSecurityAPIRepository(transport: transport, policy: policy)
+        )
+    }
+}
+
+struct BusinessReportsComposition {
+    let repository: any BusinessReportsRepository
+    let accessPolicy: BusinessReportAccessPolicy
+
+    init(
+        repository: any BusinessReportsRepository,
+        accessPolicy: BusinessReportAccessPolicy = BusinessReportAccessPolicy()
+    ) {
+        self.repository = repository
+        self.accessPolicy = accessPolicy
+    }
+
+    @MainActor
+    func makeViewModels() -> (
+        reports: BusinessReportsViewModel,
+        dailyFinance: DailyFinanceViewModel,
+        drillDown: ReportDrillDownViewModel,
+        export: ReportExportViewModel
+    ) {
+        (
+            BusinessReportsViewModel(repository: repository),
+            DailyFinanceViewModel(repository: repository),
+            ReportDrillDownViewModel(repository: repository),
+            ReportExportViewModel(repository: repository)
         )
     }
 }

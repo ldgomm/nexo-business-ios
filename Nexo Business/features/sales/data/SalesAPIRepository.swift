@@ -649,3 +649,11 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         return headers
     }
 }
+
+extension SalesAPIRepository: BusinessCommandSecurityParticipant {
+    static let commandSecurityBinding = BusinessCommandSecurityBinding(
+        feature: "sales_fulfilment",
+        requirement: .init(permission: "sales.mutate", capability: "sales"),
+        supportsMutation: true
+    )
+}
