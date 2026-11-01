@@ -5,7 +5,7 @@
     "identifier": "D",
     "new_manual_steps": 0,
     "observation_workspace": "PASS",
-    "status": "GROUPED_POLICIES_PASS"
+    "status": "GROUPED_CAPABILITIES_PASS"
   },
   "accepted": [
     "A",
@@ -13,25 +13,25 @@
     "C"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "D_GROUPED_POLICIES_HTTP_POSTGRESQL_NATIVE_PASS",
-  "checkpoint": "D323",
+  "cause": "D_GROUPED_CAPABILITIES_HTTP_POSTGRESQL_NATIVE_PASS",
+  "checkpoint": "D324",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 3,
-  "evidence_archive": "nexo_d_politicas_agrupadas_v323_evidence_20261101T163409385211Z.zip",
-  "evidence_sha256": "516d4aad907297f0474204eea5fc388c89b2e856958da1e51d2327233c96c35d",
+  "evidence_archive": "nexo_d324_validation_06ba94e3882747b5a4670aad6729d46d.zip",
+  "evidence_sha256": "d4759b51dd2de3b722f2cbfb426fc1e337afc919bfe686328be9f593bcec69b1",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "programme": "31RPG",
   "programme_status": "OPEN",
-  "remaining_d": "F01 approver/delegation/escalation control; F03 owner-bound reservation actions; F04 scheduler execution; F05 replay/dead-letter; F06 import/merge; F08 evidence controls; F10 activation/dependencies; F11 archive/hold/restore; remaining F02/F07/F09 controls and grouped native manual acceptance.",
+  "remaining_d": "F01 approver/delegation/escalation control; F03 owner-bound reservation/commitment actions and canonical commitment state correction; F04 scheduler execution; F05 replay/dead-letter; F06 import/merge; F08 evidence controls; F10 grouped manual acceptance; F11 archive/hold/restore; remaining F02/F07/F09 controls and grouped native manual acceptance.",
   "repository": "business",
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 53,
-    "http": 72,
-    "server_jvm": 1426,
-    "swift_postgresql": 36
+    "admin_native": 61,
+    "http": 57,
+    "server_jvm": 1473,
+    "swift_postgresql": 24
   },
-  "verified_at": "2026-11-01T16:34:09.385211+00:00"
+  "verified_at": "2026-11-01T17:41:36.849249+00:00"
 }
