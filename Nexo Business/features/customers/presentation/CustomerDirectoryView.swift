@@ -1,14 +1,11 @@
-//
-//  CustomerDirectoryView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/5/26.
-//
-
 import SwiftUI
 
 struct CustomerDirectoryView: View {
-    @Bindable private var viewModel: CustomerDirectoryViewModel
+    @State private var viewModel: CustomerDirectoryViewModel
+    @State private var creationGeneration: UInt64?
+    @State private var selectedCustomer: BusinessCustomer?
+    @State private var customerGeneration: UInt64?
+    @Environment(\.scenePhase) private var scenePhase
     private let branchId: String?
     private let revisions: BusinessRevisions?
     private let salesHistoryRepository: SalesHistoryRepository?
@@ -29,7 +26,7 @@ struct CustomerDirectoryView: View {
         receivablesRepository: ReceivablesRepository? = nil,
         documentsRepository: BusinessDocumentsRepository? = nil
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         self.branchId = branchId
         self.revisions = revisions
         self.salesHistoryRepository = salesHistoryRepository
@@ -47,7 +44,7 @@ struct CustomerDirectoryView: View {
                 messagesSection
                 searchSection
 
-                if viewModel.canCreate {
+                if viewModel.canCreateFromSnapshot {
                     createSection
                 }
 
@@ -83,9 +80,21 @@ struct CustomerDirectoryView: View {
             await viewModel.search()
         }
         .task {
-            if viewModel.customers.isEmpty {
-                await viewModel.load()
-            }
+            if scenePhase == .active && !viewModel.hasAuthorizedRead && !viewModel.isLoading { await viewModel.resume() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend(); clearSelections() }
+            else { Task { await viewModel.resume() } }
+        }
+        .onDisappear {
+            if creationGeneration == nil && selectedCustomer == nil { viewModel.suspend() }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in clearSelections() }
+        .navigationDestination(isPresented: Binding(get: { creationGeneration != nil }, set: { if !$0 { creationGeneration = nil } })) {
+            creationDestination
+        }
+        .navigationDestination(isPresented: Binding(get: { selectedCustomer != nil }, set: { if !$0 { selectedCustomer = nil; customerGeneration = nil } })) {
+            customerDestination
         }
     }
 
@@ -100,7 +109,7 @@ struct CustomerDirectoryView: View {
             LazyVGrid(columns: metricColumns, spacing: 10) {
                 CustomerExecutiveMetricCard(
                     title: "Clientes",
-                    value: String(viewModel.customers.count),
+                    value: viewModel.isAccessDenied ? "Restringido" : (viewModel.hasAuthorizedRead ? String(viewModel.visibleCustomers.count) : "Sin verificar"),
                     subtitle: "visibles",
                     systemImage: "person.2"
                 )
@@ -189,16 +198,9 @@ struct CustomerDirectoryView: View {
             subtitle: "Registra cliente real para ventas, proformas, crédito y comprobantes.",
             systemImage: "person.badge.plus"
         ) {
-            NavigationLink {
-                CustomerCreateView(
-                    viewModel: CustomerCreateViewModel(
-                        organizationId: viewModel.organizationId,
-                        customersRepository: viewModel.customersRepository
-                    ),
-                    onCreated: { customer in
-                        viewModel.addOrReplace(customer)
-                    }
-                )
+            Button {
+                guard viewModel.canCreateFromSnapshot else { return }
+                creationGeneration = viewModel.accessGeneration
             } label: {
                 CustomerExecutiveActionRow(
                     title: "Nuevo cliente",
@@ -217,7 +219,13 @@ struct CustomerDirectoryView: View {
             subtitle: customersSubtitle,
             systemImage: "person.text.rectangle"
         ) {
-            if viewModel.isLoading && viewModel.customers.isEmpty {
+            if viewModel.isAccessDenied {
+                ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+            } else if viewModel.isLoading && viewModel.visibleCustomers.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Cargando clientes…")
@@ -225,7 +233,10 @@ struct CustomerDirectoryView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 8)
-            } else if viewModel.customers.isEmpty {
+            } else if !viewModel.hasAuthorizedRead {
+                ContentUnavailableView("Clientes sin verificar", systemImage: "arrow.clockwise",
+                    description: Text("Busca o actualiza para consultar los clientes vigentes."))
+            } else if viewModel.visibleCustomers.isEmpty {
                 ContentUnavailableView(
                     "Sin clientes",
                     systemImage: "person.text.rectangle",
@@ -235,22 +246,12 @@ struct CustomerDirectoryView: View {
                 .padding(.vertical, 8)
             } else {
                 VStack(spacing: 10) {
-                    ForEach(viewModel.customers) { customer in
-                        if let detailViewModel = makeCustomerDetailViewModel(for: customer),
-                           let salesRepository,
-                           let cashRepository,
-                           let paymentsRepository,
-                           let receivablesRepository,
-                           let documentsRepository {
-                            NavigationLink {
-                                CustomerDetail360View(
-                                    viewModel: detailViewModel,
-                                    salesRepository: salesRepository,
-                                    cashRepository: cashRepository,
-                                    paymentsRepository: paymentsRepository,
-                                    receivablesRepository: receivablesRepository,
-                                    documentsRepository: documentsRepository
-                                )
+                    ForEach(viewModel.visibleCustomers) { customer in
+                        if canOpenDetail(for: customer) {
+                            Button {
+                                guard viewModel.canSelect(customer) else { return }
+                                customerGeneration = viewModel.accessGeneration
+                                selectedCustomer = customer
                             } label: {
                                 CustomerRowView(customer: customer, showsAccessory: true)
                             }
@@ -275,7 +276,7 @@ struct CustomerDirectoryView: View {
             )
         }
 
-        if let message = viewModel.infoMessage {
+        if let message = viewModel.visibleInfoMessage {
             CustomerExecutiveNoticeCard(
                 title: "Información",
                 message: message,
@@ -286,11 +287,13 @@ struct CustomerDirectoryView: View {
     }
 
     private var customersSubtitle: String {
-        if viewModel.customers.isEmpty {
+        if viewModel.isAccessDenied { return "Consulta no autorizada." }
+        if !viewModel.hasAuthorizedRead { return "Actualiza para verificar los resultados." }
+        if viewModel.visibleCustomers.isEmpty {
             return "Resultados del directorio."
         }
 
-        return viewModel.customers.count == 1 ? "1 cliente visible" : "\(viewModel.customers.count) clientes visibles"
+        return viewModel.visibleCustomers.count == 1 ? "1 cliente visible" : "\(viewModel.visibleCustomers.count) clientes visibles"
     }
 
     private var hasActiveQuery: Bool {
@@ -302,6 +305,41 @@ struct CustomerDirectoryView: View {
             GridItem(.flexible(), spacing: 10),
             GridItem(.flexible(), spacing: 10)
         ]
+    }
+
+    private func clearSelections() {
+        creationGeneration = nil; selectedCustomer = nil; customerGeneration = nil
+    }
+
+    @ViewBuilder
+    private var creationDestination: some View {
+        if let generation = creationGeneration, viewModel.canCreateFromSnapshot, viewModel.canUseSnapshot(generation: generation) {
+            CustomerCreateView(
+                viewModel: CustomerCreateViewModel(organizationId: viewModel.organizationId,
+                    customersRepository: viewModel.customersRepository, effectivePermissions: viewModel.effectivePermissions,
+                    isContextCurrent: { creationGeneration == generation && viewModel.canCreateFromSnapshot && viewModel.canUseSnapshot(generation: generation) },
+                    onAccessDenied: { _ in viewModel.receiveChildDenial(generation: generation) }),
+                onCreated: { _ in Task { await viewModel.reloadAfterCreation(generation: generation) } })
+        }
+    }
+
+    private func canOpenDetail(for customer: BusinessCustomer) -> Bool {
+        viewModel.canSelect(customer) && customer.identificationType != .finalConsumer
+            && branchId != nil && revisions != nil && salesHistoryRepository != nil && salesRepository != nil
+            && cashRepository != nil && paymentsRepository != nil && receivablesRepository != nil && documentsRepository != nil
+    }
+
+    @ViewBuilder
+    private var customerDestination: some View {
+        if let customer = selectedCustomer, let generation = customerGeneration,
+           viewModel.canUseSnapshot(generation: generation), canOpenDetail(for: customer),
+           let detail = makeCustomerDetailViewModel(for: customer), let salesRepository, let cashRepository,
+           let paymentsRepository, let receivablesRepository, let documentsRepository {
+            CustomerDirectoryDetailDestination(owner: viewModel, generation: generation, model: detail,
+                salesRepository: salesRepository, cashRepository: cashRepository, paymentsRepository: paymentsRepository,
+                receivablesRepository: receivablesRepository, documentsRepository: documentsRepository)
+                .id(generation)
+        }
     }
 
     private func makeCustomerDetailViewModel(for customer: BusinessCustomer) -> CustomerDetail360ViewModel? {
@@ -327,66 +365,210 @@ struct CustomerDirectoryView: View {
     }
 }
 
-struct CustomerDetail360View: View {
-    @Bindable private var viewModel: CustomerDetail360ViewModel
-    private let salesRepository: SalesRepository
-    private let cashRepository: CashRepository
-    private let paymentsRepository: PaymentsRepository
-    private let receivablesRepository: ReceivablesRepository
-    private let documentsRepository: BusinessDocumentsRepository
+private struct CustomerDirectoryDetailDestination: View {
+    let owner: CustomerDirectoryViewModel
+    let generation: UInt64
+    @State private var model: CustomerDetail360ViewModel
+    let salesRepository: SalesRepository
+    let cashRepository: CashRepository
+    let paymentsRepository: PaymentsRepository
+    let receivablesRepository: ReceivablesRepository
+    let documentsRepository: BusinessDocumentsRepository
 
-    init(
-        viewModel: CustomerDetail360ViewModel,
-        salesRepository: SalesRepository,
-        cashRepository: CashRepository,
-        paymentsRepository: PaymentsRepository,
-        receivablesRepository: ReceivablesRepository,
-        documentsRepository: BusinessDocumentsRepository
-    ) {
-        self.viewModel = viewModel
-        self.salesRepository = salesRepository
-        self.cashRepository = cashRepository
-        self.paymentsRepository = paymentsRepository
-        self.receivablesRepository = receivablesRepository
+    init(owner: CustomerDirectoryViewModel, generation: UInt64, model: CustomerDetail360ViewModel,
+         salesRepository: SalesRepository, cashRepository: CashRepository, paymentsRepository: PaymentsRepository,
+         receivablesRepository: ReceivablesRepository, documentsRepository: BusinessDocumentsRepository) {
+        self.owner = owner; self.generation = generation; _model = State(initialValue: model)
+        self.salesRepository = salesRepository; self.cashRepository = cashRepository
+        self.paymentsRepository = paymentsRepository; self.receivablesRepository = receivablesRepository
         self.documentsRepository = documentsRepository
     }
+    var body: some View {
+        Group {
+            if owner.canUseSnapshot(generation: generation) {
+                CustomerDetail360View(viewModel: model, salesRepository: salesRepository, cashRepository: cashRepository,
+                    paymentsRepository: paymentsRepository, receivablesRepository: receivablesRepository, documentsRepository: documentsRepository,
+                    customersRepository: owner.customersRepository,
+                    isContextCurrent: { owner.canUseSnapshot(generation: generation) },
+                    onAccessDenied: { _ in owner.receiveChildDenial(generation: generation) })
+            } else {
+                ContentUnavailableView("Cliente sin verificar", systemImage: "lock.fill",
+                    description: Text("Vuelve al directorio y actualiza los resultados."))
+            }
+        }
+        .onChange(of: model.isAccessDenied) { _, denied in
+            if denied { owner.receiveChildDenial(generation: generation) }
+        }
+    }
+}
+
+struct CustomerDetail360View: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var access: Customer360AccessViewModel
+    private let dependencies: Customer360Dependencies
+    private let isContextCurrent: () -> Bool
+
+    init(viewModel: CustomerDetail360ViewModel, salesRepository: SalesRepository, cashRepository: CashRepository,
+         paymentsRepository: PaymentsRepository, receivablesRepository: ReceivablesRepository,
+         documentsRepository: BusinessDocumentsRepository, customersRepository: CustomersRepository? = nil,
+         isContextCurrent: @escaping () -> Bool = { true },
+         onAccessDenied: @escaping (APIError) -> Void = { _ in }) {
+        _access = State(initialValue: Customer360AccessViewModel(seed: viewModel, customersRepository: customersRepository,
+            isContextCurrent: isContextCurrent, onAccessDenied: onAccessDenied))
+        self.isContextCurrent = isContextCurrent
+        dependencies = Customer360Dependencies(organizationId: viewModel.organizationId, branchId: viewModel.branchId,
+            revisions: viewModel.revisions, effectivePermissions: viewModel.effectivePermissions,
+            salesHistoryRepository: viewModel.salesHistoryRepository, salesRepository: salesRepository,
+            cashRepository: cashRepository, paymentsRepository: paymentsRepository,
+            receivablesRepository: receivablesRepository, documentsRepository: documentsRepository,
+            customersRepository: customersRepository)
+    }
+
+    var body: some View {
+        Group {
+            if let snapshot = access.snapshot {
+                Customer360ContentView(viewModel: snapshot, owner: access)
+                    .id(access.generation)
+            } else if access.isLoading {
+                ProgressView("Verificando cliente y movimientos…")
+            } else {
+                ContentUnavailableView(access.isAccessDenied ? "Acceso restringido" : "Cliente sin verificar",
+                    systemImage: "lock.fill",
+                    description: Text(access.errorMessage ?? "Actualiza para consultar la información del cliente."))
+            }
+        }
+        .navigationTitle(access.visibleCustomer?.displayName ?? "Cliente")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await access.refresh() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(access.isLoading)
+                .accessibilityLabel("Actualizar cliente")
+            }
+        }
+        .refreshable { await access.refresh() }
+        .task { if scenePhase == .active { await access.resume() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { access.suspend() }
+            else { Task { await access.resume() } }
+        }
+        .onChange(of: isContextCurrent()) { _, current in
+            if !current { access.invalidateContext() }
+        }
+        .onDisappear { if !access.hasSelection { access.suspend() } }
+        .navigationDestination(isPresented: Binding(
+            get: { access.hasSelection },
+            set: { shown in
+                if !shown, access.finishSelection(), scenePhase == .active { Task { await access.resume() } }
+            }
+        )) {
+            if let selection = access.selection, let generation = access.selectionGeneration,
+               access.canPresentSelection(generation: generation), let snapshot = access.snapshot {
+                Customer360SelectionDestination(owner: access, selection: selection, generation: generation,
+                    snapshot: snapshot, dependencies: dependencies)
+                    .id(generation)
+            } else {
+                ContentUnavailableView("Consulta sin verificar", systemImage: "lock.fill",
+                    description: Text("Vuelve al cliente y actualiza sus movimientos."))
+            }
+        }
+    }
+}
+
+private struct Customer360SelectionDestination: View {
+    let owner: Customer360AccessViewModel
+    let generation: UInt64
+    let dependencies: Customer360Dependencies
+    let customersRepository: CustomersRepository?
+    @State private var saleModel: SaleDetailViewModel?
+    @State private var collectionModel: ReceivableCollectionViewModel?
+    @State private var documentModel: BusinessElectronicDocumentDetailViewModel?
+
+    init(owner: Customer360AccessViewModel, selection: Customer360Selection, generation: UInt64,
+         snapshot: CustomerDetail360ViewModel, dependencies: Customer360Dependencies) {
+        self.owner = owner; self.generation = generation; self.dependencies = dependencies
+        customersRepository = dependencies.customersRepository
+        let denial: (APIError) -> Void = { error in _ = owner.receiveChildDenial(error, generation: generation) }
+        var sale: SaleDetailViewModel?
+        var collection: ReceivableCollectionViewModel?
+        var document: BusinessElectronicDocumentDetailViewModel?
+        switch selection {
+        case .sale(let value):
+            sale = SaleDetailViewModel(organizationId: snapshot.organizationId, saleId: value.id,
+                revisions: snapshot.revisions, initialSale: value, effectivePermissions: snapshot.effectivePermissions,
+                salesRepository: dependencies.salesRepository, readBranchId: snapshot.branchId,
+                isContextCurrent: { owner.canPresentSelection(generation: generation) }, onAccessDenied: denial)
+        case .receivable(let value):
+            collection = ReceivableCollectionViewModel(organizationId: snapshot.organizationId, branchId: snapshot.branchId,
+                receivable: value, effectivePermissions: snapshot.effectivePermissions,
+                cashRepository: dependencies.cashRepository, receivablesRepository: dependencies.receivablesRepository,
+                isContextCurrent: { owner.canPresentSelection(generation: generation) }, onAccessDenied: denial)
+        case .document(let value):
+            document = BusinessElectronicDocumentDetailViewModel(organizationId: snapshot.organizationId,
+                documentId: value.documentId, effectivePermissions: snapshot.effectivePermissions,
+                documentsRepository: dependencies.documentsRepository,
+                isContextCurrent: { owner.canPresentSelection(generation: generation) }, onAccessDenied: denial)
+        }
+        _saleModel = State(initialValue: sale)
+        _collectionModel = State(initialValue: collection)
+        _documentModel = State(initialValue: document)
+    }
+
+    var body: some View {
+        Group {
+            if owner.canPresentSelection(generation: generation) {
+                if let saleModel {
+                    SaleDetailView(viewModel: saleModel,
+                        customersRepository: customersRepository ?? UnavailableCustomersRepository(),
+                        salesHistoryRepository: dependencies.salesHistoryRepository, cashRepository: dependencies.cashRepository,
+                        paymentsRepository: dependencies.paymentsRepository, receivablesRepository: dependencies.receivablesRepository,
+                        documentsRepository: dependencies.documentsRepository)
+                } else if let collectionModel {
+                    ReceivableCollectionView(viewModel: collectionModel,
+                        onCollected: { updated in _ = owner.applyCollected(updated, generation: generation) })
+                } else if let documentModel {
+                    BusinessElectronicDocumentDetailView(viewModel: documentModel,
+                        customer360Dependencies: dependencies, customersRepository: customersRepository)
+                }
+            } else {
+                ContentUnavailableView("Consulta sin verificar", systemImage: "lock.fill",
+                    description: Text("Vuelve al cliente y actualiza sus movimientos."))
+            }
+        }
+    }
+}
+
+private struct Customer360ContentView: View {
+    @Bindable var viewModel: CustomerDetail360ViewModel
+    let owner: Customer360AccessViewModel
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                customerHeroSection
                 messagesSection
-                summarySection
-                pilotGuidanceSection
-                receivablesSection
-                salesSection
-                documentsSection
+                if viewModel.isAccessDenied {
+                    ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+                } else {
+                    customerHeroSection
+                    summarySection
+                    pilotGuidanceSection
+                    receivablesSection
+                    salesSection
+                    documentsSection
+                }
             }
             .padding(.horizontal, 11)
             .padding(.top, 11)
             .padding(.bottom, 34)
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(viewModel.customer.displayName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await viewModel.refresh() }
-                } label: {
-                    if viewModel.isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-                .disabled(viewModel.isLoading)
-                .accessibilityLabel("Actualizar cliente")
-            }
-        }
-        .task { await viewModel.loadIfNeeded() }
-        .refreshable { await viewModel.refresh() }
+
     }
 
     private var customerHeroSection: some View {
@@ -400,9 +582,9 @@ struct CustomerDetail360View: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     CustomerExecutivePill(
-                        title: viewModel.hasOpenReceivables ? "Saldo pendiente" : "Sin deuda abierta",
-                        systemImage: viewModel.hasOpenReceivables ? "person.crop.circle.badge.clock" : "checkmark.circle",
-                        tint: viewModel.hasOpenReceivables ? .orange : .green
+                        title: viewModel.canViewReceivables ? (viewModel.hasOpenReceivables ? "Saldo pendiente" : "Sin deuda abierta") : "Cuentas sin acceso",
+                        systemImage: viewModel.canViewReceivables ? (viewModel.hasOpenReceivables ? "person.crop.circle.badge.clock" : "checkmark.circle") : "lock.fill",
+                        tint: viewModel.canViewReceivables ? (viewModel.hasOpenReceivables ? .orange : .green) : .secondary
                     )
 
                     CustomerExecutivePill(
@@ -432,43 +614,43 @@ struct CustomerDetail360View: View {
             LazyVGrid(columns: metricColumns, spacing: 10) {
                 CustomerExecutiveMetricCard(
                     title: "Saldo",
-                    value: viewModel.pendingBalanceDisplay,
+                    value: viewModel.canViewReceivables ? viewModel.pendingBalanceDisplay : "Sin acceso",
                     subtitle: "pendiente",
                     systemImage: "person.crop.circle.badge.clock",
-                    tint: viewModel.hasOpenReceivables ? .orange : .green
+                    tint: viewModel.canViewReceivables ? (viewModel.hasOpenReceivables ? .orange : .green) : .secondary
                 )
 
                 CustomerExecutiveMetricCard(
                     title: "Cuentas",
-                    value: String(viewModel.openReceivables.count),
+                    value: viewModel.canViewReceivables ? String(viewModel.openReceivables.count) : "Sin acceso",
                     subtitle: "abiertas",
                     systemImage: "creditcard"
                 )
 
                 CustomerExecutiveMetricCard(
                     title: "Ventas",
-                    value: String(viewModel.sales.count),
+                    value: viewModel.canViewSales ? String(viewModel.sales.count) : "Sin acceso",
                     subtitle: "registradas",
                     systemImage: "cart"
                 )
 
                 CustomerExecutiveMetricCard(
                     title: "Vendido",
-                    value: viewModel.salesTotalDisplay,
+                    value: viewModel.canViewSales ? viewModel.salesTotalDisplay : "Sin acceso",
                     subtitle: "histórico",
                     systemImage: "chart.line.uptrend.xyaxis"
                 )
 
                 CustomerExecutiveMetricCard(
                     title: "Última compra",
-                    value: viewModel.lastSaleDateText,
+                    value: viewModel.canViewSales ? viewModel.lastSaleDateText : "Sin acceso",
                     subtitle: "actividad",
                     systemImage: "clock.arrow.circlepath"
                 )
 
                 CustomerExecutiveMetricCard(
                     title: "Comprobantes",
-                    value: String(viewModel.documents.count),
+                    value: viewModel.canViewDocuments ? String(viewModel.documents.count) : "Sin acceso",
                     subtitle: "emitidos/revisados",
                     systemImage: "doc.text"
                 )
@@ -484,7 +666,7 @@ struct CustomerDetail360View: View {
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 CustomerExecutiveNoticeCard(
-                    title: viewModel.customerPilotStatusText,
+                    title: viewModel.canViewSales && viewModel.canViewReceivables ? viewModel.customerPilotStatusText : "Información parcial según tus permisos",
                     message: pilotGuidanceMessage,
                     systemImage: viewModel.customerPilotStatusIcon,
                     tint: viewModel.hasOpenReceivables ? .orange : .secondary
@@ -500,7 +682,10 @@ struct CustomerDetail360View: View {
             subtitle: "Deuda real registrada y abonos disponibles.",
             systemImage: "person.crop.circle.badge.clock"
         ) {
-            if viewModel.isLoading && viewModel.receivables.isEmpty {
+            if !viewModel.canViewReceivables {
+                ContentUnavailableView("Sección restringida", systemImage: "lock.fill",
+                    description: Text("No tienes acceso para consultar cuentas por cobrar."))
+            } else if viewModel.isLoading && viewModel.receivables.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Cargando cuentas…")
@@ -520,20 +705,8 @@ struct CustomerDetail360View: View {
                 VStack(spacing: 10) {
                     ForEach(viewModel.receivables) { receivable in
                         if viewModel.canCollectReceivables && !receivable.isSettled && !receivable.isMissingCustomer {
-                            NavigationLink {
-                                ReceivableCollectionView(
-                                    viewModel: ReceivableCollectionViewModel(
-                                        organizationId: viewModel.organizationId,
-                                        branchId: viewModel.branchId,
-                                        receivable: receivable,
-                                        effectivePermissions: viewModel.effectivePermissions,
-                                        cashRepository: cashRepository,
-                                        receivablesRepository: receivablesRepository
-                                    ),
-                                    onCollected: { updated in
-                                        viewModel.applyReceivableUpdate(updated)
-                                    }
-                                )
+                            Button {
+                                _ = owner.select(.receivable(receivable))
                             } label: {
                                 CustomerReceivableRow(receivable: receivable, showsAccessory: true)
                             }
@@ -554,7 +727,10 @@ struct CustomerDetail360View: View {
             subtitle: "Historial comercial identificado del cliente.",
             systemImage: "cart"
         ) {
-            if viewModel.isLoading && viewModel.sales.isEmpty {
+            if !viewModel.canViewSales {
+                ContentUnavailableView("Sección restringida", systemImage: "lock.fill",
+                    description: Text("No tienes acceso para consultar ventas."))
+            } else if viewModel.isLoading && viewModel.sales.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Cargando ventas…")
@@ -573,18 +749,8 @@ struct CustomerDetail360View: View {
             } else {
                 VStack(spacing: 10) {
                     ForEach(viewModel.sales) { sale in
-                        NavigationLink {
-                            SaleDetailView(
-                                viewModel: viewModel.makeSaleDetailViewModel(
-                                    for: sale,
-                                    salesRepository: salesRepository
-                                ),
-                                salesHistoryRepository: viewModel.salesHistoryRepository,
-                                cashRepository: cashRepository,
-                                paymentsRepository: paymentsRepository,
-                                receivablesRepository: receivablesRepository,
-                                documentsRepository: documentsRepository
-                            )
+                        Button {
+                            _ = owner.select(.sale(sale))
                         } label: {
                             CustomerSaleRow(sale: sale, document: viewModel.primaryDocumentBySaleId[sale.id])
                         }
@@ -602,7 +768,10 @@ struct CustomerDetail360View: View {
             subtitle: "RIDE/XML asociados a las ventas del cliente.",
             systemImage: "doc.text.magnifyingglass"
         ) {
-            if viewModel.isLoading && viewModel.documents.isEmpty {
+            if !viewModel.canViewDocuments {
+                ContentUnavailableView("Sección restringida", systemImage: "lock.fill",
+                    description: Text("No tienes acceso para consultar comprobantes."))
+            } else if viewModel.isLoading && viewModel.documents.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Cargando comprobantes…")
@@ -621,27 +790,8 @@ struct CustomerDetail360View: View {
             } else {
                 VStack(spacing: 10) {
                     ForEach(viewModel.documents) { document in
-                        NavigationLink {
-                            BusinessElectronicDocumentDetailView(
-                                viewModel: BusinessElectronicDocumentDetailViewModel(
-                                    organizationId: viewModel.organizationId,
-                                    documentId: document.documentId,
-                                    effectivePermissions: viewModel.effectivePermissions,
-                                    documentsRepository: documentsRepository
-                                ),
-                                customer360Dependencies: Customer360Dependencies(
-                                    organizationId: viewModel.organizationId,
-                                    branchId: viewModel.branchId,
-                                    revisions: viewModel.revisions,
-                                    effectivePermissions: viewModel.effectivePermissions,
-                                    salesHistoryRepository: viewModel.salesHistoryRepository,
-                                    salesRepository: salesRepository,
-                                    cashRepository: cashRepository,
-                                    paymentsRepository: paymentsRepository,
-                                    receivablesRepository: receivablesRepository,
-                                    documentsRepository: documentsRepository
-                                )
-                            )
+                        Button {
+                            _ = owner.select(.document(document))
                         } label: {
                             CustomerDocumentRow(document: document)
                         }
@@ -663,7 +813,7 @@ struct CustomerDetail360View: View {
             )
         }
 
-        if let message = viewModel.infoMessage {
+        if viewModel.canViewSales && viewModel.canViewReceivables && viewModel.canViewDocuments, let message = viewModel.infoMessage {
             CustomerExecutiveNoticeCard(
                 title: "Información",
                 message: message,
@@ -674,6 +824,9 @@ struct CustomerDetail360View: View {
     }
 
     private var pilotGuidanceMessage: String {
+        if !viewModel.canViewSales || !viewModel.canViewReceivables {
+            return "Consulta las secciones disponibles. Las secciones restringidas no indican ausencia de ventas o deuda."
+        }
         if viewModel.hasOpenReceivables {
             return "Este cliente tiene saldo pendiente real. Puedes registrar abonos desde sus cuentas por cobrar."
         }
@@ -872,6 +1025,7 @@ struct Customer360Dependencies {
     let paymentsRepository: PaymentsRepository
     let receivablesRepository: ReceivablesRepository
     let documentsRepository: BusinessDocumentsRepository
+    let customersRepository: CustomersRepository?
 
     init(
         organizationId: String,
@@ -883,7 +1037,8 @@ struct Customer360Dependencies {
         cashRepository: CashRepository,
         paymentsRepository: PaymentsRepository,
         receivablesRepository: ReceivablesRepository,
-        documentsRepository: BusinessDocumentsRepository
+        documentsRepository: BusinessDocumentsRepository,
+        customersRepository: CustomersRepository? = nil
     ) {
         self.organizationId = organizationId
         self.branchId = branchId
@@ -895,12 +1050,24 @@ struct Customer360Dependencies {
         self.paymentsRepository = paymentsRepository
         self.receivablesRepository = receivablesRepository
         self.documentsRepository = documentsRepository
+        self.customersRepository = customersRepository
     }
 }
 
 struct Customer360RouteView: View {
     let customer: BusinessCustomer
     let dependencies: Customer360Dependencies
+    private let isContextCurrent: () -> Bool
+    private let onAccessDenied: (APIError) -> Void
+
+    init(customer: BusinessCustomer, dependencies: Customer360Dependencies,
+         isContextCurrent: @escaping () -> Bool = { true },
+         onAccessDenied: @escaping (APIError) -> Void = { _ in }) {
+        self.customer = customer
+        self.dependencies = dependencies
+        self.isContextCurrent = isContextCurrent
+        self.onAccessDenied = onAccessDenied
+    }
 
     var body: some View {
         CustomerDetail360View(
@@ -918,8 +1085,12 @@ struct Customer360RouteView: View {
             cashRepository: dependencies.cashRepository,
             paymentsRepository: dependencies.paymentsRepository,
             receivablesRepository: dependencies.receivablesRepository,
-            documentsRepository: dependencies.documentsRepository
+            documentsRepository: dependencies.documentsRepository,
+            customersRepository: dependencies.customersRepository,
+            isContextCurrent: isContextCurrent, onAccessDenied: onAccessDenied
         )
+        .id([dependencies.organizationId, dependencies.branchId, customer.id,
+             dependencies.revisions.catalogRevision, dependencies.revisions.taxConfigurationRevision] + dependencies.effectivePermissions.sorted())
     }
 }
 
@@ -949,7 +1120,7 @@ struct Customer360NavigationLabel: View {
 
 enum Customer360SeedFactory {
     static func customer(from sale: BusinessSale) -> BusinessCustomer? {
-        let id = firstNonBlank([
+        let id = coherentCustomerId([
             sale.customerId,
             sale.customer?.id,
             sale.receivableCustomerId
@@ -978,7 +1149,7 @@ enum Customer360SeedFactory {
     }
 
     static func customer(from receivable: ReceivableRecord) -> BusinessCustomer? {
-        let id = firstNonBlank([receivable.customerId, receivable.customerSnapshot?.id])
+        let id = coherentCustomerId([receivable.customerId, receivable.customerSnapshot?.id])
         let displayName = firstNonBlank([
             receivable.customerName,
             receivable.customerSnapshot?.displayName,
@@ -997,23 +1168,28 @@ enum Customer360SeedFactory {
         )
     }
 
-    static func customer(from document: BusinessElectronicDocumentDetail, resolvedCustomer: BusinessCustomer?) -> BusinessCustomer? {
-        if let resolvedCustomer,
-           resolvedCustomer.identificationType != .finalConsumer,
-           firstNonBlank([resolvedCustomer.id]) != nil {
-            return resolvedCustomer
-        }
+    // Structural binding only; callers must obtain both records through authorized reads.
+    static func customer(from document: BusinessElectronicDocumentDetail, resolvedCustomer: BusinessCustomer?,
+                         verifiedSale: BusinessSale? = nil) -> BusinessCustomer? {
+        guard let sale = verifiedSale, let resolvedCustomer, let seed = customer(from: sale),
+              resolvedCustomer.id == seed.id, resolvedCustomer.identificationType != .finalConsumer,
+              isRealCustomer(id: resolvedCustomer.id, displayName: resolvedCustomer.displayName, identification: resolvedCustomer.identificationNumber),
+              !resolvedCustomer.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              resolvedCustomer.status.map({ $0.lowercased() == "active" }) ?? true,
+              document.saleId == sale.id, !sale.id.isEmpty, !document.organizationId.isEmpty,
+              sale.organizationId.map({ $0 == document.organizationId }) ?? true,
+              document.summary.saleId.isEmpty || document.summary.saleId == sale.id,
+              document.summary.organizationId.map({ $0 == document.organizationId }) ?? true,
+              document.summary.branchId.map({ $0 == sale.branchId }) ?? true else { return nil }
+        return resolvedCustomer
+    }
 
-        let displayName = firstNonBlank([document.customerName, document.summary.customerName])
-        let identification = firstNonBlank([document.customerIdentification, document.summary.customerIdentification]) ?? ""
-
-        guard isRealCustomer(id: nil, displayName: displayName, identification: identification) else {
-            return nil
-        }
-
-        // A customer id is required to query real receivables. Without a resolved directory record,
-        // document detail should not open a 360 that could hide debt data.
-        return nil
+    private static func coherentCustomerId(_ values: [String?]) -> String? {
+        let present = values.compactMap { $0 }
+        guard let first = present.first, !first.isEmpty,
+              first == first.trimmingCharacters(in: .whitespacesAndNewlines),
+              present.allSatisfy({ $0 == first }) else { return nil }
+        return first
     }
 
     static func isRealCustomer(id: String?, displayName: String?, identification: String?) -> Bool {

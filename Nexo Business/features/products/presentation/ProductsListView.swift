@@ -1,27 +1,25 @@
-//
-//  ProductsListView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/5/26.
-//
-
 import SwiftUI
+import Foundation
 
 struct ProductsListView: View {
-    @Bindable private var viewModel: ProductsListViewModel
+    @State private var viewModel: ProductsListViewModel
     @State private var selectedProduct: BusinessProduct?
-    @State private var productToDeactivate: BusinessProduct?
+    @State private var surfaceIsVisible = false
+    @State private var refreshGeneration: UInt64 = 0
+    @Environment(\.scenePhase) private var scenePhase
     
     init(viewModel: ProductsListViewModel) {
-        _viewModel = Bindable(wrappedValue: viewModel)
+        _viewModel = State(initialValue: viewModel)
     }
     
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
                 messagesSection
-                heroSection
-                metricsSection
+                if viewModel.hasAuthorizedRead {
+                    heroSection
+                    metricsSection
+                }
                 searchSection
                 productsContent
             }
@@ -36,15 +34,18 @@ struct ProductsListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if viewModel.canManageProducts {
                     Button {
                         viewModel.isShowingAdoption = true
                     } label: {
                         Label("Agregar desde catálogo", systemImage: "plus.circle.fill")
                     }
+                    .disabled(!viewModel.canOpenChildren)
                     
+                    }
                     Button {
                         NexoKeyboard.dismiss()
-                        Task { await viewModel.load() }
+                        requestProductsRefresh()
                     } label: {
                         Label("Actualizar", systemImage: "arrow.clockwise")
                     }
@@ -55,12 +56,39 @@ struct ProductsListView: View {
             }
         }
         .refreshable {
-            await viewModel.load()
+            requestProductsRefresh()
         }
-        .task {
-            await viewModel.load()
+        .onAppear { surfaceIsVisible = true; recordCatalogGate("appear") }
+        .task(id: readLifecycle) {
+            recordCatalogGate("task_enter", taskCancelled: Task.isCancelled)
+            defer { recordCatalogGate("task_exit", taskCancelled: Task.isCancelled) }
+            guard !Task.isCancelled, readLifecycle.canRead else { return }
+            await viewModel.resume()
+        }
+        .onChange(of: readLifecycle, initial: true) { _, _ in
+            recordCatalogGate("lifecycle")
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext(); selectedProduct = nil }
+        }
+        .onChange(of: viewModel.isSurfaceActive) { _, active in
+            if !active { viewModel.suspend(); selectedProduct = nil }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend(); selectedProduct = nil }
+        }
+        .onDisappear {
+            surfaceIsVisible = false
+            recordCatalogGate("disappear")
+            if selectedProduct == nil && viewModel.editingProduct == nil && !viewModel.isShowingAdoption {
+                viewModel.suspend()
+            }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            selectedProduct = nil
         }
         .sheet(isPresented: $viewModel.isShowingAdoption) {
+            let generation = viewModel.accessGeneration
             NavigationStack {
                 MasterCatalogAdoptionView(
                     viewModel: MasterCatalogAdoptionViewModel(
@@ -68,37 +96,44 @@ struct ProductsListView: View {
                         branchId: viewModel.branchId,
                         activityId: viewModel.activityId,
                         repository: viewModel.repository,
-                        taxProfiles: viewModel.taxProfiles
+                        taxProfiles: viewModel.visibleTaxProfiles,
+                        effectivePermissions: viewModel.effectivePermissions,
+                        catalogRevision: viewModel.catalogRevision,
+                        isContextCurrent: { viewModel.canManageProducts && viewModel.canUseSnapshot(generation: generation) && viewModel.isShowingAdoption },
+                        onAccessDenied: { _ in viewModel.receiveChildDenial(generation: generation) }
                     ),
-                    onSaved: { product in
-                        viewModel.replace(product)
-                        selectedProduct = product
-                        viewModel.successMessage = "Producto agregado desde catálogo."
+                    onSaved: { _ in
+                        Task { await viewModel.reloadAfterChild(generation: generation) }
                     }
                 )
             }
         }
         .sheet(item: $selectedProduct) { product in
+            let generation = viewModel.accessGeneration
             NavigationStack {
                 ProductDetailView(
-                    product: product,
-                    organizationId: viewModel.organizationId,
-                    branchId: viewModel.branchId,
-                    activityId: viewModel.activityId,
-                    catalogRevision: viewModel.catalogRevision,
-                    repository: viewModel.repository,
-                    inventoryRepository: viewModel.inventoryRepository,
+                    viewModel: ProductDetailViewModel(
+                        product: product,
+                        organizationId: viewModel.organizationId,
+                        branchId: viewModel.branchId,
+                        activityId: viewModel.activityId,
+                        catalogRevision: viewModel.catalogRevision,
+                        repository: viewModel.repository,
+                        inventoryRepository: viewModel.inventoryRepository,
+                        effectivePermissions: viewModel.effectivePermissions,
+                        isContextCurrent: { viewModel.canUseSnapshot(generation: generation) && selectedProduct?.id == product.id },
+                        onAccessDenied: { viewModel.receiveChildDenial(generation: generation) },
+                        scopedReadBranchId: viewModel.scopedReadBranchId
+                    ),
                     exportsRepository: viewModel.exportsRepository,
-                    effectivePermissions: viewModel.effectivePermissions,
-                    taxProfiles: viewModel.taxProfiles,
-                    onSaved: { updated in
-                        viewModel.replace(updated)
-                        selectedProduct = updated
+                    onSaved: { _ in
+                        Task { await viewModel.reloadAfterChild(generation: generation) }
                     }
                 )
             }
         }
         .sheet(item: $viewModel.editingProduct) { product in
+            let generation = viewModel.accessGeneration
             NavigationStack {
                 ProductFormView(
                     viewModel: ProductFormViewModel(
@@ -107,49 +142,52 @@ struct ProductsListView: View {
                         branchId: viewModel.branchId,
                         activityId: viewModel.activityId,
                         repository: viewModel.repository,
-                        taxProfiles: viewModel.taxProfiles
+                        taxProfiles: viewModel.visibleTaxProfiles,
+                        effectivePermissions: viewModel.effectivePermissions,
+                        catalogRevision: viewModel.catalogRevision,
+                        isContextCurrent: { viewModel.canManageProducts && viewModel.canUseSnapshot(generation: generation) && viewModel.editingProduct?.id == product.id },
+                        onAccessDenied: { _ in viewModel.receiveChildDenial(generation: generation) }
                     ),
-                    onSaved: { updated in
-                        viewModel.replace(updated)
-                        viewModel.successMessage = "Producto actualizado."
+                    onSaved: { _ in
+                        Task { await viewModel.reloadAfterChild(generation: generation) }
                     }
                 )
             }
         }
-        .confirmationDialog(
-            "Pausar producto",
-            isPresented: deactivationDialogBinding,
-            titleVisibility: .visible,
-            presenting: productToDeactivate
-        ) { product in
-            Button("Pausar", role: .destructive) {
-                let selectedProduct = product
-                productToDeactivate = nil
-                
-                Task {
-                    await viewModel.deactivate(selectedProduct)
-                }
-            }
-            
-            Button("Cancelar", role: .cancel) {
-                productToDeactivate = nil
-            }
-        } message: { product in
-            Text("\(product.name) dejará de aparecer para la venta, pero conservará su historial.")
+    }
+    
+    private func recordCatalogGate(_ event: String, taskCancelled: Bool = false) {
+        #if DEBUG
+        let phase: String
+        switch scenePhase {
+        case .active: phase = "active"
+        case .inactive: phase = "inactive"
+        case .background: phase = "background"
+        @unknown default: phase = "unknown"
         }
+        NexoCatalogGateDiagnostics.record(.init(timestamp: Date().timeIntervalSince1970,
+            event: event, visible: surfaceIsVisible, scenePhase: phase,
+            surfaceActive: viewModel.isSurfaceActive, contextCurrent: viewModel.contextIsCurrent,
+            authorizedRead: viewModel.hasAuthorizedRead, loading: viewModel.isLoading,
+            accessDenied: viewModel.isAccessDenied, visibleCount: viewModel.visibleProducts.count,
+            containsAgua: viewModel.visibleProducts.contains { $0.name.caseInsensitiveCompare("Agua") == .orderedSame },
+            generation: viewModel.accessGeneration, taskCancelled: taskCancelled))
+        #endif
     }
-    
-    private var deactivationDialogBinding: Binding<Bool> {
-        Binding(
-            get: { productToDeactivate != nil },
-            set: { isPresented in
-                if !isPresented {
-                    productToDeactivate = nil
-                }
-            }
-        )
+
+    private var readLifecycle: ProductsReadLifecycle {
+        ProductsReadLifecycle(isVisible: surfaceIsVisible, sceneIsActive: scenePhase == .active,
+            surfaceIsActive: viewModel.isSurfaceActive, contextIsCurrent: viewModel.contextIsCurrent,
+            refreshGeneration: refreshGeneration)
     }
-    
+
+    private func requestProductsRefresh() {
+        recordCatalogGate("refresh")
+        // Retry through the same cancellable task that owns visibility and foreground loading.
+        guard readLifecycle.canRead else { return }
+        refreshGeneration &+= 1
+    }
+
     @ViewBuilder
     private var messagesSection: some View {
         if let error = viewModel.errorMessage, !error.isEmpty {
@@ -158,7 +196,7 @@ struct ProductsListView: View {
             }
         }
         
-        if let success = viewModel.successMessage, !success.isEmpty {
+        if let success = viewModel.visibleSuccessMessage, !success.isEmpty {
             ProductsSurfaceCard {
                 NexoMessageBanner(success, style: .success)
             }
@@ -167,16 +205,17 @@ struct ProductsListView: View {
     
     private var heroSection: some View {
         ProductsHeroCard(
-            totalCount: viewModel.products.count,
+            totalCount: viewModel.visibleProducts.count,
             availableCount: availableProductsCount,
             blockedCount: blockedProductsCount,
-            onAdd: { viewModel.isShowingAdoption = true }
+            canManage: viewModel.canManageProducts,
+            onAdd: { if viewModel.canManageProducts { viewModel.isShowingAdoption = true } }
         )
     }
     
     private var metricsSection: some View {
         ProductsMetricsRow(
-            totalCount: viewModel.products.count,
+            totalCount: viewModel.visibleProducts.count,
             availableCount: availableProductsCount,
             blockedCount: blockedProductsCount
         )
@@ -191,12 +230,12 @@ struct ProductsListView: View {
                         placeholder: "Nombre, SKU, código de barras o referencia"
                     ) {
                         NexoKeyboard.dismiss()
-                        Task { await viewModel.load() }
+                        requestProductsRefresh()
                     }
                     
                     Button {
                         NexoKeyboard.dismiss()
-                        Task { await viewModel.load() }
+                        requestProductsRefresh()
                     } label: {
                         Image(systemName: viewModel.isLoading ? "hourglass" : "slider.horizontal.3")
                             .font(.headline)
@@ -215,7 +254,7 @@ struct ProductsListView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: viewModel.filter) { _, _ in
-                    Task { await viewModel.load() }
+                    requestProductsRefresh()
                 }
             }
         }
@@ -223,11 +262,29 @@ struct ProductsListView: View {
     
     @ViewBuilder
     private var productsContent: some View {
-        if viewModel.isLoading && viewModel.products.isEmpty {
+        if viewModel.isAccessDenied {
+            ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+        } else if viewModel.isLoading && viewModel.visibleProducts.isEmpty {
             ProductsLoadingCard()
-        } else if !viewModel.hasProducts {
-            ProductsEmptyCatalogCard {
-                viewModel.isShowingAdoption = true
+        } else if !viewModel.hasAuthorizedRead {
+            ContentUnavailableView {
+                Label("Productos sin verificar", systemImage: "arrow.clockwise")
+            } description: {
+                Text("Actualiza para consultar los productos con estos filtros.")
+            } actions: {
+                Button("Actualizar productos") {
+                    requestProductsRefresh()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!readLifecycle.canRead || viewModel.isLoading)
+            }
+        } else if viewModel.visibleProducts.isEmpty {
+            ProductsEmptyCatalogCard(canManage: viewModel.canManageProducts) {
+                if viewModel.canManageProducts { viewModel.isShowingAdoption = true }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -242,20 +299,17 @@ struct ProductsListView: View {
                 .padding(.horizontal, 4)
                 
                 LazyVStack(spacing: 10) {
-                    ForEach(viewModel.products) { product in
+                    ForEach(viewModel.visibleProducts) { product in
                         ProductListRowCard(
                             product: product,
+                            canEdit: viewModel.canManageProducts,
                             onOpen: {
+                                guard viewModel.canSelect(product) else { return }
                                 selectedProduct = product
                             },
                             onEdit: {
+                                guard viewModel.canManageProducts, viewModel.canSelect(product) else { return }
                                 viewModel.editingProduct = product
-                            },
-                            onDeactivate: {
-                                productToDeactivate = product
-                            },
-                            onActivate: {
-                                Task { await viewModel.activate(product) }
                             }
                         )
                     }
@@ -265,17 +319,19 @@ struct ProductsListView: View {
     }
     
     private var availableProductsCount: Int {
-        viewModel.products.filter(\.productsIsActive).count
+        viewModel.visibleProducts.filter(\.productsIsActive).count
     }
     
     private var blockedProductsCount: Int {
-        viewModel.products.filter(\.productsIsBlockedForProductsUI).count
+        viewModel.visibleProducts.filter(\.productsIsBlockedForProductsUI).count
     }
     
     private var productsListSubtitle: String {
-        let count = viewModel.products.count
+        let count = viewModel.visibleProducts.count
         let suffix = count == 1 ? "producto" : "productos"
-        return "\(count) \(suffix) en este filtro. Toca una tarjeta para ver el detalle; edita desde dentro del producto."
+        let page = viewModel.visibleHasMore ? " Mostrando \(count) de \(viewModel.visibleTotal); ajusta la búsqueda para ver otros resultados." : ""
+        let action = viewModel.canManageProducts ? "Abre el detalle para administrar el producto." : "Abre el detalle para consultar el producto."
+        return "\(count) \(suffix) mostrados. \(action)\(page)"
     }
 }
 
@@ -283,6 +339,7 @@ private struct ProductsHeroCard: View {
     let totalCount: Int
     let availableCount: Int
     let blockedCount: Int
+    let canManage: Bool
     let onAdd: () -> Void
     
     var body: some View {
@@ -297,11 +354,11 @@ private struct ProductsHeroCard: View {
                         .textCase(.uppercase)
                         .tracking(0.6)
                     
-                    Text("Productos listos para vender")
+                    Text(canManage ? "Productos del negocio" : "Productos de la sucursal")
                         .font(.title2.weight(.bold))
                         .fixedSize(horizontal: false, vertical: true)
                     
-                    Text("Adopta desde catálogo maestro y configura lo local: precio, SKU/código, tipo retail/servicio, disponibilidad e impuestos permitidos.")
+                    Text(canManage ? "Agrega productos y configura sus precios, disponibilidad e impuestos." : "Consulta nombres, precios y disponibilidad. Este acceso es solo de consulta.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -310,6 +367,7 @@ private struct ProductsHeroCard: View {
                 Spacer(minLength: 0)
             }
             
+            if canManage {
             Button(action: onAdd) {
                 Label("Agregar desde catálogo maestro", systemImage: "plus.circle.fill")
                     .font(.headline)
@@ -317,6 +375,7 @@ private struct ProductsHeroCard: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            }
         }
         .padding(18)
         .background(
@@ -344,7 +403,7 @@ private struct ProductsMetricsRow: View {
     
     var body: some View {
         HStack(spacing: 10) {
-            ProductsMetricCard(title: "Total", value: "\(totalCount)", systemImage: "shippingbox.fill", tint: .accentColor)
+            ProductsMetricCard(title: "Mostrados", value: "\(totalCount)", systemImage: "shippingbox.fill", tint: .accentColor)
             ProductsMetricCard(title: "Disponibles", value: "\(availableCount)", systemImage: "checkmark.circle.fill", tint: .green)
             ProductsMetricCard(title: "Bloqueados", value: "\(blockedCount)", systemImage: "lock.fill", tint: .orange)
         }
@@ -471,10 +530,9 @@ private struct ProductsSearchField: View {
 
 private struct ProductListRowCard: View {
     let product: BusinessProduct
+    let canEdit: Bool
     let onOpen: () -> Void
     let onEdit: () -> Void
-    let onDeactivate: () -> Void
-    let onActivate: () -> Void
     
     var body: some View {
         HStack(spacing: 12) {
@@ -533,19 +591,10 @@ private struct ProductListRowCard: View {
                         Label("Ver detalle", systemImage: "doc.text.magnifyingglass")
                     }
                     
-                    Button(action: onEdit) {
-                        Label("Editar producto", systemImage: "pencil")
+                    if canEdit {
+                        Button(action: onEdit) { Label("Editar producto", systemImage: "pencil") }
                     }
                     
-                    if product.productsIsActive && product.productsCanDeactivate {
-                        Button(role: .destructive, action: onDeactivate) {
-                            Label("Pausar", systemImage: "pause.circle")
-                        }
-                    } else if product.productsCanActivate {
-                        Button(action: onActivate) {
-                            Label("Activar", systemImage: "checkmark.circle")
-                        }
-                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.headline)
@@ -606,204 +655,162 @@ private struct ProductListRowCard: View {
 }
 
 private struct ProductDetailView: View {
-    @State private var product: BusinessProduct
-    @State private var isShowingEditForm = false
-    @State private var isChangingStatus = false
-    @State private var errorMessage: String?
-    @State private var successMessage: String?
+    @State private var viewModel: ProductDetailViewModel
+    @State private var editorGeneration: UInt64?
+    @State private var inventoryGeneration: UInt64?
+    @State private var pauseGeneration: UInt64?
     @State private var isShowingPauseConfirmation = false
-    @State private var inventoryItem: InventoryItem?
-    @State private var isLoadingInventory = false
-    @State private var didLoadInventory = false
-    @State private var inventoryErrorMessage: String?
-    
-    let organizationId: String
-    let branchId: String
-    let activityId: String
-    let catalogRevision: String
-    let repository: ProductsRepository
-    let inventoryRepository: InventoryRepository
-    let exportsRepository: BusinessExportsRepository?
-    let effectivePermissions: Set<String>
-    let taxProfiles: [BusinessTaxProfile]
-    let onSaved: (BusinessProduct) -> Void
-    
     @Environment(\.dismiss) private var dismiss
-    
-    init(
-        product: BusinessProduct,
-        organizationId: String,
-        branchId: String,
-        activityId: String,
-        catalogRevision: String,
-        repository: ProductsRepository,
-        inventoryRepository: InventoryRepository,
-        exportsRepository: BusinessExportsRepository?,
-        effectivePermissions: Set<String>,
-        taxProfiles: [BusinessTaxProfile],
-        onSaved: @escaping (BusinessProduct) -> Void
-    ) {
-        _product = State(initialValue: product)
-        self.organizationId = organizationId
-        self.branchId = branchId
-        self.activityId = activityId
-        self.catalogRevision = catalogRevision
-        self.repository = repository
-        self.inventoryRepository = inventoryRepository
+    @Environment(\.scenePhase) private var scenePhase
+    private let exportsRepository: BusinessExportsRepository?
+    private let onSaved: (BusinessProduct) -> Void
+
+    init(viewModel: ProductDetailViewModel, exportsRepository: BusinessExportsRepository?, onSaved: @escaping (BusinessProduct) -> Void) {
+        _viewModel = State(initialValue: viewModel)
         self.exportsRepository = exportsRepository
-        self.effectivePermissions = effectivePermissions
-        self.taxProfiles = taxProfiles
         self.onSaved = onSaved
     }
-    
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                detailMessages
-                detailHeader
-                ProductDetailSection(title: "Información general", systemImage: "doc.text", tint: .accentColor) {
-                    ProductDetailRow(title: "Nombre comercial", value: product.name)
-                    ProductDetailRow(title: "Código del producto", value: product.productsPrimaryCode ?? "Sin código")
-                    ProductDetailRow(title: "Tipo", value: typeLabel)
-                    ProductDetailRow(title: "Catálogo 25R", value: "SKU/código, precio y tributación validados por backend")
-                    ProductDetailRow(title: "Origen", value: product.productsSourceLabelForProductsUI)
+                if let message = viewModel.errorMessage { NexoMessageBanner(message, style: .error) }
+                if let message = viewModel.successMessage { NexoMessageBanner(message, style: .success) }
+                if let product = viewModel.product {
+                    productContent(product)
+                } else if viewModel.isLoading || viewModel.isChangingStatus {
+                    ProgressView("Verificando producto…").padding()
+                } else {
+                    ContentUnavailableView(viewModel.isAccessDenied ? "Acceso restringido" : "Producto sin verificar",
+                        systemImage: "lock.doc", description: Text("Actualiza para consultar los datos vigentes del producto."))
+                    Button("Actualizar") { Task { await viewModel.load() } }.buttonStyle(.borderedProminent)
                 }
-
-                ProductDetailSection(title: "Identidad extendida", systemImage: "barcode.viewfinder", tint: .blue) {
-                    ProductDetailRow(title: "SKU / barras", value: product.v1cExtendedIdentitySummary)
-                    ProductDetailRow(title: "Descripción", value: product.v1cDescriptionSummary)
-                    ProductDetailRow(title: "Tags / búsqueda", value: product.v1cTagsSummary)
-                }
-                
-                ProductDetailSection(title: "Venta y precio", systemImage: "dollarsign.circle", tint: .green) {
-                    ProductDetailRow(title: "Precio de venta", value: product.productsDisplayPrice)
-                    ProductDetailRow(title: "Moneda", value: product.price?.currency ?? "USD")
-                    ProductDetailRow(title: "Unidad de medida", value: "Unidad")
-                }
-
-                inventorySummarySection
-
-                ProductDetailSection(title: "ProductModel V1C", systemImage: "square.stack.3d.up", tint: .indigo) {
-                    ProductDetailRow(title: "Media", value: product.v1cMediaSummary)
-                    ProductDetailRow(title: "Relacionados", value: product.v1cRelatedItemsSummary)
-                    ProductDetailRow(title: "Pack / combo", value: product.v1cBundleSummary)
-                    ProductDetailRow(title: "Pricing / promos", value: product.v1cCommercialReadinessSummary)
-                    ProductDetailRow(title: "Costo / margen", value: product.v1cCostMarginPermissionSummary)
-                }
-                
-                ProductDetailSection(title: "Tributación", systemImage: "percent", tint: .purple) {
-                    ProductDetailRow(title: "Perfil tributario", value: product.taxProfileName ?? product.taxProfileCode ?? "No configurado")
-                    ProductDetailRow(title: "Código tributario", value: product.taxProfileCode ?? "No configurado")
-                    ProductDetailRow(title: "Regla", value: "Calculada por servidor")
-                    ProductDetailRow(title: "Venta", value: "El backend valida sellability, precio e impuestos antes de cobrar")
-                }
-                
-                ProductDetailSection(title: "Disponibilidad", systemImage: "checkmark.seal", tint: statusTint) {
-                    ProductDetailStatusRow(title: "Estado", value: product.productsDisplayStatus, tint: statusTint)
-                    ProductDetailRow(title: "Estado local", value: product.localStatus ?? product.status ?? "Sin estado")
-                    ProductDetailRow(title: "Estado maestro", value: product.masterStatus ?? "No informado")
-                    ProductDetailRow(title: "Estado efectivo", value: product.effectiveStatus ?? "No informado")
-                    ProductDetailRow(title: "Costo/margen", value: "Dato sensible: visible solo con permisos de catálogo financiero")
-                    if let reason = product.productsAvailabilityReason {
-                        ProductDetailRow(title: "Motivo", value: reason)
-                    }
-                }
-                
-                detailActions
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 30)
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 28)
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("Detalle del producto")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            await loadInventory()
+        .refreshable { await viewModel.load() }
+        .task { if scenePhase == .active { await viewModel.resume() } }
+        .onDisappear {
+            if editorGeneration == nil && inventoryGeneration == nil { viewModel.suspend() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend() }
+            else { Task { await viewModel.resume() } }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            editorGeneration = nil; inventoryGeneration = nil; pauseGeneration = nil; isShowingPauseConfirmation = false
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cerrar") { dismiss() }
+                Button("Cerrar") { viewModel.invalidateContext(); dismiss() }
             }
-            
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        isShowingEditForm = true
-                    } label: {
-                        Label("Editar producto", systemImage: "pencil")
-                    }
-                    
-                    if product.productsIsActive && product.productsCanDeactivate {
-                        Button(role: .destructive) {
-                            isShowingPauseConfirmation = true
-                        } label: {
-                            Label("Pausar producto", systemImage: "pause.circle")
-                        }
-                    } else if product.productsCanActivate {
-                        Button {
-                            Task { await changeStatus(active: true) }
-                        } label: {
-                            Label("Activar producto", systemImage: "checkmark.circle")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                Button { Task { await viewModel.load() } } label: { Image(systemName: "arrow.clockwise") }
+                    .disabled(viewModel.isLoading || viewModel.isChangingStatus)
+                    .accessibilityLabel("Actualizar producto")
+            }
+        }
+        .sheet(isPresented: Binding(get: { editorGeneration != nil }, set: { if !$0 { editorGeneration = nil } })) {
+            if let generation = editorGeneration, let product = viewModel.product, viewModel.canUseSnapshot(generation: generation) {
+                NavigationStack {
+                    ProductFormView(
+                        viewModel: ProductFormViewModel(mode: .edit(product), organizationId: viewModel.organizationId,
+                            branchId: viewModel.branchId, activityId: viewModel.activityId, repository: viewModel.repository,
+                            taxProfiles: [], effectivePermissions: viewModel.effectivePermissions, catalogRevision: viewModel.catalogRevision,
+                            isContextCurrent: { editorGeneration == generation && viewModel.canUseSnapshot(generation: generation) },
+                            onAccessDenied: { _ in viewModel.receiveChildDenial(generation: generation) }),
+                        onSaved: { updated in
+                            guard editorGeneration == generation else { return }
+                            Task {
+                                if let confirmed = await viewModel.reloadAfterEdit(updated, generation: generation), viewModel.canPublish(confirmed) {
+                                    onSaved(confirmed)
+                                }
+                            }
+                        })
                 }
             }
         }
-        .sheet(isPresented: $isShowingEditForm) {
-            NavigationStack {
-                ProductFormView(
-                    viewModel: ProductFormViewModel(
-                        mode: .edit(product),
-                        organizationId: organizationId,
-                        branchId: branchId,
-                        activityId: activityId,
-                        repository: repository,
-                        taxProfiles: taxProfiles
-                    ),
-                    onSaved: { updated in
-                        product = updated
-                        onSaved(updated)
-                        successMessage = "Producto actualizado."
-                    }
-                )
+        .navigationDestination(isPresented: Binding(get: { inventoryGeneration != nil }, set: { if !$0 { inventoryGeneration = nil } })) {
+            if let generation = inventoryGeneration, let item = viewModel.inventoryItem,
+               viewModel.canUseInventory(generation: generation, balanceId: item.id) {
+                ProductInventoryDestination(owner: viewModel, item: item, generation: generation, exportsRepository: exportsRepository)
             }
         }
-        .confirmationDialog(
-            "Pausar producto",
-            isPresented: $isShowingPauseConfirmation,
-            titleVisibility: .visible
-        ) {
+        .confirmationDialog("Pausar producto", isPresented: $isShowingPauseConfirmation, titleVisibility: .visible) {
             Button("Pausar", role: .destructive) {
-                Task { await changeStatus(active: false) }
+                let generation = pauseGeneration
+                Task { await changeStatus(active: false, generation: generation) }
             }
-            
-            Button("Cancelar", role: .cancel) { }
+            Button("Cancelar", role: .cancel) { pauseGeneration = nil }
         } message: {
-            Text("\(product.name) dejará de aparecer para la venta, pero conservará su historial.")
+            Text("El producto dejará de aparecer para la venta y conservará su historial.")
         }
     }
-    
+
     @ViewBuilder
-    private var detailMessages: some View {
-        if let errorMessage, !errorMessage.isEmpty {
-            ProductsSurfaceCard {
-                NexoMessageBanner(errorMessage, style: .error)
+    private func productContent(_ product: BusinessProduct) -> some View {
+        detailHeader(product)
+        ProductDetailSection(title: "Información general", systemImage: "doc.text", tint: .accentColor) {
+            ProductDetailRow(title: "Nombre comercial", value: product.name)
+            ProductDetailRow(title: "Código del producto", value: product.productsPrimaryCode ?? "Sin código")
+            ProductDetailRow(title: "Tipo", value: typeLabel(product))
+            ProductDetailRow(title: "Catálogo 25R", value: "SKU/código, precio y tributación validados por backend")
+            ProductDetailRow(title: "Origen", value: product.productsSourceLabelForProductsUI)
+        }
+
+        ProductDetailSection(title: "Identidad extendida", systemImage: "barcode.viewfinder", tint: .blue) {
+            ProductDetailRow(title: "SKU / barras", value: product.v1cExtendedIdentitySummary)
+            ProductDetailRow(title: "Descripción", value: product.v1cDescriptionSummary)
+            ProductDetailRow(title: "Tags / búsqueda", value: product.v1cTagsSummary)
+        }
+        
+        ProductDetailSection(title: "Venta y precio", systemImage: "dollarsign.circle", tint: .green) {
+            ProductDetailRow(title: "Precio de venta", value: product.productsDisplayPrice)
+            ProductDetailRow(title: "Moneda", value: product.price?.currency ?? "USD")
+            ProductDetailRow(title: "Unidad de medida", value: "Unidad")
+        }
+
+        if viewModel.canReadInventory { inventorySummarySection }
+
+        ProductDetailSection(title: "ProductModel V1C", systemImage: "square.stack.3d.up", tint: .indigo) {
+            ProductDetailRow(title: "Media", value: product.v1cMediaSummary)
+            ProductDetailRow(title: "Relacionados", value: product.v1cRelatedItemsSummary)
+            ProductDetailRow(title: "Pack / combo", value: product.v1cBundleSummary)
+            ProductDetailRow(title: "Pricing / promos", value: product.v1cCommercialReadinessSummary)
+            ProductDetailRow(title: "Costo / margen", value: product.v1cCostMarginPermissionSummary)
+        }
+        
+        ProductDetailSection(title: "Tributación", systemImage: "percent", tint: .purple) {
+            ProductDetailRow(title: "Perfil tributario", value: product.taxProfileName ?? product.taxProfileCode ?? "No configurado")
+            ProductDetailRow(title: "Código tributario", value: product.taxProfileCode ?? "No configurado")
+            ProductDetailRow(title: "Regla", value: "Calculada por servidor")
+            ProductDetailRow(title: "Venta", value: "El backend valida sellability, precio e impuestos antes de cobrar")
+        }
+        
+        ProductDetailSection(title: "Disponibilidad", systemImage: "checkmark.seal", tint: statusTint(product)) {
+            ProductDetailStatusRow(title: "Estado", value: product.productsDisplayStatus, tint: statusTint(product))
+            ProductDetailRow(title: "Estado local", value: product.localStatus ?? product.status ?? "Sin estado")
+            ProductDetailRow(title: "Estado maestro", value: product.masterStatus ?? "No informado")
+            ProductDetailRow(title: "Estado efectivo", value: product.effectiveStatus ?? "No informado")
+            ProductDetailRow(title: "Costo/margen", value: "Dato sensible: visible solo con permisos de catálogo financiero")
+            if let reason = product.productsAvailabilityReason {
+                ProductDetailRow(title: "Motivo", value: reason)
             }
         }
         
-        if let successMessage, !successMessage.isEmpty {
-            ProductsSurfaceCard {
-                NexoMessageBanner(successMessage, style: .success)
-            }
-        }
+        if viewModel.canEdit { detailActions(product) }
+        else { Label("Solo consulta", systemImage: "eye").foregroundStyle(.secondary) }
     }
-    
-    private var detailHeader: some View {
+
+    private func detailHeader(_ product: BusinessProduct) -> some View {
         HStack(spacing: 14) {
-            ProductsIconBadge(systemImage: detailIconSystemImage, tint: statusTint)
+            ProductsIconBadge(systemImage: detailIconSystemImage(product), tint: statusTint(product))
                 .frame(width: 58, height: 58)
             
             VStack(alignment: .leading, spacing: 7) {
@@ -813,8 +820,8 @@ private struct ProductDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 
                 HStack(spacing: 6) {
-                    ProductsCompactPill(title: typeLabel, tint: .secondary)
-                    ProductsCompactPill(title: product.productsDisplayStatus, tint: statusTint, leadingDot: true)
+                    ProductsCompactPill(title: typeLabel(product), tint: .secondary)
+                    ProductsCompactPill(title: product.productsDisplayStatus, tint: statusTint(product), leadingDot: true)
                 }
                 
                 Text(product.productsSourceLabelForProductsUI)
@@ -844,233 +851,68 @@ private struct ProductDetailView: View {
         )
     }
 
+
     private var inventorySummarySection: some View {
-        ProductDetailSection(title: "Inventario", systemImage: "shippingbox.fill", tint: inventoryTint) {
-            if isLoadingInventory && !didLoadInventory {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Consultando stock confirmado…")
-                        .foregroundStyle(.secondary)
+        ProductDetailSection(title: "Inventario", systemImage: "shippingbox.fill", tint: .blue) {
+            if let message = viewModel.inventoryErrorMessage {
+                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            } else if let summary = viewModel.stockSummary {
+                ProductDetailRow(title: "Estado", value: summary.status)
+                if summary.hasStockProfile != false {
+                    ProductDetailRow(title: "Disponible", value: summary.available)
+                    ProductDetailRow(title: "En mano", value: summary.onHand)
+                    ProductDetailRow(title: "Reservado", value: summary.reserved)
+                    ProductDetailRow(title: "Mínimo", value: summary.minimum)
+                    ProductDetailRow(title: "Política", value: summary.policy)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let inventoryErrorMessage {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(inventoryErrorMessage, systemImage: "exclamationmark.triangle")
-                        .font(.subheadline)
-                        .foregroundStyle(.orange)
-
-                    Button("Reintentar") {
-                        Task { await loadInventory(force: true) }
-                    }
-                    .buttonStyle(.bordered)
+                if summary.costVisible {
+                    ProductDetailRow(title: "Costo promedio", value: summary.averageCost ?? "Sin dato")
+                    if let value = summary.referenceValue { ProductDetailRow(title: "Valor de referencia", value: value) }
+                } else { Label("Costes restringidos", systemImage: "lock").foregroundStyle(.secondary) }
+                if viewModel.canOpenInventory {
+                    Button { inventoryGeneration = viewModel.accessGeneration } label: {
+                        Label("Ver stock y movimientos", systemImage: "arrow.right.circle.fill")
+                    }.buttonStyle(.borderedProminent)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let item = inventoryItem, item.hasStockProfile {
-                ProductDetailStatusRow(
-                    title: "Estado",
-                    value: InventoryStatusPresentation.displayName(item.stockStatus ?? item.status),
-                    tint: inventoryTint
-                )
-                ProductDetailRow(title: "Disponible", value: item.available.displayText)
-                ProductDetailRow(title: "En mano", value: item.onHand?.displayText ?? "No informado")
-                ProductDetailRow(title: "Reservado", value: item.reserved?.displayText ?? "No informado")
-                ProductDetailRow(title: "Mínimo", value: item.lowStockThreshold?.displayText ?? "No configurado")
-                ProductDetailRow(title: "Política", value: inventoryPolicySummary(item))
-
-                if canViewInventoryValuation {
-                    if let averageCost = item.averageCost {
-                        ProductDetailRow(title: "Costo promedio", value: averageCost)
-                    }
-                    if let referenceValue = item.referenceValue {
-                        ProductDetailRow(title: "Valor de referencia", value: referenceValue)
-                    }
-                }
-
-                NavigationLink {
-                    InventoryItemDetailView(
-                        viewModel: InventoryItemDetailViewModel(
-                            organizationId: organizationId,
-                            branchId: branchId,
-                            catalogRevision: catalogRevision,
-                            item: item,
-                            effectivePermissions: effectivePermissions,
-                            inventoryRepository: inventoryRepository,
-                            exportsRepository: exportsRepository
-                        ),
-                        onItemUpdated: { inventoryItem = $0 }
-                    )
-                } label: {
-                    Label("Ver stock y movimientos", systemImage: "arrow.right.circle.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
+            } else if viewModel.hasVerifiedStockLookup {
+                Text("No hay un registro de stock disponible en esta consulta.").foregroundStyle(.secondary)
             } else {
-                ProductDetailStatusRow(title: "Estado", value: "Sin perfil de stock", tint: .secondary)
-                Text("Este producto todavía no tiene un saldo de inventario confirmado para la sucursal seleccionada.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Stock sin verificar").foregroundStyle(.secondary)
             }
-
-            Button {
-                Task { await loadInventory(force: true) }
-            } label: {
-                Label(isLoadingInventory ? "Actualizando…" : "Actualizar stock", systemImage: "arrow.clockwise")
-            }
-            .disabled(isLoadingInventory)
+            Button("Actualizar producto y stock") { Task { await viewModel.load() } }
+                .disabled(viewModel.isLoading || viewModel.isChangingStatus)
         }
     }
 
-    @MainActor
-    private func loadInventory(force: Bool = false) async {
-        guard force || !didLoadInventory else { return }
-        guard !isLoadingInventory else { return }
-
-        isLoadingInventory = true
-        inventoryErrorMessage = nil
-        defer {
-            isLoadingInventory = false
-            didLoadInventory = true
-        }
-
-        do {
-            let response = try await inventoryRepository.lookupStock(
-                organizationId: organizationId,
-                branchId: branchId,
-                itemId: product.id,
-                catalogRevision: catalogRevision
-            )
-            inventoryItem = response.item?.withCatalogIdentity(
-                name: product.name,
-                sku: product.sku,
-                barcode: product.barcode
-            )
-        } catch let apiError as APIError {
-            inventoryErrorMessage = apiError.userMessage
-        } catch {
-            inventoryErrorMessage = "No se pudo consultar el stock. Revisa conexión o permisos."
-        }
-    }
-
-    private func inventoryPolicySummary(_ item: InventoryItem) -> String {
-        if item.blockSaleWhenInsufficientStock == true {
-            return "Bloquea venta sin stock suficiente"
-        }
-        if item.allowNegativeStock == true {
-            return "Permite stock negativo"
-        }
-        return "Política confirmada por backend"
-    }
-
-    private var canViewInventoryValuation: Bool {
-        let permissions = [
-            "business.inventory.valuation.view",
-            "inventory.valuation.view",
-            "catalog.cost.view"
-        ]
-        return effectivePermissions.contains("*") || permissions.contains { effectivePermissions.contains($0) }
-    }
-
-    private var inventoryTint: Color {
-        guard let item = inventoryItem, item.hasStockProfile else { return .secondary }
-        switch (item.stockStatus ?? item.status).lowercased() {
-        case "out_of_stock", "outofstock": return .red
-        case "low_stock", "lowstock": return .orange
-        default: return .green
-        }
-    }
-    
-    private var detailActions: some View {
+    private func detailActions(_ product: BusinessProduct) -> some View {
         VStack(spacing: 10) {
-            Button {
-                isShowingEditForm = true
-            } label: {
-                Label("Editar producto", systemImage: "pencil")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            
-            statusActionButton
-        }
-    }
-    
-    @ViewBuilder
-    private var statusActionButton: some View {
-        if product.productsIsActive && product.productsCanDeactivate {
-            Button {
-                isShowingPauseConfirmation = true
-            } label: {
-                ProductsStatusActionLabel(
-                    title: "Pausar producto",
-                    systemImage: "pause.circle",
-                    isLoading: isChangingStatus
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(isChangingStatus)
-        } else if product.productsCanActivate {
-            Button {
-                Task { await changeStatus(active: true) }
-            } label: {
-                ProductsStatusActionLabel(
-                    title: "Activar producto",
-                    systemImage: "checkmark.circle",
-                    isLoading: isChangingStatus
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .tint(.green)
-            .disabled(isChangingStatus)
-        } else {
-            Button {} label: {
-                Label(product.productsBlockedActionTitleForProductsUI, systemImage: "lock")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(true)
-        }
-    }
-    
-    @MainActor
-    private func changeStatus(active: Bool) async {
-        guard !isChangingStatus else { return }
-        isChangingStatus = true
-        errorMessage = nil
-        successMessage = nil
-        defer { isChangingStatus = false }
-        
-        do {
-            let response: BusinessProductMutationResponse
-            if active {
-                response = try await repository.activateProduct(
-                    organizationId: organizationId,
-                    productId: product.id,
-                    reason: "Producto activado desde detalle Business."
-                )
+            Button { editorGeneration = viewModel.accessGeneration } label: {
+                Label("Editar producto", systemImage: "pencil").frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!viewModel.canEdit)
+            if viewModel.canChangeStatus(active: false) {
+                Button { pauseGeneration = viewModel.accessGeneration; isShowingPauseConfirmation = true } label: {
+                    Label("Pausar producto", systemImage: "pause.circle").frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered).controlSize(.large)
+            } else if viewModel.canChangeStatus(active: true) {
+                Button {
+                    let generation = viewModel.accessGeneration
+                    Task { await changeStatus(active: true, generation: generation) }
+                } label: {
+                    Label("Activar producto", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered).controlSize(.large)
             } else {
-                response = try await repository.deactivateProduct(
-                    organizationId: organizationId,
-                    productId: product.id,
-                    reason: "Producto pausado desde detalle Business."
-                )
+                Label("Sin cambios de estado disponibles", systemImage: "lock").foregroundStyle(.secondary)
             }
-            product = response.product
-            onSaved(response.product)
-            successMessage = active ? "Producto activado." : "Producto pausado."
-        } catch {
-            errorMessage = ProductsErrorPresenter.message(for: error)
         }
     }
-    
-    private var detailIconSystemImage: String {
+
+    @MainActor
+    private func changeStatus(active: Bool, generation: UInt64?) async {
+        guard let generation, viewModel.canUseSnapshot(generation: generation) else { return }
+        if let confirmed = await viewModel.changeStatus(active: active), viewModel.canPublish(confirmed) { onSaved(confirmed) }
+    }
+
+    private func detailIconSystemImage(_ product: BusinessProduct) -> String {
         switch product.type?.uppercased() {
         case "SERVICE": "wrench.and.screwdriver.fill"
         case "PACKAGE": "shippingbox.and.arrow.backward.fill"
@@ -1078,7 +920,7 @@ private struct ProductDetailView: View {
         }
     }
     
-    private var typeLabel: String {
+    private func typeLabel(_ product: BusinessProduct) -> String {
         switch product.type?.uppercased() {
         case "SERVICE": return "Servicio"
         case "LABOR": return "Mano de obra"
@@ -1090,11 +932,43 @@ private struct ProductDetailView: View {
         }
     }
     
-    private var statusTint: Color {
+    private func statusTint(_ product: BusinessProduct) -> Color {
         if product.productsIsBlockedForProductsUI {
             return .orange
         }
         return product.productsIsActive ? .green : .secondary
+    }
+}
+
+private struct ProductInventoryDestination: View {
+    @Bindable private var owner: ProductDetailViewModel
+    @State private var child: InventoryItemDetailViewModel
+    private let generation: UInt64
+    private let balanceId: String
+
+    init(owner: ProductDetailViewModel, item: InventoryItem, generation: UInt64, exportsRepository: BusinessExportsRepository?) {
+        _owner = Bindable(wrappedValue: owner)
+        self.generation = generation
+        self.balanceId = item.id
+        _child = State(initialValue: InventoryItemDetailViewModel(organizationId: owner.organizationId, branchId: owner.branchId,
+            catalogRevision: owner.catalogRevision, item: item, effectivePermissions: owner.effectivePermissions,
+            inventoryRepository: owner.inventoryRepository, exportsRepository: exportsRepository,
+            onAccessDenied: { owner.receiveChildDenial(generation: generation) },
+            onItemChanged: { _ = owner.acceptInventoryUpdate($0, generation: generation) }))
+    }
+    private var isCurrent: Bool { owner.canUseInventory(generation: generation, balanceId: balanceId) }
+    var body: some View {
+        Group {
+            if isCurrent {
+                InventoryItemDetailView(viewModel: child,
+                    onItemUpdated: { _ = owner.acceptInventoryUpdate($0, generation: generation) })
+            } else {
+                ContentUnavailableView("Registro sin verificar", systemImage: "lock.fill",
+                    description: Text("Vuelve a Productos para consultar el registro vigente."))
+            }
+        }
+        .onChange(of: isCurrent) { _, current in if !current { child.conceal() } }
+        .onDisappear { child.conceal() }
     }
 }
 
@@ -1244,6 +1118,7 @@ private struct ProductsCompactPill: View {
 }
 
 private struct ProductsEmptyCatalogCard: View {
+    let canManage: Bool
     let onAdd: () -> Void
     
     var body: some View {
@@ -1252,21 +1127,23 @@ private struct ProductsEmptyCatalogCard: View {
                 ProductsIconBadge(systemImage: "shippingbox.and.arrow.backward", tint: .accentColor)
                 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Todavía no hay productos")
+                    Text("No hay productos con estos filtros")
                         .font(.headline)
                     
-                    Text("Agrega productos desde catálogo maestro. Así Nexo mantiene IDs consistentes, reportes sanos y futuras publicaciones públicas sin duplicados raros.")
+                    Text(canManage ? "Cambia los filtros o agrega un producto desde el catálogo maestro." : "Cambia la búsqueda o el estado para consultar otros productos.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 
+                if canManage {
                 Button(action: onAdd) {
                     Label("Agregar primer producto", systemImage: "plus.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+                }
             }
         }
     }
@@ -1451,3 +1328,66 @@ private extension String {
             .capitalized
     }
 }
+
+// A single structured task owns initial loading and foreground resumption.
+struct ProductsReadLifecycle: Equatable {
+    let isVisible: Bool
+    let sceneIsActive: Bool
+    let surfaceIsActive: Bool
+    let contextIsCurrent: Bool
+    let refreshGeneration: UInt64
+    var canRead: Bool { isVisible && sceneIsActive && surfaceIsActive && contextIsCurrent }
+}
+
+
+#if DEBUG
+// Temporary local diagnostics. No credentials, identities, queries or product rows.
+@MainActor
+enum NexoCatalogGateDiagnostics {
+    struct Frame: Codable, Equatable {
+        let timestamp: Double
+        let event: String
+        let visible: Bool
+        let scenePhase: String
+        let surfaceActive: Bool
+        let contextCurrent: Bool
+        let authorizedRead: Bool
+        let loading: Bool
+        let accessDenied: Bool
+        let visibleCount: Int
+        let containsAgua: Bool
+        let generation: UInt64
+        let taskCancelled: Bool
+    }
+    struct Envelope: Codable {
+        let schema: Int
+        let buildTag: String
+        let runID: String
+        let frames: [Frame]
+    }
+    private static let runID = UUID().uuidString
+    private static var recentFrames: [Frame] = []
+    static let maximumFrames = 96
+    static func encoded(frames: [Frame]) throws -> Data {
+        let payload = Envelope(schema: 317, buildTag: "NEXO_C_CATALOG_GATES_V317",
+            runID: runID, frames: Array(frames.suffix(maximumFrames)))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(payload)
+    }
+    static func persist(frames: [Frame], to destination: URL) throws {
+        let data = try encoded(frames: frames)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: destination, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    }
+    static func record(_ frame: Frame) {
+        recentFrames.append(frame)
+        if recentFrames.count > maximumFrames { recentFrames.removeFirst(recentFrames.count - maximumFrames) }
+        guard let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+        let destination = cache.appendingPathComponent("NexoCDiagnostics", isDirectory: true)
+            .appendingPathComponent("catalog_navigation_v317.json")
+        try? persist(frames: recentFrames, to: destination)
+    }
+}
+#endif

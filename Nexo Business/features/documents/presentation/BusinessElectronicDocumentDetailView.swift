@@ -4,23 +4,23 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import SwiftUI
 
 struct BusinessElectronicDocumentDetailView: View {
-    @Bindable private var viewModel: BusinessElectronicDocumentDetailViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewModel: BusinessElectronicDocumentDetailViewModel
     private let customer360Dependencies: Customer360Dependencies?
     private let customersRepository: CustomersRepository?
-    @State private var resolvedCustomer: BusinessCustomer?
-    @State private var isResolvingCustomer = false
-    @State private var customerResolveMessage: String?
+    @State private var selectedCustomer: BusinessCustomer?
+    @State private var customerGeneration: UInt64?
+    @State private var showsCustomer = false
     
     init(
         viewModel: BusinessElectronicDocumentDetailViewModel,
         customer360Dependencies: Customer360Dependencies? = nil,
         customersRepository: CustomersRepository? = nil
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel.makeNativeElectronicDetailModel())
         self.customer360Dependencies = customer360Dependencies
         self.customersRepository = customersRepository
     }
@@ -28,12 +28,14 @@ struct BusinessElectronicDocumentDetailView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                if viewModel.isLoading && viewModel.detail == nil {
+                if viewModel.nativeContextIsCurrent { messagesSection }
+                if viewModel.isAccessDenied {
+                    ContentUnavailableView("Acceso restringido", systemImage: "lock.shield", description: Text(BusinessReadAccessState.restrictedMessage))
+                } else if viewModel.isLoading && viewModel.detail == nil {
                     BusinessDocumentLoadingCard()
                 }
                 
-                if let detail = viewModel.detail {
-                    messagesSection
+                if viewModel.hasAuthorizedRead, let detail = viewModel.detail {
                     heroSection(detail)
                     summarySection(detail)
                     customerSection(detail)
@@ -49,10 +51,10 @@ struct BusinessElectronicDocumentDetailView: View {
                     }
                 }
                 
-                if viewModel.detail == nil && !viewModel.isLoading {
+                if !viewModel.isAccessDenied && !viewModel.hasAuthorizedRead && !viewModel.isLoading {
                     BusinessDocumentEmptyCard(
                         title: "No se pudo mostrar el comprobante",
-                        message: "Actualiza la pantalla para consultar nuevamente el estado del comprobante.",
+                        message: viewModel.electronicReadMessage,
                         systemImage: "doc.text.magnifyingglass"
                     )
                 }
@@ -69,7 +71,7 @@ struct BusinessElectronicDocumentDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     NexoKeyboard.dismiss()
-                    Task { await viewModel.load() }
+                    run { await viewModel.load() }
                 } label: {
                     if viewModel.isLoading {
                         ProgressView()
@@ -81,29 +83,69 @@ struct BusinessElectronicDocumentDetailView: View {
                 .accessibilityLabel("Actualizar comprobante")
             }
         }
+        .navigationDestination(isPresented: $showsCustomer) {
+            if let selectedCustomer, let customerGeneration, let customer360Dependencies,
+               viewModel.canPresentCustomerNavigation(selectedCustomer, generation: customerGeneration) {
+                Customer360RouteView(customer: selectedCustomer, dependencies: customer360Dependencies)
+            }
+        }
+        .onChange(of: viewModel.nativeContextIsCurrent) { _, current in
+            if !current {
+                showsCustomer = false; selectedCustomer = nil; customerGeneration = nil
+                if scenePhase == .active { viewModel.invalidateContext() }
+            }
+        }
+        .onChange(of: viewModel.hasAuthorizedRead) { _, current in
+            if !current {
+                showsCustomer = false; selectedCustomer = nil; customerGeneration = nil
+                viewModel.retireOutdatedJournalRead()
+            }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            showsCustomer = false
+            selectedCustomer = nil
+            customerGeneration = nil
+        }
         .sheet(item: $viewModel.previewFile) { file in
-            BusinessDocumentQuickLookPreview(fileURL: file.localURL)
+            if viewModel.hasAuthorizedRead { BusinessDocumentQuickLookPreview(fileURL: file.localURL) }
         }
         .sheet(item: $viewModel.shareFile) { file in
-            BusinessDocumentShareSheet(items: [file.localURL])
+            if viewModel.hasAuthorizedRead { BusinessDocumentShareSheet(items: [file.localURL]) }
         }
         .task {
-            if viewModel.shouldLoadOnAppear {
-                await viewModel.load()
-            }
-            if let detail = viewModel.detail {
-                await resolveCustomerIfPossible(detail)
+            viewModel.resume()
+            if !viewModel.hasAuthorizedRead { await viewModel.load() }
+        }
+        .task(id: viewModel.customerNavigationReadVersion) {
+            if scenePhase == .active, let dependencies = customer360Dependencies {
+                await viewModel.resolveCustomerForNavigation(using: customersRepository,
+                    salesRepository: dependencies.salesRepository, branchId: dependencies.branchId)
             }
         }
-        .onChange(of: viewModel.detail?.documentId) { _, _ in
-            Task {
-                if let detail = viewModel.detail {
-                    await resolveCustomerIfPossible(detail)
-                }
+        .onChange(of: viewModel.customerNavigationGeneration) { _, _ in
+            showsCustomer = false
+            selectedCustomer = nil
+            customerGeneration = nil
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend() }
+            else { viewModel.resume(); run { await viewModel.load() } }
+        }
+        .onDisappear {
+            if !showsCustomer && viewModel.previewFile == nil && viewModel.shareFile == nil {
+                viewModel.invalidateContext()
             }
         }
     }
     
+    private func run(_ operation: @escaping @MainActor () async -> Void) {
+        let generation = viewModel.nativeGeneration
+        Task {
+            guard viewModel.canBeginNativeTask(generation) else { return }
+            await operation()
+        }
+    }
+
     private func heroSection(_ detail: BusinessElectronicDocumentDetail) -> some View {
         BusinessDocumentHeroCard(
             number: detail.displayNumber,
@@ -180,10 +222,13 @@ struct BusinessElectronicDocumentDetailView: View {
                     BusinessDocumentInfoRow(title: "Identificación", value: identification, systemImage: "number")
                 }
 
-                if let customer = Customer360SeedFactory.customer(from: detail, resolvedCustomer: resolvedCustomer),
-                   let customer360Dependencies {
-                    NavigationLink {
-                        Customer360RouteView(customer: customer, dependencies: customer360Dependencies)
+                if let customer = viewModel.customerForNavigation, customer360Dependencies != nil {
+                    Button {
+                        let generation = viewModel.customerNavigationGeneration
+                        guard let verified = viewModel.takeCustomerForNavigation(customer, generation: generation) else { return }
+                        selectedCustomer = verified
+                        customerGeneration = generation
+                        showsCustomer = true
                     } label: {
                         Customer360NavigationLabel(
                             title: "Ver cliente",
@@ -191,14 +236,14 @@ struct BusinessElectronicDocumentDetailView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                } else if isResolvingCustomer {
+                } else if viewModel.isVerifyingCustomerNavigation {
                     HStack(spacing: 10) {
                         ProgressView()
                         Text("Buscando cliente en el directorio…")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                } else if let customerResolveMessage {
+                } else if let customerResolveMessage = viewModel.customerNavigationMessage {
                     BusinessDocumentInlineNotice(message: customerResolveMessage, systemImage: "info.circle", tint: .secondary)
                 } else if detail.customerName == nil && detail.customerIdentification == nil {
                     BusinessDocumentInlineNotice(message: "Este comprobante no trae datos de cliente suficientes para abrir ficha 360.", systemImage: "person.crop.circle.badge.questionmark", tint: .secondary)
@@ -280,7 +325,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: !viewModel.canDownloadRide || viewModel.isDownloadingRide,
                         style: .primary
                     ) {
-                        Task { await viewModel.previewRide() }
+                        run { await viewModel.previewRide() }
                     }
                     
                     BusinessDocumentActionButton(
@@ -290,7 +335,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: !viewModel.canDownloadRide || viewModel.isDownloadingRide,
                         style: .secondary
                     ) {
-                        Task { await viewModel.shareRide() }
+                        run { await viewModel.shareRide() }
                     }
                 }
                 
@@ -302,7 +347,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: !viewModel.canDownloadXml || viewModel.isDownloadingXml,
                         style: .primary
                     ) {
-                        Task { await viewModel.previewPrimaryXml() }
+                        run { await viewModel.previewPrimaryXml() }
                     }
                     
                     BusinessDocumentActionButton(
@@ -312,7 +357,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: !viewModel.canDownloadXml || viewModel.isDownloadingXml,
                         style: .secondary
                     ) {
-                        Task { await viewModel.sharePrimaryXml() }
+                        run { await viewModel.sharePrimaryXml() }
                     }
                 }
             }
@@ -387,7 +432,7 @@ struct BusinessElectronicDocumentDetailView: View {
                     style: .primary
                 ) {
                     NexoKeyboard.dismiss()
-                    Task { await viewModel.resendEmail() }
+                    run { await viewModel.resendEmail() }
                 }
             }
         }
@@ -487,7 +532,7 @@ struct BusinessElectronicDocumentDetailView: View {
                 isDisabled: !viewModel.canViewTimeline || viewModel.isLoadingTimeline,
                 style: .secondary
             ) {
-                Task { await viewModel.loadTimeline() }
+                run { await viewModel.loadTimeline() }
             }
         }
     }
@@ -503,7 +548,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: viewModel.isPerformingAction,
                         style: .warning
                     ) {
-                        Task { await viewModel.retryReception() }
+                        run { await viewModel.retryReception() }
                     }
                 }
                 
@@ -515,7 +560,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: viewModel.isPerformingAction,
                         style: .warning
                     ) {
-                        Task { await viewModel.retryAuthorization() }
+                        run { await viewModel.retryAuthorization() }
                     }
                 }
                 
@@ -527,7 +572,7 @@ struct BusinessElectronicDocumentDetailView: View {
                         isDisabled: viewModel.isPerformingAction,
                         style: .secondary
                     ) {
-                        Task { await viewModel.regenerateRide() }
+                        run { await viewModel.regenerateRide() }
                     }
                 }
             }
@@ -553,59 +598,7 @@ struct BusinessElectronicDocumentDetailView: View {
         }
     }
     
-    private func resolveCustomerIfPossible(_ detail: BusinessElectronicDocumentDetail) async {
-        guard resolvedCustomer == nil else { return }
-        guard let customersRepository, customer360Dependencies != nil else { return }
-        guard let query = customerLookupQuery(for: detail) else {
-            customerResolveMessage = isFinalConsumer(detail) ? "Consumidor final no abre ficha 360." : nil
-            return
-        }
 
-        isResolvingCustomer = true
-        customerResolveMessage = nil
-        defer { isResolvingCustomer = false }
-
-        do {
-            let response = try await customersRepository.search(
-                organizationId: viewModel.organizationId,
-                query: query,
-                limit: 5
-            )
-
-            resolvedCustomer = response.customers.first { customer in
-                customer.identificationType != .finalConsumer && (
-                    normalized(customer.identificationNumber) == normalized(detail.customerIdentification) ||
-                    normalized(customer.displayName) == normalized(detail.customerName)
-                )
-            } ?? response.customers.first(where: { $0.identificationType != .finalConsumer })
-
-            if resolvedCustomer == nil {
-                customerResolveMessage = "El comprobante tiene datos del cliente, pero no encontramos una ficha activa para abrir el 360."
-            }
-        } catch {
-            customerResolveMessage = "No se pudo buscar el cliente ahora. El comprobante sigue disponible."
-        }
-    }
-
-    private func customerLookupQuery(for detail: BusinessElectronicDocumentDetail) -> String? {
-        guard !isFinalConsumer(detail) else { return nil }
-
-        return [
-            detail.customerIdentification,
-            detail.customerName,
-            detail.customerEmail
-        ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-    }
-
-    private func isFinalConsumer(_ detail: BusinessElectronicDocumentDetail) -> Bool {
-        normalized(detail.customerName) == "consumidor final" || normalized(detail.customerIdentification) == "9999999999999"
-    }
-
-    private func normalized(_ value: String?) -> String {
-        value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-    }
 
     private func heroAmount(for detail: BusinessElectronicDocumentDetail) -> String? {
         guard let total = detail.total, !total.isEmpty else { return nil }

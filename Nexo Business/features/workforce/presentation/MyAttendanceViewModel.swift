@@ -1,54 +1,45 @@
-//
-//  MyAttendanceViewModel.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 21/6/26.
-//
-
-import Combine
 import Foundation
+import Observation
 
-final class MyAttendanceViewModel: ObservableObject {
+@MainActor
+@Observable
+final class MyAttendanceViewModel {
     enum State: Equatable {
         case idle
         case loading
         case loaded(BusinessWorkforceSnapshot)
         case failed(String)
     }
-
-    @Published private(set) var state: State = .idle
-    @Published private(set) var employeeDirectory: [BusinessEmployeeDirectoryEntry] = []
-    @Published private(set) var directoryFailureMessage: String?
-    private let repository: any BusinessWorkforceRepository
-
-    init(repository: any BusinessWorkforceRepository) {
-        self.repository = repository
+    private let store: BusinessWorkforceSnapshotStore
+    var accessScope: BusinessWorkforceAccessScope { store.accessScope }
+    var isAccessDenied: Bool { store.isAccessDenied }
+    var hasAuthorizedRead: Bool { store.hasAuthorizedRead }
+    var authorizationID: UUID? { store.authorizationID }
+    func clearSensitiveProjections() { store.clearSensitiveProjections() }
+    init(repository: any BusinessWorkforceRepository, organizationId: String? = nil,
+         accessContext: BusinessWorkforceAccessContext? = nil, accessScope: BusinessWorkforceAccessScope? = nil) {
+        store = BusinessWorkforceSnapshotStore(repository: repository, organizationId: organizationId,
+            accessContext: accessContext, accessScope: accessScope)
     }
-
-    func load(employeeId: String) async {
-        state = .loading
-        do { state = .loaded(try await repository.loadSnapshot(employeeId: employeeId)) }
-        catch { state = .failed(String(describing: error)) }
+    var state: State {
+        if store.isAccessDenied { return .failed(BusinessReadAccessState.restrictedMessage) }
+        if store.isLoading { return .loading }
+        if let message = store.failureMessage { return .failed(message) }
+        if let snapshot = store.snapshot { return .loaded(snapshot) }
+        return .idle
     }
-
-    func loadEmployeeDirectory() async {
-        do {
-            employeeDirectory = try await repository.loadEmployeeDirectory()
-            directoryFailureMessage = nil
-        } catch {
-            employeeDirectory = []
-            directoryFailureMessage = String(describing: error)
-        }
+    var employeeDirectory: [BusinessEmployeeDirectoryEntry] { store.employeeDirectory }
+    var directoryFailureMessage: String? { store.failureMessage }
+    var isDirectoryLoading: Bool { store.isLoading }
+    var hasDirectoryRead: Bool { store.hasDirectoryRead }
+    func canPresent(employeeId: String, destination: BusinessWorkforceDestination) -> Bool {
+        store.canPresent(employeeId: employeeId, destination: destination)
     }
-
-    func clearSensitiveProjections() {
-        state = .idle
-        employeeDirectory = []
-        directoryFailureMessage = nil
+    func load(employeeId: String, destination: BusinessWorkforceDestination = .myAttendance) async {
+        await store.load(employeeId: employeeId, destination: destination)
     }
-
-    func submitCorrection(_ intent: BusinessAttendanceCorrectionIntent, identity: BusinessWorkforceCommandIdentity) async {
-        do { state = .loaded(try await repository.submitAttendanceCorrection(intent, identity: identity).snapshot) }
-        catch { state = .failed(String(describing: error)) }
+    func loadEmployeeDirectory() async { await store.loadEmployeeDirectory() }
+    func submitCorrection(_ intent: BusinessAttendanceCorrectionIntent, identity: BusinessWorkforceCommandIdentity, authorizationID: UUID? = nil) async {
+        await store.send(.correction(intent), identity: identity, authorizationID: authorizationID)
     }
 }

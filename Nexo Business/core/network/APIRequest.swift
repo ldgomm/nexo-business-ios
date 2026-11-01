@@ -14,6 +14,8 @@ struct APIRequest<Response: Decodable>: Sendable {
     let headers: [String: String]
     let body: Data?
     let requiresAuth: Bool
+    // Local transport policy; an idempotency header alone does not permit replay.
+    let allowsAutomaticRetry: Bool
 
     init(
         method: HTTPMethod,
@@ -21,7 +23,8 @@ struct APIRequest<Response: Decodable>: Sendable {
         queryItems: [URLQueryItem] = [],
         headers: [String: String] = [:],
         body: Data? = nil,
-        requiresAuth: Bool = true
+        requiresAuth: Bool = true,
+        allowsAutomaticRetry: Bool = true
     ) {
         self.method = method
         self.path = path
@@ -29,6 +32,7 @@ struct APIRequest<Response: Decodable>: Sendable {
         self.headers = headers
         self.body = body
         self.requiresAuth = requiresAuth
+        self.allowsAutomaticRetry = allowsAutomaticRetry
     }
 }
 
@@ -38,7 +42,8 @@ extension APIRequest {
         path: String,
         body: Body,
         headers: [String: String] = [:],
-        requiresAuth: Bool = true
+        requiresAuth: Bool = true,
+        allowsAutomaticRetry: Bool = true
     ) throws -> APIRequest<Response> {
         do {
             return APIRequest(
@@ -49,7 +54,8 @@ extension APIRequest {
                     uniquingKeysWith: { current, _ in current }
                 ),
                 body: try JSONEncoder.nexoDefault.encode(body),
-                requiresAuth: requiresAuth
+                requiresAuth: requiresAuth,
+                allowsAutomaticRetry: allowsAutomaticRetry
             )
         } catch {
             throw APIError.encodingFailed(error.localizedDescription)

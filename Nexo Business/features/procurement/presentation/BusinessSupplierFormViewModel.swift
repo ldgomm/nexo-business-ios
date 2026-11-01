@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
 
@@ -92,29 +91,114 @@ struct BusinessSupplierContactDraft: Equatable, Identifiable, Sendable {
 @MainActor
 @Observable
 class BusinessSupplierFormViewModel {
-    var legalName: String
-    var tradeName: String
-    var identificationKind: BusinessSupplierIdentificationKind
-    var identificationNumber: String
-    var email: String
-    var phone: String
-    var address: String
-    var categoriesText: String
-    var contacts: [BusinessSupplierContactDraft]
-    var paymentTermsKind: BusinessSupplierPaymentTermsKind
-    var netDaysText: String
-    var paymentTermsLabel: String
-    var paymentTermsNotes: String
-    var notes: String
+    private var draft_legalName: String = ""
+    var legalName: String {
+        get { hasCurrentAccess ? draft_legalName : "" }
+        set { if hasCurrentAccess { draft_legalName = newValue } }
+    }
+    private var draft_tradeName: String = ""
+    var tradeName: String {
+        get { hasCurrentAccess ? draft_tradeName : "" }
+        set { if hasCurrentAccess { draft_tradeName = newValue } }
+    }
+    private var draft_identificationKind: BusinessSupplierIdentificationKind = .none
+    var identificationKind: BusinessSupplierIdentificationKind {
+        get { hasCurrentAccess ? draft_identificationKind : .none }
+        set { if hasCurrentAccess { draft_identificationKind = newValue } }
+    }
+    private var draft_identificationNumber: String = ""
+    var identificationNumber: String {
+        get { hasCurrentAccess ? draft_identificationNumber : "" }
+        set { if hasCurrentAccess { draft_identificationNumber = newValue } }
+    }
+    private var draft_email: String = ""
+    var email: String {
+        get { hasCurrentAccess ? draft_email : "" }
+        set { if hasCurrentAccess { draft_email = newValue } }
+    }
+    private var draft_phone: String = ""
+    var phone: String {
+        get { hasCurrentAccess ? draft_phone : "" }
+        set { if hasCurrentAccess { draft_phone = newValue } }
+    }
+    private var draft_address: String = ""
+    var address: String {
+        get { hasCurrentAccess ? draft_address : "" }
+        set { if hasCurrentAccess { draft_address = newValue } }
+    }
+    private var draft_categoriesText: String = ""
+    var categoriesText: String {
+        get { hasCurrentAccess ? draft_categoriesText : "" }
+        set { if hasCurrentAccess { draft_categoriesText = newValue } }
+    }
+    private var draft_contacts: [BusinessSupplierContactDraft] = []
+    var contacts: [BusinessSupplierContactDraft] {
+        get { hasCurrentAccess ? draft_contacts : [] }
+        set { if hasCurrentAccess { draft_contacts = newValue } }
+    }
+    private var draft_paymentTermsKind: BusinessSupplierPaymentTermsKind = .immediate
+    var paymentTermsKind: BusinessSupplierPaymentTermsKind {
+        get { hasCurrentAccess ? draft_paymentTermsKind : .immediate }
+        set { if hasCurrentAccess { draft_paymentTermsKind = newValue } }
+    }
+    private var draft_netDaysText: String = ""
+    var netDaysText: String {
+        get { hasCurrentAccess ? draft_netDaysText : "" }
+        set { if hasCurrentAccess { draft_netDaysText = newValue } }
+    }
+    private var draft_paymentTermsLabel: String = ""
+    var paymentTermsLabel: String {
+        get { hasCurrentAccess ? draft_paymentTermsLabel : "" }
+        set { if hasCurrentAccess { draft_paymentTermsLabel = newValue } }
+    }
+    private var draft_paymentTermsNotes: String = ""
+    var paymentTermsNotes: String {
+        get { hasCurrentAccess ? draft_paymentTermsNotes : "" }
+        set { if hasCurrentAccess { draft_paymentTermsNotes = newValue } }
+    }
+    private var draft_notes: String = ""
+    var notes: String {
+        get { hasCurrentAccess ? draft_notes : "" }
+        set { if hasCurrentAccess { draft_notes = newValue } }
+    }
 
     private(set) var isSaving = false
-    private(set) var savedSupplier: BusinessProcurementSupplierResponse?
+    private var saved: BusinessProcurementSupplierResponse?
+    var savedSupplier: BusinessProcurementSupplierResponse? { hasCurrentAccess ? saved : nil }
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? {
+        get { hasCurrentAccess ? message : nil }
+        set { message = newValue }
+    }
 
     let organizationId: String
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
+
+    let accessScope: BusinessSupplierAccessScope
+    private let initialGeneration: UInt64
+    private var saveRequest: UUID?
+    private var isRetired = false
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || initialGeneration != accessScope.generation }
+    var hasCurrentAccess: Bool { !isRetired && accessValidationMessage == nil }
+    func concealDraft() {
+        isRetired = true; saveRequest = nil; isSaving = false; saved = nil; message = nil
+        draft_legalName = ""
+        draft_tradeName = ""
+        draft_identificationKind = .none
+        draft_identificationNumber = ""
+        draft_email = ""
+        draft_phone = ""
+        draft_address = ""
+        draft_categoriesText = ""
+        draft_contacts = []
+        draft_paymentTermsKind = .immediate
+        draft_netDaysText = ""
+        draft_paymentTermsLabel = ""
+        draft_paymentTermsNotes = ""
+        draft_notes = ""
+    }
 
     private let supplierId: String?
     private let expectedVersion: Int64?
@@ -127,8 +211,12 @@ class BusinessSupplierFormViewModel {
         effectivePermissions: Set<String>,
         supplier: BusinessProcurementSupplierResponse? = nil,
         repository: BusinessProcurementRepository,
-        createIdempotencyKey: IdempotencyKey? = nil
+        createIdempotencyKey: IdempotencyKey? = nil,
+        accessScope: BusinessSupplierAccessScope? = nil
     ) {
+        let resolvedAccess = accessScope ?? BusinessSupplierAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess
+        self.initialGeneration = resolvedAccess.generation
         self.organizationId = organizationId
         self.accessPolicy = BusinessProcurementAccessPolicy(
             activeModules: activeModules,
@@ -178,10 +266,12 @@ class BusinessSupplierFormViewModel {
     }
 
     var canSave: Bool {
-        !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
+        !isRetired && !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
     }
 
     var accessValidationMessage: String? {
+        guard !isAccessDenied else { return BusinessReadAccessState.restrictedMessage }
+        guard !organizationId.isEmpty else { return "Selecciona una organización válida." }
         guard accessPolicy.isModuleActive else {
             return "El módulo Compras no está activo para esta organización."
         }
@@ -240,22 +330,26 @@ class BusinessSupplierFormViewModel {
     }
 
     func addContact() {
+        guard hasCurrentAccess, !isSaving else { return }
         contacts.append(BusinessSupplierContactDraft(isPrimary: contacts.isEmpty))
     }
 
     func removeContacts(at offsets: IndexSet) {
-        for index in offsets.sorted(by: >) {
+        guard hasCurrentAccess, !isSaving else { return }
+        for index in offsets.sorted(by: >) where contacts.indices.contains(index) {
             contacts.remove(at: index)
         }
     }
 
     func setPrimaryContact(_ contactId: UUID, isPrimary: Bool) {
+        guard hasCurrentAccess, !isSaving else { return }
         for index in contacts.indices {
             contacts[index].isPrimary = isPrimary && contacts[index].id == contactId
         }
     }
 
     func save() async -> BusinessProcurementSupplierResponse? {
+        guard !isRetired, !Task.isCancelled else { return nil }
         guard !isSaving else { return nil }
         if let accessValidationMessage {
             errorMessage = accessValidationMessage
@@ -266,10 +360,11 @@ class BusinessSupplierFormViewModel {
             return nil
         }
 
+        let operation = UUID(); saveRequest = operation
         isSaving = true
         errorMessage = nil
         infoMessage = nil
-        defer { isSaving = false }
+        defer { if saveRequest == operation { saveRequest = nil; isSaving = false } }
 
         let request = makeRequest()
         do {
@@ -288,7 +383,11 @@ class BusinessSupplierFormViewModel {
                 )
             }
 
-            savedSupplier = response.data
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            guard !response.data.id.isEmpty, supplierId == nil || response.data.id == supplierId else {
+                errorMessage = "El servidor devolvió otro proveedor."; return nil
+            }
+            saved = response.data
             if response.meta.idempotencyReplayed == true {
                 infoMessage = "Proveedor recuperado de un intento anterior."
             } else {
@@ -297,11 +396,13 @@ class BusinessSupplierFormViewModel {
                     : "Proveedor creado correctamente."
             }
             return response.data
-        } catch let error as APIError {
-            errorMessage = supplierErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(supplierErrorMessage) ?? "No fue posible guardar el proveedor."
+            }
             return nil
         }
     }

@@ -4,11 +4,11 @@
 //
 //  Created by José Ruiz on 16/6/26.
 //
-
 import SwiftUI
 
 struct SalesHistoryView: View {
-    @Bindable private var viewModel: SalesHistoryViewModel
+    @State private var viewModel: SalesHistoryViewModel
+    @Environment(\.scenePhase) private var scenePhase
     private let salesRepository: SalesRepository
     private let customersRepository: CustomersRepository
     private let catalogRepository: CatalogRepository?
@@ -20,7 +20,8 @@ struct SalesHistoryView: View {
     private let receivablesRepository: ReceivablesRepository
     private let documentsRepository: BusinessDocumentsRepository
 
-    @State private var pendingSearchTask: Task<Void, Never>?
+    @State private var preparedDetail: SaleDetailViewModel?
+    @State private var preparedGeneration: UInt64?
 
     init(
         viewModel: SalesHistoryViewModel,
@@ -35,7 +36,7 @@ struct SalesHistoryView: View {
         receivablesRepository: ReceivablesRepository,
         documentsRepository: BusinessDocumentsRepository
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel)
         self.salesRepository = salesRepository
         self.customersRepository = customersRepository
         self.catalogRepository = catalogRepository
@@ -59,8 +60,10 @@ struct SalesHistoryView: View {
                         .salesHistorySurface()
                 }
 
-                summarySection
-                    .salesHistorySurface()
+                if viewModel.hasAuthorizedRead {
+                    summarySection
+                        .salesHistorySurface()
+                }
 
                 resultsSection
                     .salesHistorySurface()
@@ -76,11 +79,43 @@ struct SalesHistoryView: View {
                 refreshButton
             }
         }
-        .task {
-            await viewModel.loadIfNeeded()
+        .navigationDestination(isPresented: selectionPresented) {
+            if let detail = preparedDetail, let generation = preparedGeneration,
+               viewModel.canPresentSelection(generation: generation) {
+                SaleDetailView(
+                    viewModel: detail,
+                    customersRepository: customersRepository,
+                    catalogRepository: catalogRepository,
+                    contextRepository: contextRepository,
+                    verticalContext: verticalContext,
+                    salesHistoryRepository: salesHistoryRepository,
+                    cashRepository: cashRepository,
+                    paymentsRepository: paymentsRepository,
+                    receivablesRepository: receivablesRepository,
+                    documentsRepository: documentsRepository,
+                    onSaleUpdated: { updatedSale in
+                        _ = viewModel.applySaleUpdate(updatedSale, generation: generation)
+                    }
+                )
+                .id(generation)
+            }
         }
-        .onAppear {
-            Task { await viewModel.refreshOnAppear() }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            preparedDetail = nil
+            preparedGeneration = nil
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend() }
+            else { Task { await viewModel.resume() } }
+        }
+        .onDisappear {
+            if !viewModel.hasSelection { viewModel.suspend() }
+        }
+        .task {
+            await viewModel.resume()
         }
         .refreshable {
             await viewModel.searchNow()
@@ -144,6 +179,7 @@ struct SalesHistoryView: View {
             dateFilter
         }
         .onChange(of: viewModel.query) { _, _ in
+            guard !viewModel.isAccessDenied else { return }
             scheduleSearch()
         }
         .onChange(of: viewModel.selectedStatus) { _, _ in
@@ -329,10 +365,22 @@ struct SalesHistoryView: View {
                 subtitle: resultsSubtitle
             )
 
-            if viewModel.isLoading && viewModel.sales.isEmpty {
+            if viewModel.isAccessDenied {
+                ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+            } else if viewModel.isLoading && viewModel.sales.isEmpty {
                 SalesHistoryLoadingCard(
                     title: "Buscando ventas…",
                     subtitle: "Estamos aplicando los filtros seleccionados."
+                )
+            } else if !viewModel.hasAuthorizedRead {
+                ContentUnavailableView(
+                    "Historial sin verificar",
+                    systemImage: "arrow.clockwise",
+                    description: Text("Actualiza para consultar las ventas con los filtros actuales.")
                 )
             } else if viewModel.sales.isEmpty {
                 ContentUnavailableView(
@@ -345,25 +393,10 @@ struct SalesHistoryView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(viewModel.sales) { sale in
-                        NavigationLink {
-                            SaleDetailView(
-                                viewModel: viewModel.makeSaleDetailViewModel(
-                                    for: sale,
-                                    salesRepository: salesRepository
-                                ),
-                                customersRepository: customersRepository,
-                                catalogRepository: catalogRepository,
-                                contextRepository: contextRepository,
-                                verticalContext: verticalContext,
-                                salesHistoryRepository: salesHistoryRepository,
-                                cashRepository: cashRepository,
-                                paymentsRepository: paymentsRepository,
-                                receivablesRepository: receivablesRepository,
-                                documentsRepository: documentsRepository,
-                                onSaleUpdated: { updatedSale in
-                                    viewModel.applySaleUpdate(updatedSale)
-                                }
-                            )
+                        Button {
+                            guard viewModel.select(sale) else { return }
+                            preparedGeneration = viewModel.accessGeneration
+                            preparedDetail = viewModel.makeSelectedSaleDetailViewModel(salesRepository: salesRepository)
                         } label: {
                             SalesHistoryRow(sale: sale, document: viewModel.primaryDocument(for: sale))
                         }
@@ -411,6 +444,7 @@ struct SalesHistoryView: View {
     }
 
     private var resultsSubtitle: String {
+        if viewModel.isAccessDenied { return "Consulta no autorizada." }
         if hasActiveFilters {
             return "Resultados según la búsqueda actual."
         }
@@ -428,25 +462,27 @@ struct SalesHistoryView: View {
         !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var selectionPresented: Binding<Bool> {
+        Binding(
+            get: { viewModel.hasSelection && preparedDetail != nil },
+            set: { presented in
+                guard !presented else { return }
+                let needsRead = viewModel.finishSelection()
+                preparedDetail = nil
+                preparedGeneration = nil
+                if needsRead { Task { await viewModel.resume() } }
+            }
+        )
+    }
+
     private func scheduleSearch() {
-        pendingSearchTask?.cancel()
-
-        pendingSearchTask = Task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
-
-            guard !Task.isCancelled else { return }
-
-            await viewModel.searchNow()
-        }
+        viewModel.scheduleSearch()
     }
 
     private func runSearchNow() {
-        pendingSearchTask?.cancel()
-
-        Task {
-            await viewModel.searchNow()
-        }
+        Task { await viewModel.searchNow() }
     }
+
 }
 
 private struct SalesHistorySurfaceModifier: ViewModifier {

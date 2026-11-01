@@ -1,0 +1,21 @@
+{
+  "amend": false,
+  "approved_on": "2026-11-01",
+  "commits": "separate-local-repositories",
+  "enabled": true,
+  "exclude_failed_or_pending_validation": true,
+  "integration": "Future executors call the checkpoint helper after their successful evidence and source checks. Merely printing PASS is insufficient.",
+  "logs": "docs/progress/31RPG_CURRENT.json, docs/progress/checkpoints/<checkpoint>.json, Git checkpoint state and executor evidence",
+  "precedence": "User instruction supersedes prior deferral of progress commits until G12/K. This does not accept D or close the programme.",
+  "push": false,
+  "recovery": "Resume completed repositories; never rewrite an existing commit; preserve unrelated staged changes.",
+  "repositories": [
+    "server",
+    "business",
+    "admin"
+  ],
+  "schema_version": 1,
+  "skip_empty_commits": true,
+  "source": "Explicit user request in this conversation",
+  "trigger": "completed verified PASS, including WARN whose validated sub-block explicitly passed"
+}

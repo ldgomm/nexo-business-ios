@@ -4,25 +4,30 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import SwiftUI
 
 struct CashDashboardView: View {
-    @Bindable private var viewModel: CashDashboardViewModel
+    @State private var viewModel: CashDashboardViewModel
+    @State private var historyModel: CashHistoryReadViewModel?
+    @Environment(\.scenePhase) private var scenePhase
     private let refreshOnAppear: Bool
 
     init(
         viewModel: CashDashboardViewModel,
-        refreshOnAppear: Bool = false
+        refreshOnAppear: Bool = false,
+        isContextCurrent: @escaping () -> Bool = { true },
+        isSurfaceActive: @escaping () -> Bool = { true }
     ) {
-        self.viewModel = viewModel
+        let nativeModel = viewModel.makeNativeCashModel(isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive)
+        self._viewModel = State(initialValue: nativeModel)
+        self._historyModel = State(initialValue: nativeModel.makeHistoryReadModel())
         self.refreshOnAppear = refreshOnAppear
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                statusSection
+                if viewModel.canView || !viewModel.canViewHistory { statusSection }
 
                 if (viewModel.errorMessage?.isEmpty == false) || (viewModel.successMessage?.isEmpty == false) {
                     messagesSection
@@ -33,12 +38,16 @@ struct CashDashboardView: View {
                     closingGuideSection
                         .cashDashboardSurface()
 
+                }
+                if viewModel.shouldShowMovementSection {
                     manualAdjustmentsSection
                         .cashDashboardSurface()
-                } else if viewModel.shouldShowOpenSection {
+                }
+                if viewModel.shouldShowOpenSection {
                     openingGuideSection
                         .cashDashboardSurface()
                 }
+                if let historyModel { CashHistoryReadSection(model: historyModel).cashDashboardSurface() }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 11)
@@ -57,7 +66,7 @@ struct CashDashboardView: View {
                 Task { await viewModel.registerMovement() }
             }
 
-            Button("Cancelar", role: .cancel) {}
+            Button("Cancelar", role: .cancel) { viewModel.cancelMovementConfirmation() }
         } message: {
             Text(viewModel.movementConfirmationMessage)
         }
@@ -67,27 +76,49 @@ struct CashDashboardView: View {
                 Task { await viewModel.closeCash() }
             }
 
-            Button("Cancelar", role: .cancel) {}
+            Button("Cancelar", role: .cancel) { viewModel.cancelCloseConfirmation() }
         } message: {
             Text(viewModel.closeConfirmationMessage)
         }
-        .task {
-            if refreshOnAppear {
-                await viewModel.load()
-            } else {
-                await viewModel.loadIfNeeded()
-            }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            NexoKeyboard.dismiss()
+        }
+        .task { if scenePhase == .active { await resumeReads() } }
+        .onDisappear { suspendReads() }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext(); historyModel?.invalidateContext() }
+        }
+        .onChange(of: viewModel.surfaceIsActive) { _, active in
+            if active && scenePhase == .active { Task { await resumeReads() } }
+            else { suspendReads() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await resumeReads() } }
+            else { suspendReads() }
         }
     }
 
+    private func resumeReads() async {
+        await viewModel.resume()
+        await historyModel?.resume()
+    }
+    private func suspendReads() {
+        historyModel?.suspend()
+        viewModel.suspend()
+    }
+    private func refreshReads() async {
+        historyModel?.retireParentRead()
+        await viewModel.load()
+        await historyModel?.load()
+    }
     private var isBusy: Bool {
-        viewModel.isLoading || viewModel.isMutating
+        viewModel.isLoading || viewModel.isMutating || historyModel?.isLoading == true || historyModel?.isLoadingMovements == true
     }
 
     private var refreshButton: some View {
         Button {
             NexoKeyboard.dismiss()
-            Task { await viewModel.load() }
+            Task { await refreshReads() }
         } label: {
             if viewModel.isLoading {
                 ProgressView()
@@ -103,21 +134,38 @@ struct CashDashboardView: View {
     @ViewBuilder
     private var statusSection: some View {
         Group {
-            switch viewModel.state {
-            case .idle, .loading:
-                CashLoadingCard()
+            if viewModel.isAccessDenied {
+                ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+            } else if viewModel.hasPendingJournal && !viewModel.hasPendingOperation {
+                ContentUnavailableView("Operación de caja sin confirmar", systemImage: "exclamationmark.lock",
+                    description: Text("Las nuevas operaciones de esta sucursal permanecen bloqueadas. Actualizar el saldo no confirma la operación anterior."))
+            } else {
+                switch viewModel.state {
+                case .idle:
+                    ContentUnavailableView("Caja sin verificar", systemImage: "arrow.clockwise",
+                        description: Text(viewModel.hasPendingOperation
+                            ? "Hay una operación pendiente. Espera a que termine y actualiza."
+                            : "Actualiza para consultar la caja de esta sucursal."))
 
-            case let .failed(message):
-                CashFailureStateCard(message: message) {
-                    NexoKeyboard.dismiss()
-                    Task { await viewModel.load() }
-                }
+                case .loading:
+                    CashLoadingCard()
 
-            case let .loaded(session):
-                if let session {
-                    CashSessionHeroView(session: session)
-                } else {
-                    CashEmptyStateCard()
+                case let .failed(message):
+                    CashFailureStateCard(message: message) {
+                        NexoKeyboard.dismiss()
+                        Task { await refreshReads() }
+                    }
+
+                case let .loaded(session):
+                    if let session {
+                        CashSessionHeroView(session: session)
+                    } else {
+                        CashEmptyStateCard(canOpen: viewModel.canOpen)
+                    }
                 }
             }
         }
@@ -239,7 +287,7 @@ struct CashDashboardView: View {
 
                 CashMetricRow(
                     title: "Diferencia estimada",
-                    value: viewModel.closingDifferencePreview.displayText,
+                    value: viewModel.closingDifferenceDisplay,
                     systemImage: "plus.forwardslash.minus",
                     isProminent: false,
                     tint: .orange
@@ -432,6 +480,7 @@ private struct CashFailureStateCard: View {
 }
 
 private struct CashEmptyStateCard: View {
+    let canOpen: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
@@ -441,7 +490,7 @@ private struct CashEmptyStateCard: View {
                     Text("Caja cerrada")
                         .font(.title3.weight(.bold))
 
-                    Text("Abre caja al iniciar operación para cobrar en efectivo y controlar el cierre del día.")
+                    Text(canOpen ? "Abre caja al iniciar operación para cobrar en efectivo y controlar el cierre del día." : "No hay una caja abierta en esta sucursal.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -532,7 +581,7 @@ private struct CashSessionHeroView: View {
             )
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(session.isOpen ? "Caja operativa" : "Caja cerrada")
+                Text(session.status.lowercased() == "closing" ? "Cierre en curso" : (session.isOpen ? "Caja operativa" : "Caja cerrada"))
                     .font(.title3.weight(.bold))
 
                 Text(openedAtText)
@@ -544,7 +593,7 @@ private struct CashSessionHeroView: View {
             Spacer(minLength: 0)
 
             CashStatusPill(
-                title: session.isOpen ? "Abierta" : "Cerrada",
+                title: session.status.lowercased() == "closing" ? "En cierre" : (session.isOpen ? "Abierta" : "Cerrada"),
                 systemImage: session.isOpen ? "checkmark.seal" : "lock",
                 tint: session.isOpen ? .green : .secondary
             )
@@ -564,7 +613,7 @@ private struct CashSessionHeroView: View {
     }
 
     private var openingAmountText: String {
-        (session.openingAmount ?? MoneyAmount(amount: "0.00")).displayText
+        session.openingAmount?.displayText ?? "—"
     }
 
     private var countedAmountText: String {
@@ -572,7 +621,7 @@ private struct CashSessionHeroView: View {
     }
 
     private var differenceAmountText: String {
-        session.differenceAmount?.displayText ?? (session.isOpen ? "—" : "0.00")
+        session.differenceAmount?.displayText ?? "—"
     }
 }
 
@@ -833,5 +882,105 @@ private struct CashStatusPill: View {
             .padding(.vertical, 7)
             .foregroundStyle(tint)
             .background(tint.opacity(0.10), in: Capsule())
+    }
+}
+
+private struct CashHistoryReadSection: View {
+    let model: CashHistoryReadViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            CashSectionHeader(icon: "clock.arrow.circlepath", title: "Sesiones de caja",
+                subtitle: "Hasta 20 sesiones recientes de esta sucursal.")
+            if model.isAccessDenied {
+                Text(BusinessReadAccessState.restrictedMessage).foregroundStyle(.secondary)
+            } else if model.isLoading {
+                ProgressView("Consultando sesiones…")
+            } else if let error = model.errorMessage {
+                Text(error).foregroundStyle(.secondary)
+            } else if model.hasAuthorizedRead {
+                if model.sessions.isEmpty {
+                    Text("No hay sesiones de caja para mostrar.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.sessions) { session in
+                        Button {
+                            Task { await model.select(session) }
+                        } label: {
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(session.openedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Sin fecha de apertura")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(statusLabel(session.status)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text((session.expectedAmount ?? session.openingAmount)?.displayText ?? "—")
+                                    .font(.subheadline.monospacedDigit())
+                                Image(systemName: model.selectedSession?.id == session.id ? "chevron.down" : "chevron.right")
+                                    .font(.caption)
+                            }
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Consultar movimientos de caja, \(session.openedAt?.formatted(date: .abbreviated, time: .shortened) ?? "sin fecha"), \(statusLabel(session.status))")
+                        Divider()
+                    }
+                }
+                if let selected = model.selectedSession {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Movimientos de la sesión").font(.headline)
+                            Spacer()
+                            Button("Ocultar") { model.clearSelection() }.font(.caption)
+                        }
+                        Text(selected.openedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Sin fecha de apertura")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if model.isLoadingMovements {
+                            ProgressView("Consultando movimientos…")
+                        } else if let error = model.movementErrorMessage {
+                            Text(error).foregroundStyle(.secondary)
+                            Button("Volver a consultar") { Task { await model.loadMovements() } }
+                        } else if model.movementsLoaded {
+                            if model.movements.isEmpty {
+                                Text("Esta sesión no tiene movimientos.").foregroundStyle(.secondary)
+                            } else {
+                                ForEach(model.movements) { movement in
+                                    HStack(alignment: .top) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(movement.type.displayName).font(.subheadline.weight(.semibold))
+                                            if let date = movement.createdAt {
+                                                Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            if let note = movement.note, !note.isEmpty {
+                                                Text(note).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer()
+                                        Text(movement.amount.displayText).font(.subheadline.monospacedDigit())
+                                    }
+                                    Divider()
+                                }
+                                if model.movements.count == 100 {
+                                    Text("Se muestran los primeros 100 movimientos de esta sesión.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+            } else {
+                Text("Actualiza para consultar las sesiones de esta sucursal.").foregroundStyle(.secondary)
+            }
+        }
+    }
+    private func statusLabel(_ value: String) -> String {
+        switch value.lowercased() {
+        case "open": return "Abierta"
+        case "closing": return "En cierre"
+        case "closed": return "Cerrada"
+        case "canceled": return "Cancelada"
+        default: return "Estado sin verificar"
+        }
     }
 }

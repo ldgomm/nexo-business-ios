@@ -1,10 +1,3 @@
-//
-//  BusinessFoundationOperationsAPIRepository.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 6/9/26.
-//
-
 import Foundation
 
 final class BusinessFoundationOperationsAPIRepository: FoundationOperationsRepository {
@@ -25,9 +18,9 @@ final class BusinessFoundationOperationsAPIRepository: FoundationOperationsRepos
         guard snapshot.tenantId == tenantId else { throw FoundationOperationsError.tenantMismatch }
         guard snapshot.branchId == branchId else { throw FoundationOperationsError.branchMismatch }
         guard snapshot.actorId == actorId else { throw FoundationOperationsError.actorMismatch }
-        guard snapshot.items.allSatisfy({ $0.tenantId == tenantId && $0.branchId == branchId && $0.actorId == actorId }) else {
-            throw FoundationOperationsError.invalidResponse
-        }
+        guard snapshot.items.allSatisfy({ $0.tenantId == tenantId }) else { throw FoundationOperationsError.tenantMismatch }
+        guard snapshot.items.allSatisfy({ $0.branchId == branchId }) else { throw FoundationOperationsError.branchMismatch }
+        guard snapshot.items.allSatisfy({ $0.actorId == actorId }) else { throw FoundationOperationsError.actorMismatch }
         return snapshot
     }
 

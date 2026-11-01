@@ -4,30 +4,31 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessPurchaseOrderFormView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable private var viewModel: BusinessPurchaseOrderFormViewModel
+    @State private var viewModel: BusinessPurchaseOrderFormViewModel
     private let onSaved: (BusinessProcurementPurchaseOrderResponse) -> Void
 
     init(
         viewModel: BusinessPurchaseOrderFormViewModel,
         onSaved: @escaping (BusinessProcurementPurchaseOrderResponse) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         self.onSaved = onSaved
     }
 
     var body: some View {
         Form {
             accessSection
-            supplierSection
-            orderSection
-            catalogSection
-            linesSection
-            notesSection
+            if viewModel.hasCurrentAccess {
+                supplierSection
+                orderSection
+                catalogSection
+                linesSection
+                notesSection
+            }
             messagesSection
         }
         .navigationTitle(viewModel.navigationTitle)
@@ -42,7 +43,7 @@ struct BusinessPurchaseOrderFormView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     Task {
-                        if let order = await viewModel.save() {
+                        if let order = await viewModel.save(), viewModel.hasCurrentAccess {
                             onSaved(order)
                             dismiss()
                         }
@@ -61,6 +62,8 @@ struct BusinessPurchaseOrderFormView: View {
         .task {
             await viewModel.loadReferenceDataIfNeeded()
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in viewModel.concealDraft() }
+        .onDisappear { viewModel.concealDraft() }
     }
 
     @ViewBuilder

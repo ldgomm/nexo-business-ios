@@ -1,12 +1,21 @@
-//
-//  BusinessPurchaseOrdersViewModel.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 15/7/26.
-//
-
 import Foundation
 import Observation
+
+@MainActor
+@Observable
+final class BusinessPurchaseOrderAccessScope {
+    let organizationId: String
+    private var state = BusinessReadAccessState()
+    init(organizationId: String) { self.organizationId = organizationId }
+    var generation: UInt64 { state.generation }
+    var isDenied: Bool { state.isDenied }
+    func deny() { state.deny() }
+    func acceptRead(_ generation: UInt64) -> Bool { state.acceptRead(generation) }
+    func accepts(_ generation: UInt64?) -> Bool {
+        guard let generation else { return false }
+        return state.acceptsUpdate(generation)
+    }
+}
 
 @MainActor
 @Observable
@@ -47,23 +56,46 @@ class BusinessPurchaseOrdersViewModel {
         }
     }
 
-    private(set) var purchaseOrders: [BusinessProcurementPurchaseOrderResponse] = []
-    private(set) var isLoading = false
-    private(set) var hasMore = false
-    private(set) var nextCursor: String?
-    private(set) var hasLoaded = false
-    var query = ""
-    var expectedFrom = ""
-    var expectedTo = ""
-    var statusFilter: StatusFilter = .all
+    private var stored_purchaseOrders: [BusinessProcurementPurchaseOrderResponse] = []
+    private var loading = false
+    private var requestGeneration: UInt64?
+    var isLoading: Bool { loading && requestGeneration == accessScope.generation }
+    private var stored_hasMore = false
+    private var stored_nextCursor: String?
+    private var stored_hasLoaded = false
+    var query = "" { didSet { if oldValue != query { conceal() } } }
+    var expectedFrom = "" { didSet { if oldValue != expectedFrom { conceal() } } }
+    var expectedTo = "" { didSet { if oldValue != expectedTo { conceal() } } }
+    var statusFilter: StatusFilter = .all { didSet { if oldValue != statusFilter { conceal() } } }
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? {
+        get { hasLoaded ? message : nil }
+        set { message = newValue }
+    }
 
     let organizationId: String
     let branchId: String?
     let supplierId: String?
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
+    let accessScope: BusinessPurchaseOrderAccessScope
+    let scopedReadBranchId: String?
+    private var scopedVisible = false
+    private var scopedContextAvailable = true
+    var isScopedRead: Bool { scopedReadBranchId != nil }
+    var canOpenDetail: Bool { !isScopedRead && hasLoaded }
+    private var readGeneration: UInt64?
+    private var requestID: UUID?
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || (readGeneration.map { $0 != accessScope.generation } ?? false) }
+    var hasLoaded: Bool { (!isScopedRead || (scopedVisible && scopedContextAvailable)) && stored_hasLoaded && canView && accessPolicy.isModuleActive && !isAccessDenied && accessScope.accepts(readGeneration) }
+    var purchaseOrders: [BusinessProcurementPurchaseOrderResponse] { hasLoaded ? stored_purchaseOrders : [] }
+    var hasMore: Bool { hasLoaded && stored_hasMore }
+    var nextCursor: String? { hasLoaded ? stored_nextCursor : nil }
+    func conceal() {
+        requestID = nil; readGeneration = nil; loading = false; stored_purchaseOrders = []
+        stored_nextCursor = nil; stored_hasMore = false; stored_hasLoaded = false; errorMessage = nil; message = nil
+    }
 
     init(
         organizationId: String,
@@ -71,8 +103,11 @@ class BusinessPurchaseOrdersViewModel {
         supplierId: String? = nil,
         activeModules: Set<ModuleCode>,
         effectivePermissions: Set<String>,
-        repository: BusinessProcurementRepository
+        repository: BusinessProcurementRepository,
+        accessScope: BusinessPurchaseOrderAccessScope? = nil,
+        scopedReadBranchId: String? = nil
     ) {
+        self.scopedReadBranchId = scopedReadBranchId
         self.organizationId = organizationId
         self.branchId = branchId?.trimmingCharacters(in: .whitespacesAndNewlines).businessNilIfEmpty
         self.supplierId = supplierId?.trimmingCharacters(in: .whitespacesAndNewlines).businessNilIfEmpty
@@ -81,10 +116,15 @@ class BusinessPurchaseOrdersViewModel {
             effectivePermissions: effectivePermissions
         )
         self.repository = repository
+        self.accessScope = accessScope ?? BusinessPurchaseOrderAccessScope(organizationId: organizationId)
     }
 
     var canView: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView)
+        if let scopedReadBranchId {
+            return accessPolicy.isModuleActive && BusinessPurchaseReadsContract.identifier(scopedReadBranchId) &&
+                branchId == scopedReadBranchId && repository is any BusinessPurchaseOrdersScopedReadRepository
+        }
+        return accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView)
     }
 
     var canViewCosts: Bool {
@@ -92,7 +132,7 @@ class BusinessPurchaseOrdersViewModel {
     }
 
     var canCreate: Bool {
-        accessPolicy.canCreatePurchaseOrder &&
+        !isScopedRead && hasLoaded && !isLoading && accessPolicy.canCreatePurchaseOrder &&
         accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersCostView)
     }
 
@@ -103,6 +143,16 @@ class BusinessPurchaseOrdersViewModel {
         statusFilter != .all
     }
 
+    func resumeScopedRead(contextAvailable: Bool) async {
+        guard isScopedRead else { await loadIfNeeded(); return }
+        scopedContextAvailable = contextAvailable; scopedVisible = contextAvailable
+        conceal()
+        if contextAvailable { await load(reset: true) }
+    }
+    func suspendScopedRead() {
+        guard isScopedRead else { return }
+        scopedVisible = false; conceal()
+    }
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
         await load(reset: true)
@@ -125,59 +175,79 @@ class BusinessPurchaseOrdersViewModel {
     }
 
     func loadNextPageIfNeeded(currentOrder: BusinessProcurementPurchaseOrderResponse) async {
-        guard currentOrder.id == purchaseOrders.last?.id else { return }
-        guard hasLoaded, hasMore, nextCursor != nil else { return }
+        guard currentOrder.id == stored_purchaseOrders.last?.id else { return }
+        guard hasLoaded, hasMore, stored_nextCursor != nil else { return }
         await load(reset: false)
     }
 
     func replace(_ order: BusinessProcurementPurchaseOrderResponse) {
-        if let index = purchaseOrders.firstIndex(where: { $0.id == order.id }) {
-            purchaseOrders[index] = order
-        } else {
-            purchaseOrders.insert(order, at: 0)
-        }
+        // A callback cannot establish filter membership or restore access.
+        guard hasLoaded, !isLoading else { return }
+        conceal()
     }
 
+    private func isCurrent(_ operation: UUID, _ generation: UInt64) -> Bool {
+        requestID == operation && generation == accessScope.generation && !Task.isCancelled &&
+            (!isScopedRead || (scopedVisible && scopedContextAvailable))
+    }
     private func load(reset: Bool) async {
+        guard !Task.isCancelled, !isScopedRead || (scopedVisible && scopedContextAvailable) else { return }
+        if reset { conceal() } else { guard hasLoaded, !isLoading else { return } }
         guard validateAccess() else { return }
-        guard !isLoading else { return }
+        guard accessScope.organizationId == organizationId, !organizationId.isEmpty else {
+            errorMessage = "Selecciona una organización válida."; return
+        }
         guard let dateRange = validatedDateRange() else { return }
 
-        isLoading = true
+        let operation = UUID(); let generation = accessScope.generation
+        requestID = operation; requestGeneration = generation; loading = true
         errorMessage = nil
         infoMessage = nil
-        defer { isLoading = false }
+        defer { if requestID == operation { requestID = nil; loading = false } }
 
         do {
-            let response = try await repository.listPurchaseOrders(
-                organizationId: organizationId,
-                filters: BusinessProcurementPurchaseOrderFilters(
-                    branchId: branchId,
-                    supplierId: supplierId,
-                    statuses: statusFilter.apiValues,
-                    expectedFrom: dateRange.from,
-                    expectedTo: dateRange.to,
-                    query: query.trimmingCharacters(in: .whitespacesAndNewlines).businessNilIfEmpty,
-                    limit: 50,
-                    cursor: reset ? nil : nextCursor
-                )
-            )
+            let requestFilters = BusinessProcurementPurchaseOrderFilters(branchId: branchId, supplierId: supplierId,
+                statuses: statusFilter.apiValues, expectedFrom: dateRange.from, expectedTo: dateRange.to,
+                query: query.trimmingCharacters(in: .whitespacesAndNewlines).businessNilIfEmpty,
+                limit: 50, cursor: reset ? nil : stored_nextCursor)
+            let response: BusinessProcurementPurchaseOrderListResponse
+            if let scopedReadBranchId {
+                guard let scoped = repository as? any BusinessPurchaseOrdersScopedReadRepository else { throw APIError.invalidURL }
+                response = try await scoped.listScopedPurchaseOrders(organizationId: organizationId, branchId: scopedReadBranchId, filters: requestFilters)
+            } else { response = try await repository.listPurchaseOrders(organizationId: organizationId, filters: requestFilters) }
 
+            guard isCurrent(operation, generation) else { return }
+            guard response.purchaseOrders.allSatisfy({ !$0.id.isEmpty &&
+                (branchId == nil || $0.branchId == branchId) && (supplierId == nil || $0.supplierId == supplierId) }) else {
+                conceal(); errorMessage = "El servidor devolvió órdenes de otro contexto."; return
+            }
+            if let scopedReadBranchId, !BusinessOrderPaymentReadsContract.matches(response, organizationId: organizationId,
+                    branchId: scopedReadBranchId, filters: requestFilters) {
+                conceal(); errorMessage = "La respuesta no corresponde a la sucursal y los filtros solicitados."; return
+            }
+            if isScopedRead && !reset && !Set(stored_purchaseOrders.map(\.id)).isDisjoint(with: response.purchaseOrders.map(\.id)) {
+                conceal(); errorMessage = "La lista cambió durante la consulta. Actualiza para continuar."; return
+            }
             if reset {
-                purchaseOrders = response.purchaseOrders
+                guard accessScope.acceptRead(generation) else { return }
+                readGeneration = generation
+                stored_purchaseOrders = response.purchaseOrders
             } else {
                 appendUnique(response.purchaseOrders)
             }
-            nextCursor = response.nextCursor
-            hasMore = response.hasMore
-            hasLoaded = true
-            infoMessage = purchaseOrders.isEmpty
+            stored_nextCursor = response.nextCursor
+            stored_hasMore = response.hasMore
+            stored_hasLoaded = true
+            infoMessage = stored_purchaseOrders.isEmpty
                 ? "No encontramos órdenes de compra con estos filtros."
                 : nil
-        } catch let error as APIError {
-            errorMessage = error.userMessage
         } catch {
-            errorMessage = error.localizedDescription
+            guard isCurrent(operation, generation) else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar las órdenes de compra."
+            }
         }
     }
 
@@ -229,9 +299,9 @@ class BusinessPurchaseOrdersViewModel {
     }
 
     private func appendUnique(_ page: [BusinessProcurementPurchaseOrderResponse]) {
-        var knownIds = Set(purchaseOrders.map(\.id))
+        var knownIds = Set(stored_purchaseOrders.map(\.id))
         for order in page where knownIds.insert(order.id).inserted {
-            purchaseOrders.append(order)
+            stored_purchaseOrders.append(order)
         }
     }
 }
@@ -253,13 +323,49 @@ struct BusinessPurchaseOrderActionIdempotencyKeys: Equatable, Sendable {
 @MainActor
 @Observable
 class BusinessPurchaseOrderDetailViewModel {
-    private(set) var purchaseOrder: BusinessProcurementPurchaseOrderResponse
-    private(set) var isLoading = false
-    private(set) var isPerformingAction = false
-    private(set) var activeAction: BusinessPurchaseOrderAction?
-    private(set) var hasLoaded = false
+    private var snapshot: BusinessProcurementPurchaseOrderResponse?
+    private var snapshotGeneration: UInt64
+    private var readGeneration: UInt64?
+    private var readRequest: UUID?
+    private var actionRequest: UUID?
+    private var loading = false
+    private var performingAction = false
+    private var readRequestGeneration: UInt64?
+    private var actionGeneration: UInt64?
+    private var pendingAction: BusinessPurchaseOrderAction?
+    private let orderId: String
+    private let branchId: String
+    let accessScope: BusinessPurchaseOrderAccessScope
+    var isLoading: Bool { loading && readRequestGeneration == accessScope.generation }
+    var isPerformingAction: Bool { performingAction && actionGeneration == accessScope.generation }
+    var activeAction: BusinessPurchaseOrderAction? { isPerformingAction ? pendingAction : nil }
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || snapshotGeneration != accessScope.generation }
+    private var actionSnapshot: BusinessProcurementPurchaseOrderResponse? {
+        !isAccessDenied && accessPolicy.isModuleActive && !organizationId.isEmpty && !orderId.isEmpty && !branchId.isEmpty ? snapshot : nil
+    }
+    var hasLoaded: Bool { authorizedPurchaseOrder != nil }
+    var authorizedPurchaseOrder: BusinessProcurementPurchaseOrderResponse? {
+        canView && accessScope.accepts(readGeneration) ? actionSnapshot : nil
+    }
+    var purchaseOrder: BusinessProcurementPurchaseOrderResponse {
+        authorizedPurchaseOrder ?? BusinessProcurementPurchaseOrderResponse(id: "", branchId: "", supplierId: "", orderNumber: "Orden de compra",
+            status: .draft, currency: "", lines: [], subtotal: nil, discountTotal: nil, taxTotal: nil, total: nil, expectedDate: nil,
+            supplierSnapshot: BusinessProcurementSupplierSnapshotResponse(supplierId: "", legalName: "", tradeName: nil, identificationType: nil,
+                identificationNumber: nil, paymentTerms: BusinessProcurementPaymentTermsResponse(mode: "IMMEDIATE", netDays: nil, label: nil, notes: nil), defaultCurrency: ""),
+            paymentTermsSnapshot: BusinessProcurementPaymentTermsResponse(mode: "IMMEDIATE", netDays: nil, label: nil, notes: nil), notes: nil, attachmentIds: [],
+            createdAt: "", createdBy: "", updatedAt: "", updatedBy: "", sentAt: nil, sentBy: nil, closedAt: nil, closedBy: nil, closeReason: nil,
+            cancelledAt: nil, cancelledBy: nil, cancellationReason: nil, version: 0)
+    }
+    func conceal() {
+        snapshot = nil; readGeneration = nil; readRequest = nil; actionRequest = nil
+        loading = false; performingAction = false; pendingAction = nil; errorMessage = nil; message = nil
+    }
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? {
+        get { actionSnapshot != nil ? message : nil }
+        set { message = newValue }
+    }
 
     let organizationId: String
     let accessPolicy: BusinessProcurementAccessPolicy
@@ -272,16 +378,20 @@ class BusinessPurchaseOrderDetailViewModel {
         effectivePermissions: Set<String>,
         purchaseOrder: BusinessProcurementPurchaseOrderResponse,
         repository: BusinessProcurementRepository,
-        actionIdempotencyKeys: BusinessPurchaseOrderActionIdempotencyKeys = .generate()
+        actionIdempotencyKeys: BusinessPurchaseOrderActionIdempotencyKeys? = nil,
+        accessScope: BusinessPurchaseOrderAccessScope? = nil
     ) {
         self.organizationId = organizationId
         self.accessPolicy = BusinessProcurementAccessPolicy(
             activeModules: activeModules,
             effectivePermissions: effectivePermissions
         )
-        self.purchaseOrder = purchaseOrder
+        let resolvedAccess = accessScope ?? BusinessPurchaseOrderAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess; self.snapshotGeneration = resolvedAccess.generation
+        self.orderId = purchaseOrder.id; self.branchId = purchaseOrder.branchId
+        self.snapshot = purchaseOrder
         self.repository = repository
-        self.actionIdempotencyKeys = actionIdempotencyKeys
+        self.actionIdempotencyKeys = actionIdempotencyKeys ?? .generate()
     }
 
     var canView: Bool {
@@ -293,33 +403,38 @@ class BusinessPurchaseOrderDetailViewModel {
     }
 
     var canEdit: Bool {
-        accessPolicy.canEditPurchaseOrder(status: purchaseOrder.status) &&
+        guard let purchaseOrder = actionSnapshot else { return false }
+        return accessPolicy.canEditPurchaseOrder(status: purchaseOrder.status) &&
         canViewCosts &&
         purchaseOrder.lines.allSatisfy { $0.unitCost != nil && $0.discountAmount != nil }
     }
 
     var canSend: Bool {
-        accessPolicy.canSendPurchaseOrder(status: purchaseOrder.status) && canViewCosts
+        guard let purchaseOrder = actionSnapshot else { return false }
+        return accessPolicy.canSendPurchaseOrder(status: purchaseOrder.status) && canViewCosts
     }
 
     var canCancel: Bool {
-        accessPolicy.canCancelPurchaseOrder(status: purchaseOrder.status)
+        guard let purchaseOrder = actionSnapshot else { return false }
+        return accessPolicy.canCancelPurchaseOrder(status: purchaseOrder.status)
     }
 
     var canClose: Bool {
-        accessPolicy.canClosePurchaseOrder(status: purchaseOrder.status)
+        guard let purchaseOrder = actionSnapshot else { return false }
+        return accessPolicy.canClosePurchaseOrder(status: purchaseOrder.status)
     }
 
     var canReceive: Bool {
-        accessPolicy.canReceivePurchaseOrder(status: purchaseOrder.status)
+        guard let purchaseOrder = actionSnapshot else { return false }
+        return accessPolicy.canReceivePurchaseOrder(status: purchaseOrder.status)
     }
 
     var canViewLinkedReceipts: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView)
+        hasLoaded && accessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView)
     }
 
     var hasAvailableActions: Bool {
-        canEdit || canSend || canCancel || canClose || canReceive
+        hasLoaded && (canEdit || canSend || canCancel || canClose || canReceive)
     }
 
     func loadIfNeeded() async {
@@ -328,6 +443,11 @@ class BusinessPurchaseOrderDetailViewModel {
     }
 
     func refresh() async {
+        guard !Task.isCancelled else { return }
+        conceal()
+        guard !orderId.isEmpty, !branchId.isEmpty, !organizationId.isEmpty, accessScope.organizationId == organizationId else {
+            errorMessage = "Selecciona una orden válida."; return
+        }
         guard accessPolicy.isModuleActive else {
             errorMessage = "El módulo Compras no está activo para esta organización."
             return
@@ -338,34 +458,40 @@ class BusinessPurchaseOrderDetailViewModel {
         }
         guard !isLoading else { return }
 
-        isLoading = true
+        let operation = UUID(); let generation = accessScope.generation
+        readRequest = operation; readRequestGeneration = generation; loading = true
         errorMessage = nil
         infoMessage = nil
-        defer { isLoading = false }
+        defer { if readRequest == operation { readRequest = nil; loading = false } }
 
         do {
             let response = try await repository.getPurchaseOrder(
                 organizationId: organizationId,
-                orderId: purchaseOrder.id
+                orderId: orderId
             )
-            purchaseOrder = response.data
-            hasLoaded = true
-        } catch let error as APIError {
-            errorMessage = error.userMessage
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            guard response.data.id == orderId, response.data.branchId == branchId else {
+                errorMessage = "El servidor devolvió otra orden o sucursal."; return
+            }
+            guard accessScope.acceptRead(generation) else { return }
+            snapshot = response.data; readGeneration = generation; snapshotGeneration = generation
         } catch {
-            errorMessage = error.localizedDescription
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar la orden."
+            }
         }
     }
 
     func replace(_ order: BusinessProcurementPurchaseOrderResponse) {
-        guard order.id == purchaseOrder.id else { return }
-        purchaseOrder = order
-        hasLoaded = true
-        errorMessage = nil
+        guard hasLoaded, order.id == orderId, order.branchId == branchId else { return }
+        conceal()
     }
 
     func recordCreatedReceipt(_ receipt: BusinessProcurementPurchaseReceiptResponse) {
-        guard receipt.purchaseOrderId == purchaseOrder.id else { return }
+        guard hasLoaded, receipt.purchaseOrderId == orderId, receipt.branchId == branchId else { return }
         errorMessage = nil
         infoMessage = "Recepción \(receipt.receiptNumber) creada como borrador. Revisa y confirma la recepción para que el backend aplique el efecto de inventario."
     }
@@ -374,7 +500,8 @@ class BusinessPurchaseOrderDetailViewModel {
         action: BusinessPurchaseOrderAction,
         reason: String? = nil
     ) async -> BusinessProcurementPurchaseOrderResponse? {
-        guard !isPerformingAction else { return nil }
+        guard !isPerformingAction, !isLoading, !Task.isCancelled else { return nil }
+        guard let purchaseOrder = actionSnapshot else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
         guard isActionAllowed(action) else {
             errorMessage = "La acción ya no está disponible para el estado actual o tus permisos."
             return nil
@@ -394,19 +521,19 @@ class BusinessPurchaseOrderDetailViewModel {
             return nil
         }
 
-        isPerformingAction = true
-        activeAction = action
+        let operation = UUID(); let generation = accessScope.generation
+        actionRequest = operation; actionGeneration = generation
+        performingAction = true; pendingAction = action
         errorMessage = nil
         infoMessage = nil
         defer {
-            activeAction = nil
-            isPerformingAction = false
+            if actionRequest == operation { actionRequest = nil; performingAction = false; pendingAction = nil }
         }
 
         do {
             let response = try await repository.performPurchaseOrderAction(
                 organizationId: organizationId,
-                orderId: purchaseOrder.id,
+                orderId: orderId,
                 action: action,
                 idempotencyKey: idempotencyKey(for: action),
                 request: BusinessProcurementPurchaseOrderActionRequest(
@@ -414,18 +541,23 @@ class BusinessPurchaseOrderDetailViewModel {
                     reason: normalizedReason
                 )
             )
-            purchaseOrder = response.data
-            hasLoaded = true
+            guard actionRequest == operation, generation == accessScope.generation, !isAccessDenied, !Task.isCancelled else { return nil }
+            guard response.data.id == orderId, response.data.branchId == branchId else {
+                conceal(); errorMessage = "El servidor devolvió otra orden o sucursal."; return nil
+            }
+            snapshot = response.data
             infoMessage = actionSuccessMessage(
                 action,
                 replayed: response.meta.idempotencyReplayed == true
             )
             return response.data
-        } catch let error as APIError {
-            errorMessage = purchaseOrderActionErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard actionRequest == operation, generation == accessScope.generation, !isAccessDenied, !Task.isCancelled else { return nil }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(purchaseOrderActionErrorMessage) ?? "No fue posible completar la acción."
+            }
             return nil
         }
     }

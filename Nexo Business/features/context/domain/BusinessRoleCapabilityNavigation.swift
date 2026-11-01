@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 21/6/26.
 //
-
 import Foundation
 
 enum BusinessWorkforceNavigationDestination: String, CaseIterable, Equatable {
@@ -33,7 +32,6 @@ enum BusinessWorkforceNavigationResolver {
         return destinations
     }
 }
-
 import Foundation
 
 enum BusinessRoleCapabilityDestination: String, CaseIterable, Hashable, Sendable {
@@ -120,13 +118,21 @@ struct BusinessRoleCapabilityNavigation: Equatable, Sendable {
         availableDestinations: Set<BusinessRoleCapabilityDestination>,
         effectivePermissions: Set<String>,
         activeCapabilityCodes: Set<String> = [],
-        activeVerticalContributions: [BusinessRoleVerticalContribution] = []
+        activeVerticalContributions: [BusinessRoleVerticalContribution] = [],
+        verifiedInventoryRead: Bool = false,
+        verifiedSalesRead: Bool = false,
+        verifiedCashRead: Bool = false,
+        verifiedReceivablesRead: Bool = false
     ) {
         let permissions = Self.normalised(effectivePermissions)
         let capabilityCodes = Self.normalised(activeCapabilityCodes)
         orderedDestinations = BusinessRoleCapabilityDestination.allCases.filter { destination in
             guard availableDestinations.contains(destination) else { return false }
             if destination == .approvals, Self.approvalCapabilityCodes.isDisjoint(with: capabilityCodes) { return false }
+            if destination == .inventory && verifiedInventoryRead { return true }
+            if destination == .history && verifiedSalesRead { return true }
+            if destination == .cash && verifiedCashRead { return true }
+            if destination == .receivables && verifiedReceivablesRead { return true }
             return Self.isAuthorised(destination, permissions: permissions)
         }
         verticalContributions = activeVerticalContributions
@@ -143,8 +149,8 @@ struct BusinessRoleCapabilityNavigation: Equatable, Sendable {
             .values
             .sorted { $0.code < $1.code }
         var scopes = Set<BusinessRolePendingScope>()
-        if orderedDestinations.contains(.sales) || orderedDestinations.contains(.history) { scopes.insert(.sales) }
-        if orderedDestinations.contains(.receivables) { scopes.insert(.receivables) }
+        if orderedDestinations.contains(.sales) || (orderedDestinations.contains(.history) && Self.isAuthorised(.history, permissions: permissions)) { scopes.insert(.sales) }
+        if orderedDestinations.contains(.receivables) && Self.isAuthorised(.receivables, permissions: permissions) { scopes.insert(.receivables) }
         if orderedDestinations.contains(.documents) { scopes.insert(.documents) }
         if orderedDestinations.contains(.approvals) { scopes.insert(.approvals) }
         authorisedPendingScopes = scopes
@@ -266,7 +272,10 @@ extension BusinessRoleCapabilityNavigation {
     init(context: BusinessContextResponse) {
         let resolution = context.resolvedCapabilityComposition
         let routePolicy = BusinessCapabilityRoutePolicy(resolution: resolution)
-        let gate = BusinessCapabilityGate(capabilities: context.capabilities)
+        let verifiedSalesRead = context.activeBranchId.map { context.hasVerifiedSalesRead(for: $0) } ?? false
+        let verifiedCashRead = context.activeBranchId.map { context.hasVerifiedCashRead(for: $0) } ?? false
+        let verifiedReceivablesRead = context.activeBranchId.map { context.hasVerifiedReceivablesRead(for: $0) } ?? false
+        let gate = BusinessCapabilityGate(capabilities: context.capabilities, verifiedSalesRead: verifiedSalesRead, verifiedCashRead: verifiedCashRead, verifiedReceivablesRead: verifiedReceivablesRead)
         var available = Set<BusinessRoleCapabilityDestination>()
         if gate.canAccessSales && routePolicy.allows(.sales) { available.insert(.sales) }
         if gate.canAccessToday && routePolicy.allows(.today) { available.insert(.today) }
@@ -289,7 +298,11 @@ extension BusinessRoleCapabilityNavigation {
             availableDestinations: available,
             effectivePermissions: context.effectivePermissions,
             activeCapabilityCodes: resolution.activeCapabilityCodes,
-            activeVerticalContributions: verticals
+            activeVerticalContributions: verticals,
+            verifiedInventoryRead: context.capabilities.inventory.canView,
+            verifiedSalesRead: verifiedSalesRead,
+            verifiedCashRead: verifiedCashRead,
+            verifiedReceivablesRead: verifiedReceivablesRead
         )
     }
 }

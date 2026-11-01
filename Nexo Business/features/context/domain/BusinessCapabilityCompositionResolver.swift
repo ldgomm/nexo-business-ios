@@ -314,6 +314,7 @@ enum BusinessCapabilityRoute: Hashable, Sendable {
     case today
     case cash
     case history
+    case catalog
     case customers
     case receivables
     case inventory
@@ -338,6 +339,7 @@ struct BusinessCapabilityRoutePolicy: Equatable, Sendable {
         case .today: return intersects(active, ["core.reports", "core.sales", "core.cash", "core.documents"])
         case .cash: return intersects(active, ["core.cash", "retail.basic", "cash"])
         case .history: return intersects(active, ["core.sales", "core.reports", "sales"])
+        case .catalog: return intersects(active, ["core.catalog", "retail.catalog", "catalog"])
         case .customers: return intersects(active, ["core.customers", "retail.basic", "customers"])
         case .receivables: return intersects(active, ["core.receivables", "receivables", "retail.basic"])
         case .inventory: return intersects(active, ["core.inventory_basic", "retail.inventory_basic", "inventory"])

@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 29/5/26.
 //
-
 import XCTest
 @testable import Nexo_Business
 
@@ -211,7 +210,7 @@ class ReceivableCollectionViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.errorMessage, "El monto no puede ser mayor al saldo pendiente. Actualizamos la cuenta por cobrar.")
         XCTAssertTrue(viewModel.isSettled)
-        XCTAssertEqual(viewModel.currentBalance.amount, "0.00")
+        XCTAssertEqual(viewModel.currentBalance?.amount, "0.00")
         XCTAssertEqual(viewModel.amount, "0.00")
     }
 

@@ -1,10 +1,3 @@
-//
-//  ProductFormView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/5/26.
-//
-
 import SwiftUI
 
 #if canImport(UIKit)
@@ -12,12 +5,13 @@ import UIKit
 #endif
 
 struct ProductFormView: View {
-    @Bindable private var viewModel: ProductFormViewModel
+    @State private var viewModel: ProductFormViewModel
+    @Environment(\.scenePhase) private var scenePhase
     private let onSaved: (BusinessProduct) -> Void
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: ProductFormViewModel, onSaved: @escaping (BusinessProduct) -> Void) {
-        _viewModel = Bindable(wrappedValue: viewModel)
+        _viewModel = State(initialValue: viewModel)
         self.onSaved = onSaved
     }
 
@@ -25,10 +19,21 @@ struct ProductFormView: View {
         ScrollView {
             LazyVStack(spacing: 16) {
                 messagesSection
-                heroSection
-                localConfigurationSection
-                saleConfigurationSection
-                saveGuideSection
+                if viewModel.hasAuthorizedRead {
+                    heroSection
+                    localConfigurationSection
+                    saleConfigurationSection
+                    saveGuideSection
+                } else if viewModel.isLoading || viewModel.isSaving {
+                    ProgressView("Verificando datos…")
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                } else {
+                    ContentUnavailableView(viewModel.isAccessDenied ? "Acceso restringido" : "Producto sin verificar",
+                        systemImage: "lock.doc", description: Text("Actualiza para consultar los datos vigentes del producto."))
+                    Button("Actualizar") { Task { await viewModel.load() } }
+                        .buttonStyle(.borderedProminent)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
@@ -38,17 +43,25 @@ struct ProductFormView: View {
         .nexoKeyboardDismissable()
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
+        .task { await viewModel.loadIfNeeded() }
+        .onDisappear { viewModel.invalidateContext() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.clearSensitiveProjections() }
+            else { Task { await viewModel.loadIfNeeded() } }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancelar") { dismiss() }
-                    .disabled(viewModel.isSaving)
+                Button("Cancelar") { viewModel.invalidateContext(); dismiss() }
             }
 
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     NexoKeyboard.dismiss()
                     Task {
-                        if let product = await viewModel.save() {
+                        if let product = await viewModel.save(), viewModel.canPublish(product) {
                             onSaved(product)
                             dismiss()
                         }
@@ -166,7 +179,7 @@ struct ProductFormView: View {
                 Button {
                     NexoKeyboard.dismiss()
                     Task {
-                        if let product = await viewModel.save() {
+                        if let product = await viewModel.save(), viewModel.canPublish(product) {
                             onSaved(product)
                             dismiss()
                         }
@@ -181,45 +194,15 @@ struct ProductFormView: View {
         }
     }
 
-    private var heroTitle: String {
-        switch viewModel.mode {
-        case .adopt(let master):
-            return master.name
-        case .edit(let product):
-            return product.name
-        }
-    }
-
+    private var heroTitle: String { viewModel.productTitle ?? "Producto" }
     private var heroSubtitle: String {
-        switch viewModel.mode {
-        case .adopt:
-            return "Configura cómo este negocio venderá el producto seleccionado del catálogo maestro."
-        case .edit:
-            return "Edita únicamente datos locales del negocio. La referencia maestra se mantiene intacta."
-        }
+        viewModel.isAdoption
+            ? "Configura cómo este negocio venderá el producto seleccionado del catálogo maestro."
+            : "Edita únicamente datos locales del negocio. La referencia maestra se mantiene intacta."
     }
-
-    private var heroIcon: String {
-        switch viewModel.mode {
-        case .adopt: return "plus.circle.fill"
-        case .edit: return "pencil.circle.fill"
-        }
-    }
-
-    private var heroTint: Color {
-        switch viewModel.mode {
-        case .adopt: return .accentColor
-        case .edit: return .blue
-        }
-    }
-
-    private var nameFieldTitle: String {
-        switch viewModel.mode {
-        case .adopt: return "Nombre local"
-        case .edit: return "Nombre"
-        }
-    }
-
+    private var heroIcon: String { viewModel.isAdoption ? "plus.circle.fill" : "pencil.circle.fill" }
+    private var heroTint: Color { viewModel.isAdoption ? .accentColor : .blue }
+    private var nameFieldTitle: String { viewModel.isAdoption ? "Nombre local" : "Nombre" }
 
     private var retailServiceCategories: [(String, String)] {
         [

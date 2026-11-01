@@ -4,11 +4,10 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessSuppliersView: View {
-    @Bindable private var viewModel: BusinessSuppliersViewModel
+    @State private var viewModel: BusinessSuppliersViewModel
     @State private var isPresentingCreate = false
     private let branchId: String?
     private let activeModules: Set<ModuleCode>
@@ -20,7 +19,7 @@ struct BusinessSuppliersView: View {
         activeModules: Set<ModuleCode>,
         effectivePermissions: Set<String>
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         self.branchId = branchId
         self.activeModules = activeModules
         self.effectivePermissions = effectivePermissions
@@ -28,10 +27,12 @@ struct BusinessSuppliersView: View {
 
     var body: some View {
         List {
-            summarySection
+            if viewModel.isAccessDenied {
+                Section { Label(BusinessReadAccessState.restrictedMessage, systemImage: "lock.fill") }
+            } else { summarySection }
             filtersSection
             messagesSection
-            suppliersSection
+            if !viewModel.isAccessDenied { suppliersSection }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Proveedores")
@@ -70,19 +71,24 @@ struct BusinessSuppliersView: View {
                 .accessibilityLabel("Actualizar proveedores")
             }
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            isPresentingCreate = false
+        }
         .sheet(isPresented: $isPresentingCreate) {
-            NavigationStack {
+            if viewModel.canCreate { NavigationStack {
                 BusinessSupplierFormView(
                     viewModel: BusinessSupplierFormViewModel(
                         organizationId: viewModel.organizationId,
                         activeModules: activeModules,
                         effectivePermissions: effectivePermissions,
-                        repository: viewModel.repository
+                        repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                     )
                 ) { supplier in
                     viewModel.replace(supplier)
+                    Task { await viewModel.refresh() }
                 }
-            }
+            } }
         }
         .refreshable {
             await viewModel.refresh()
@@ -205,11 +211,13 @@ struct BusinessSuppliersView: View {
                                 activeModules: activeModules,
                                 effectivePermissions: effectivePermissions,
                                 supplier: supplier,
-                                repository: viewModel.repository
+                                repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                             ),
                             branchId: branchId,
                             onSupplierChanged: { updated in
                                 viewModel.replace(updated)
+                                Task { await viewModel.refresh() }
                             }
                         )
                     } label: {
@@ -253,13 +261,19 @@ struct BusinessSupplierDetailView: View {
 
     var body: some View {
         List {
-            identitySection
-            contactSection
-            termsSection
-            supplierFinanceSection
-            categoriesSection
-            supplierContactsSection
-            notesSection
+            if viewModel.authorizedSupplier != nil {
+                identitySection
+                contactSection
+                termsSection
+                supplierFinanceSection
+                categoriesSection
+                supplierContactsSection
+                notesSection
+            } else if viewModel.isAccessDenied {
+                Section { Label(BusinessReadAccessState.restrictedMessage, systemImage: "lock.fill") }
+            } else if viewModel.isLoading {
+                Section { ProgressView("Cargando proveedor…") }
+            }
 
             if let errorMessage = viewModel.errorMessage {
                 Section {
@@ -274,7 +288,7 @@ struct BusinessSupplierDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(viewModel.supplier.businessDisplayName)
+        .navigationTitle(viewModel.authorizedSupplier?.businessDisplayName ?? "Proveedor")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -299,21 +313,26 @@ struct BusinessSupplierDetailView: View {
                 .accessibilityLabel("Actualizar proveedor")
             }
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            isPresentingEdit = false
+        }
         .sheet(isPresented: $isPresentingEdit) {
-            NavigationStack {
+            if viewModel.canEdit { NavigationStack {
                 BusinessSupplierFormView(
                     viewModel: BusinessSupplierFormViewModel(
                         organizationId: viewModel.organizationId,
                         activeModules: viewModel.accessPolicy.activeModules,
                         effectivePermissions: viewModel.accessPolicy.effectivePermissions,
                         supplier: viewModel.supplier,
-                        repository: viewModel.repository
+                        repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                     )
                 ) { supplier in
                     viewModel.replace(supplier)
+                    Task { await viewModel.refresh() }
                     onSupplierChanged(supplier)
                 }
-            }
+            } }
         }
         .refreshable {
             await viewModel.refresh()
@@ -383,7 +402,7 @@ struct BusinessSupplierDetailView: View {
         ) {
             Section("Finanzas del proveedor") {
                 NavigationLink {
-                    BusinessSupplierStatementView(
+                    if viewModel.authorizedSupplier != nil { BusinessSupplierStatementView(
                         viewModel: BusinessSupplierStatementViewModel(
                             organizationId: viewModel.organizationId,
                             branchId: branchId,
@@ -392,9 +411,10 @@ struct BusinessSupplierDetailView: View {
                             currency: viewModel.supplier.defaultCurrency,
                             activeModules: viewModel.accessPolicy.activeModules,
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                         )
-                    )
+                    ) }
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {

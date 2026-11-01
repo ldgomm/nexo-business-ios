@@ -4,11 +4,14 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import SwiftUI
 
 struct DailyClosureView: View {
-    @Bindable private var viewModel: DailyClosureViewModel
+    @State private var viewModel: DailyClosureViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var childKey: String?
+    @State private var childGeneration: UInt64?
+    @State private var childDestination: DailyClosureDestination?
     private let salesRepository: SalesRepository
     private let cashRepository: CashRepository
     private let paymentsRepository: PaymentsRepository
@@ -21,9 +24,12 @@ struct DailyClosureView: View {
         cashRepository: CashRepository,
         paymentsRepository: PaymentsRepository,
         receivablesRepository: ReceivablesRepository,
-        documentsRepository: BusinessDocumentsRepository
+        documentsRepository: BusinessDocumentsRepository,
+        isContextCurrent: @escaping () -> Bool = { true },
+        isSurfaceActive: @escaping () -> Bool = { true }
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel.makeNativeDailyModel(
+            isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive))
         self.salesRepository = salesRepository
         self.cashRepository = cashRepository
         self.paymentsRepository = paymentsRepository
@@ -42,28 +48,43 @@ struct DailyClosureView: View {
                         .dailyClosureSurface()
                 }
 
-                dailyStatsSection
-                    .dailyClosureSurface()
-
-                cashSection
-                    .dailyClosureSurface()
-
-                pendingSummarySection
-                    .dailyClosureSurface()
-
-                if !viewModel.pendingSales.isEmpty {
-                    pendingSalesSection
+                if viewModel.isAccessDenied {
+                    ContentUnavailableView(
+                        "Acceso restringido",
+                        systemImage: "lock.fill",
+                        description: Text(BusinessReadAccessState.restrictedMessage)
+                    )
+                } else if !viewModel.hasAuthorizedRead {
+                    if viewModel.isLoading {
+                        DailyLoadingCard(title: "Consultando el día…", subtitle: "Verificando ventas, caja y pendientes.")
+                    } else {
+                        ContentUnavailableView("Día sin verificar", systemImage: "arrow.clockwise",
+                            description: Text(viewModel.cashOutcomeReadMessage ?? "Actualiza para consultar el día operativo."))
+                    }
+                } else {
+                    dailyStatsSection
                         .dailyClosureSurface()
-                }
 
-                if !viewModel.pendingReceivables.isEmpty {
-                    pendingReceivablesSection
+                    cashSection
                         .dailyClosureSurface()
-                }
 
-                if !viewModel.pendingDocuments.isEmpty {
-                    pendingDocumentsSection
+                    pendingSummarySection
                         .dailyClosureSurface()
+
+                    if !viewModel.pendingSales.isEmpty {
+                        pendingSalesSection
+                            .dailyClosureSurface()
+                    }
+
+                    if !viewModel.pendingReceivables.isEmpty {
+                        pendingReceivablesSection
+                            .dailyClosureSurface()
+                    }
+
+                    if !viewModel.pendingDocuments.isEmpty {
+                        pendingDocumentsSection
+                            .dailyClosureSurface()
+                    }
                 }
             }
             .padding(.horizontal, 11)
@@ -78,9 +99,80 @@ struct DailyClosureView: View {
                 refreshButton
             }
         }
-        .task {
-            if viewModel.reportState == .idle {
-                await viewModel.load()
+        .navigationDestination(isPresented: activeChild) { childContent }
+        .task { if scenePhase == .active { await viewModel.resume() } }
+        .onDisappear {
+            if childKey == nil { viewModel.suspend() }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            childKey = nil
+            childGeneration = nil
+            childDestination = nil
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onChange(of: viewModel.surfaceIsActive) { _, active in
+            if active && scenePhase == .active { Task { await viewModel.resume() } }
+            else { viewModel.suspend() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await viewModel.resume() } }
+            else { viewModel.suspend() }
+        }
+    }
+
+    private func childPresented(_ key: String) -> Binding<Bool> {
+        Binding(
+            get: {
+                guard childKey == key, let generation = childGeneration else { return false }
+                return viewModel.canKeepChildContext(from: generation)
+            },
+            set: { presented in
+                if presented {
+                    let generation = viewModel.accessGeneration
+                    guard viewModel.canPresentResult(from: generation) else { return }
+                    childGeneration = generation
+                    childKey = key
+                } else if childKey == key {
+                    let generation = childGeneration
+                    childKey = nil
+                    childGeneration = nil
+                    childDestination = nil
+                    if let generation { Task { await viewModel.finishChild(generation: generation) } }
+                }
+            }
+        )
+    }
+
+    private func presentChild(_ key: String, destination: () -> DailyClosureDestination) {
+        guard childKey == nil, viewModel.canPresentResult(from: viewModel.accessGeneration) else { return }
+        childDestination = destination()
+        childPresented(key).wrappedValue = true
+    }
+
+    private var activeChild: Binding<Bool> {
+        Binding(get: {
+            guard let key = childKey else { return false }
+            return childPresented(key).wrappedValue
+        }, set: { presented in
+            if !presented, let key = childKey { childPresented(key).wrappedValue = false }
+        })
+    }
+
+    @ViewBuilder
+    private var childContent: some View {
+        if let generation = childGeneration, viewModel.canKeepChildContext(from: generation),
+           let childDestination {
+            switch childDestination {
+            case let .cash(model):
+                CashDashboardRouteView(viewModel: model)
+            case let .sale(model):
+                SaleDetailView(viewModel: model, cashRepository: cashRepository,
+                    paymentsRepository: paymentsRepository, receivablesRepository: receivablesRepository,
+                    documentsRepository: documentsRepository)
+            case let .receivable(model):
+                ReceivableCollectionView(viewModel: model)
             }
         }
     }
@@ -141,31 +233,35 @@ struct DailyClosureView: View {
 
                 DatePicker(
                     "Fecha",
-                    selection: $viewModel.businessDate,
+                    selection: Binding(
+                        get: { viewModel.businessDate },
+                        set: { newValue in
+                            viewModel.updateBusinessDate(newValue)
+                            Task { await viewModel.load() }
+                        }
+                    ),
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
                 .datePickerStyle(.compact)
-                .onChange(of: viewModel.businessDate) { _, newValue in
-                    viewModel.updateBusinessDate(newValue)
-                    Task { await viewModel.load() }
-                }
             }
             .padding(12)
             .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            HStack(spacing: 10) {
-                DailyCompactFact(
-                    title: "Ventas",
-                    value: String(viewModel.todaySales.count),
-                    systemImage: "cart"
-                )
+            if !viewModel.isAccessDenied && viewModel.hasCompleteSnapshot {
+                HStack(spacing: 10) {
+                    DailyCompactFact(
+                        title: "Ventas",
+                        value: String(viewModel.todaySales.count),
+                        systemImage: "cart"
+                    )
 
-                DailyCompactFact(
-                    title: "Pendientes",
-                    value: String(totalPendingCount),
-                    systemImage: viewModel.hasPendingWork ? "exclamationmark.circle" : "checkmark.circle"
-                )
+                    DailyCompactFact(
+                        title: "Pendientes",
+                        value: String(totalPendingCount),
+                        systemImage: viewModel.hasPendingWork ? "exclamationmark.circle" : "checkmark.circle"
+                    )
+                }
             }
         }
     }
@@ -255,8 +351,8 @@ struct DailyClosureView: View {
                     if let session {
                         CashTodaySummaryView(session: session)
 
-                        NavigationLink {
-                            makeCashDashboardView()
+                        Button {
+                            presentChild("cash") { .cash(viewModel.makeCashDashboardViewModel(cashRepository: cashRepository)) }
                         } label: {
                             DailyNavigationActionRow(
                                 title: viewModel.canCloseCash ? "Gestionar cierre de caja" : "Ver caja operativa",
@@ -269,13 +365,13 @@ struct DailyClosureView: View {
                     } else {
                         DailyNoticeCard(
                             icon: "lock.open",
-                            title: "No hay caja abierta",
-                            message: viewModel.canOpenCash ? "Abre caja antes de iniciar cobros en efectivo." : "No tienes permisos para abrir caja.",
+                            title: viewModel.canViewCash ? "No hay caja abierta" : "Estado de caja sin consultar",
+                            message: !viewModel.canViewCash ? "Tu permiso permite operar, pero no consultar el estado de caja." : (viewModel.canOpenCash ? "Abre caja antes de iniciar cobros en efectivo." : "No tienes permisos para abrir caja."),
                             style: .info
                         )
 
-                        NavigationLink {
-                            makeCashDashboardView()
+                        Button {
+                            presentChild("cash") { .cash(viewModel.makeCashDashboardViewModel(cashRepository: cashRepository)) }
                         } label: {
                             DailyNavigationActionRow(
                                 title: viewModel.canOpenCash ? "Abrir caja operativa" : "Revisar caja",
@@ -299,12 +395,21 @@ struct DailyClosureView: View {
                 subtitle: "Elementos que conviene resolver antes de cerrar el día."
             )
 
-            DailyPendingSummaryView(
-                pendingSalesCount: viewModel.pendingSales.count,
-                pendingReceivablesCount: viewModel.pendingReceivables.count,
-                pendingDocumentsCount: viewModel.pendingDocuments.count,
-                hasPendingWork: viewModel.hasPendingWork
-            )
+            if viewModel.hasCompleteSnapshot {
+                DailyPendingSummaryView(
+                    pendingSalesCount: viewModel.pendingSales.count,
+                    pendingReceivablesCount: viewModel.pendingReceivables.count,
+                    pendingDocumentsCount: viewModel.pendingDocuments.count,
+                    hasPendingWork: viewModel.hasPendingWork
+                )
+            } else {
+                DailyNoticeCard(
+                    icon: "info.circle",
+                    title: "Pendientes por verificar",
+                    message: viewModel.hasAuthorizedRead ? "Revisa los módulos de origen para completar la revisión del día." : "El resumen estará disponible cuando termine la consulta completa del día.",
+                    style: .info
+                )
+            }
 
             if viewModel.hasPendingWork {
                 DailyInlineFootnote(
@@ -326,18 +431,11 @@ struct DailyClosureView: View {
 
                 VStack(spacing: 10) {
                     ForEach(viewModel.pendingSales) { sale in
-                        NavigationLink {
-                            SaleDetailView(
-                                viewModel: viewModel.makeSaleDetailViewModel(
-                                    saleId: sale.id,
-                                    initialSale: sale,
-                                    salesRepository: salesRepository
-                                ),
-                                cashRepository: cashRepository,
-                                paymentsRepository: paymentsRepository,
-                                receivablesRepository: receivablesRepository,
-                                documentsRepository: documentsRepository
-                            )
+                        Button {
+                            presentChild("sale:\(sale.id)") {
+                                .sale(viewModel.makeSaleDetailViewModel(saleId: sale.id, initialSale: sale,
+                                    salesRepository: salesRepository))
+                            }
                         } label: {
                             PendingSaleRow(sale: sale)
                         }
@@ -360,14 +458,11 @@ struct DailyClosureView: View {
 
                 VStack(spacing: 10) {
                     ForEach(viewModel.pendingReceivables) { receivable in
-                        NavigationLink {
-                            ReceivableCollectionView(
-                                viewModel: viewModel.makeReceivableCollectionViewModel(
-                                    receivable: receivable,
-                                    cashRepository: cashRepository,
-                                    receivablesRepository: receivablesRepository
-                                )
-                            )
+                        Button {
+                            presentChild("receivable:\(receivable.id)") {
+                                .receivable(viewModel.makeReceivableCollectionViewModel(receivable: receivable,
+                                    cashRepository: cashRepository, receivablesRepository: receivablesRepository))
+                            }
                         } label: {
                             PendingReceivableRow(receivable: receivable)
                         }
@@ -390,17 +485,11 @@ struct DailyClosureView: View {
 
                 VStack(spacing: 10) {
                     ForEach(viewModel.pendingDocuments) { document in
-                        NavigationLink {
-                            SaleDetailView(
-                                viewModel: viewModel.makeSaleDetailViewModel(
-                                    saleId: document.saleId,
-                                    salesRepository: salesRepository
-                                ),
-                                cashRepository: cashRepository,
-                                paymentsRepository: paymentsRepository,
-                                receivablesRepository: receivablesRepository,
-                                documentsRepository: documentsRepository
-                            )
+                        Button {
+                            presentChild("document:\(document.id)") {
+                                .sale(viewModel.makeSaleDetailViewModel(saleId: document.saleId,
+                                    salesRepository: salesRepository))
+                            }
                         } label: {
                             PendingDocumentRow(document: document)
                         }
@@ -434,34 +523,30 @@ struct DailyClosureView: View {
         }
     }
 
-    private func makeCashDashboardView() -> some View {
-        CashDashboardView(
-            viewModel: CashDashboardViewModel(
-                organizationId: viewModel.organizationId,
-                branchId: viewModel.branchId,
-                permissions: viewModel.effectivePermissions,
-                cashCapabilities: viewModel.cashCapabilities,
-                cashRepository: cashRepository
-            )
-        )
-    }
+
 
     private var totalPendingCount: Int {
         viewModel.pendingSales.count + viewModel.pendingReceivables.count + viewModel.pendingDocuments.count
     }
 
     private var businessDayStatusTitle: String {
+        if viewModel.isAccessDenied { return "Acceso restringido" }
         if viewModel.isLoading { return "Actualizando" }
+        if !viewModel.hasCompleteSnapshot { return "Por verificar" }
         return viewModel.hasPendingWork ? "Con pendientes" : "Al día"
     }
 
     private var businessDayStatusIcon: String {
+        if viewModel.isAccessDenied { return "lock.fill" }
         if viewModel.isLoading { return "arrow.clockwise" }
+        if !viewModel.hasCompleteSnapshot { return "exclamationmark.circle" }
         return viewModel.hasPendingWork ? "exclamationmark.circle" : "checkmark.circle"
     }
 
     private var businessDayStatusTint: Color {
+        if viewModel.isAccessDenied { return .secondary }
         if viewModel.isLoading { return .secondary }
+        if !viewModel.hasCompleteSnapshot { return .secondary }
         return viewModel.hasPendingWork ? .orange : .green
     }
 }
@@ -1370,4 +1455,10 @@ private struct DailyEmptyState: View {
             documentsRepository: PreviewBusinessDocumentsRepository()
         )
     }
+}
+
+private enum DailyClosureDestination {
+    case cash(CashDashboardViewModel)
+    case sale(SaleDetailViewModel)
+    case receivable(ReceivableCollectionViewModel)
 }

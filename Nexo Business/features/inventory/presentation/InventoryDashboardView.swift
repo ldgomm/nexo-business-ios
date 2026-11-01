@@ -4,10 +4,10 @@
 //
 //  Created by José Ruiz on 29/5/26.
 //
-
 import SwiftUI
 
 struct InventoryDashboardView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable private var viewModel: InventoryDashboardViewModel
 
     init(viewModel: InventoryDashboardViewModel) {
@@ -49,10 +49,11 @@ struct InventoryDashboardView: View {
                 .accessibilityLabel("Actualizar inventario")
             }
         }
-        .task {
-            if viewModel.state == .idle {
-                await viewModel.load()
-            }
+        .task { await viewModel.load() }
+        .onDisappear { viewModel.clearKardex() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await viewModel.refresh() } }
+            else if phase == .background { viewModel.conceal() }
         }
     }
 
@@ -289,7 +290,7 @@ struct InventoryDashboardView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(viewModel.isExportingKardex)
-                    if let file = viewModel.downloadedKardexFile {
+                    if !viewModel.isExportingKardex, let file = viewModel.downloadedKardexFile {
                         ShareLink(item: file.localURL) {
                             Label("Compartir \(file.fileName)", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
@@ -336,10 +337,7 @@ struct InventoryDashboardView: View {
                         ForEach(items) { item in
                             NavigationLink {
                                 InventoryItemDetailView(
-                                    viewModel: viewModel.makeDetailViewModel(for: item),
-                                    onItemUpdated: { updatedItem in
-                                        viewModel.updateItem(updatedItem)
-                                    }
+                                    viewModel: viewModel.makeDetailViewModel(for: item)
                                 )
                             } label: {
                                 InventoryItemRow(item: item)
@@ -347,6 +345,9 @@ struct InventoryDashboardView: View {
                             .buttonStyle(.plain)
                         }
 
+
+                    }
+                }
                         if viewModel.hasMore {
                             Button {
                                 Task { await viewModel.loadMore() }
@@ -365,8 +366,6 @@ struct InventoryDashboardView: View {
                             .controlSize(.large)
                             .disabled(viewModel.isLoadingMore)
                         }
-                    }
-                }
             }
         }
     }
@@ -374,6 +373,9 @@ struct InventoryDashboardView: View {
     private var itemsSubtitle: String {
         if viewModel.isLoading {
             return "Consultando inventario"
+        }
+        if viewModel.hasScopedProjection {
+            return "\(viewModel.items.count) resultados cargados" + (viewModel.hasMore ? " · Hay más registros" : "")
         }
 
         let query = viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -612,7 +614,10 @@ private struct InventoryItemRow: View {
                     Spacer(minLength: 8)
 
                     VStack(alignment: .trailing, spacing: 2) {
-                        if !item.hasStockProfile {
+                        if !item.canReadQuantity {
+                            Label("Cantidad restringida", systemImage: "lock")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if !item.hasStockProfile {
                             Text(item.trackStock ? "Sin perfil" : "No controlado")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.secondary)
@@ -628,7 +633,7 @@ private struct InventoryItemRow: View {
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text(item.available.displayText)
+                            Text(item.availableDisplayText)
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.primary)
                                 .monospacedDigit()
@@ -650,11 +655,11 @@ private struct InventoryItemRow: View {
 
                     Spacer(minLength: 4)
 
-                    if item.hasStockProfile {
+                    if item.canReadQuantity && item.hasStockProfile {
                         HStack(spacing: 12) {
                             InventoryDashboardStockFact(
                                 title: "Disponible",
-                                value: item.available.displayText
+                                value: item.availableDisplayText
                             )
 
                             if let lowStockThreshold = item.lowStockThreshold {
@@ -683,7 +688,7 @@ private struct InventoryItemRow: View {
     }
 
     private var stockTint: Color {
-        if !item.trackStock || !item.hasStockProfile { return .secondary }
+        if !item.canReadQuantity || item.available.quantity.isEmpty || !item.trackStock || !item.hasStockProfile { return .secondary }
         let normalized = stockLabel.lowercased()
         if normalized.contains("sin") || normalized.contains("agot") || normalized.contains("out") {
             return .red

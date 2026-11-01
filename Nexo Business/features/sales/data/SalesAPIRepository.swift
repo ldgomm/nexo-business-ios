@@ -47,14 +47,15 @@ enum BusinessSalesRoutes {
 
 class SalesAPIRepository: SalesRepository, @unchecked Sendable {
     private let apiClient: APIClient
-    private let revisionRegistry: BusinessRevisionRegistry
+    @MainActor let commandOutcomeStore: SaleCommandOutcomeStore?
 
     init(
         apiClient: APIClient,
-        revisionRegistry: BusinessRevisionRegistry = .shared
+        revisionRegistry _: BusinessRevisionRegistry = .shared,
+        commandOutcomeStore: SaleCommandOutcomeStore? = nil
     ) {
         self.apiClient = apiClient
-        self.revisionRegistry = revisionRegistry
+        self.commandOutcomeStore = commandOutcomeStore
     }
 
     func preview(
@@ -62,11 +63,10 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         revisions: BusinessRevisions,
         request body: SalesPreviewRequest
     ) async throws -> SalesPreviewResponse {
-        let resolvedRevisions = await revisionRegistry.latestRevisions(
-            organizationId: organizationId,
-            branchId: body.branchId,
-            activityId: body.activityId,
-            fallback: revisions
+        let resolvedRevisions = try checkedRevisions(
+            revisions,
+            catalogRevision: body.catalogRevision,
+            taxConfigurationRevision: body.taxConfigurationRevision
         )
 
         let resolvedBody = SalesPreviewRequest(
@@ -100,11 +100,10 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         idempotencyKey: IdempotencyKey,
         request body: QuickSaleRequest
     ) async throws -> QuickSaleResponse {
-        let resolvedRevisions = await revisionRegistry.latestRevisions(
-            organizationId: organizationId,
-            branchId: body.branchId,
-            activityId: body.activityId,
-            fallback: revisions
+        let resolvedRevisions = try checkedRevisions(
+            revisions,
+            catalogRevision: body.catalogRevision,
+            taxConfigurationRevision: body.taxConfigurationRevision
         )
 
         let resolvedBody = QuickSaleRequest(
@@ -132,7 +131,8 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
                     activityId: body.activityId,
                     revisions: resolvedRevisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -144,11 +144,10 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         idempotencyKey: IdempotencyKey,
         request body: BulkAddSaleItemsRequest
     ) async throws -> QuickSaleResponse {
-        let resolvedRevisions = await revisionRegistry.latestRevisions(
-            organizationId: organizationId,
-            branchId: nil,
-            activityId: nil,
-            fallback: revisions
+        let resolvedRevisions = try checkedRevisions(
+            revisions,
+            catalogRevision: body.catalogRevision,
+            taxConfigurationRevision: body.taxConfigurationRevision
         )
         let resolvedBody = BulkAddSaleItemsRequest(
             requestId: body.requestId,
@@ -157,32 +156,13 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
             items: body.items
         )
 
-        do {
-            return try await sendBulkAddItems(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: resolvedRevisions,
-                idempotencyKey: idempotencyKey,
-                body: resolvedBody
-            )
-        } catch let error as APIError {
-            guard let recoveredRevisions = recoveredRevisions(from: error, fallback: resolvedRevisions) else {
-                throw error
-            }
-            let recoveredBody = BulkAddSaleItemsRequest(
-                requestId: body.requestId,
-                catalogRevision: recoveredRevisions.catalogRevision,
-                taxConfigurationRevision: recoveredRevisions.taxConfigurationRevision,
-                items: body.items
-            )
-            return try await sendBulkAddItems(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: recoveredRevisions,
-                idempotencyKey: idempotencyKey,
-                body: recoveredBody
-            )
-        }
+        return try await sendBulkAddItems(
+            organizationId: organizationId,
+            saleId: saleId,
+            revisions: resolvedRevisions,
+            idempotencyKey: idempotencyKey,
+            body: resolvedBody
+        )
     }
 
     func bulkUpdateItems(
@@ -192,11 +172,10 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         idempotencyKey: IdempotencyKey,
         request body: BulkUpdateSaleItemsRequest
     ) async throws -> QuickSaleResponse {
-        let resolvedRevisions = await revisionRegistry.latestRevisions(
-            organizationId: organizationId,
-            branchId: nil,
-            activityId: nil,
-            fallback: revisions
+        let resolvedRevisions = try checkedRevisions(
+            revisions,
+            catalogRevision: body.catalogRevision,
+            taxConfigurationRevision: body.taxConfigurationRevision
         )
         let resolvedBody = BulkUpdateSaleItemsRequest(
             requestId: body.requestId,
@@ -206,33 +185,13 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
             items: body.items
         )
 
-        do {
-            return try await sendBulkUpdateItems(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: resolvedRevisions,
-                idempotencyKey: idempotencyKey,
-                body: resolvedBody
-            )
-        } catch let error as APIError {
-            guard let recoveredRevisions = recoveredRevisions(from: error, fallback: resolvedRevisions) else {
-                throw error
-            }
-            let recoveredBody = BulkUpdateSaleItemsRequest(
-                requestId: body.requestId,
-                reason: body.reason,
-                catalogRevision: recoveredRevisions.catalogRevision,
-                taxConfigurationRevision: recoveredRevisions.taxConfigurationRevision,
-                items: body.items
-            )
-            return try await sendBulkUpdateItems(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: recoveredRevisions,
-                idempotencyKey: idempotencyKey,
-                body: recoveredBody
-            )
-        }
+        return try await sendBulkUpdateItems(
+            organizationId: organizationId,
+            saleId: saleId,
+            revisions: resolvedRevisions,
+            idempotencyKey: idempotencyKey,
+            body: resolvedBody
+        )
     }
 
     func bulkRemoveItems(
@@ -242,11 +201,10 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         idempotencyKey: IdempotencyKey,
         request body: BulkRemoveSaleItemsRequest
     ) async throws -> QuickSaleResponse {
-        let resolvedRevisions = await revisionRegistry.latestRevisions(
-            organizationId: organizationId,
-            branchId: nil,
-            activityId: nil,
-            fallback: revisions
+        let resolvedRevisions = try checkedRevisions(
+            revisions,
+            catalogRevision: body.catalogRevision,
+            taxConfigurationRevision: body.taxConfigurationRevision
         )
         let resolvedBody = BulkRemoveSaleItemsRequest(
             requestId: body.requestId,
@@ -256,33 +214,13 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
             saleItemIds: body.saleItemIds
         )
 
-        do {
-            return try await sendBulkRemoveItems(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: resolvedRevisions,
-                idempotencyKey: idempotencyKey,
-                body: resolvedBody
-            )
-        } catch let error as APIError {
-            guard let recoveredRevisions = recoveredRevisions(from: error, fallback: resolvedRevisions) else {
-                throw error
-            }
-            let recoveredBody = BulkRemoveSaleItemsRequest(
-                requestId: body.requestId,
-                reason: body.reason,
-                catalogRevision: recoveredRevisions.catalogRevision,
-                taxConfigurationRevision: recoveredRevisions.taxConfigurationRevision,
-                saleItemIds: body.saleItemIds
-            )
-            return try await sendBulkRemoveItems(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: recoveredRevisions,
-                idempotencyKey: idempotencyKey,
-                body: recoveredBody
-            )
-        }
+        return try await sendBulkRemoveItems(
+            organizationId: organizationId,
+            saleId: saleId,
+            revisions: resolvedRevisions,
+            idempotencyKey: idempotencyKey,
+            body: resolvedBody
+        )
     }
 
     func updateCustomer(
@@ -292,26 +230,13 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         idempotencyKey: IdempotencyKey,
         request body: UpdateSaleCustomerRequest
     ) async throws -> QuickSaleResponse {
-        do {
-            return try await sendUpdateCustomer(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: revisions,
-                idempotencyKey: idempotencyKey,
-                body: body
-            )
-        } catch let error as APIError {
-            guard let recoveredRevisions = recoveredRevisions(from: error, fallback: revisions) else {
-                throw error
-            }
-            return try await sendUpdateCustomer(
-                organizationId: organizationId,
-                saleId: saleId,
-                revisions: recoveredRevisions,
-                idempotencyKey: idempotencyKey,
-                body: body
-            )
-        }
+        return try await sendUpdateCustomer(
+            organizationId: organizationId,
+            saleId: saleId,
+            revisions: revisions,
+            idempotencyKey: idempotencyKey,
+            body: body
+        )
     }
 
     func getSale(
@@ -334,59 +259,53 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         saleId: String,
         revisions: BusinessRevisions,
         idempotencyKey: IdempotencyKey,
+        request body: ConfirmSaleRequest,
+        context: SaleConfirmationContext
+    ) async throws -> ConfirmSaleResponse {
+        try context.validateRequest(organizationId: organizationId, saleId: saleId)
+        try await context.requireCurrent()
+        let saleContext = try await getSale(organizationId: organizationId, saleId: saleId).sale
+        try Task.checkCancellation()
+        try context.validateSale(saleContext)
+        return try await sendConfirm(organizationId: organizationId, saleId: saleId,
+            branchId: context.branchId, activityId: context.activityId, revisions: revisions,
+            idempotencyKey: idempotencyKey, body: body, context: context)
+    }
+
+    func confirm(
+        organizationId: String,
+        saleId: String,
+        revisions: BusinessRevisions,
+        idempotencyKey: IdempotencyKey,
         request body: ConfirmSaleRequest
     ) async throws -> ConfirmSaleResponse {
-        let saleContext = try? await getSale(
+        try Task.checkCancellation()
+        guard validConfirmationScopeIdentifier(organizationId), validConfirmationScopeIdentifier(saleId) else {
+            throw APIError.encodingFailed("No se pudo preparar la confirmación de la venta.")
+        }
+        let saleContext = try await getSale(
             organizationId: organizationId,
             saleId: saleId
         ).sale
-
-        let resolvedRevisions = await revisionRegistry.latestRevisions(
-            organizationId: organizationId,
-            branchId: saleContext?.branchId,
-            activityId: saleContext?.activityId,
-            fallback: revisions
-        )
-
-        do {
-            return try await sendConfirm(
-                organizationId: organizationId,
-                saleId: saleId,
-                branchId: saleContext?.branchId,
-                activityId: saleContext?.activityId,
-                revisions: resolvedRevisions,
-                idempotencyKey: idempotencyKey,
-                body: body
-            )
-        } catch let error as APIError {
-            guard let currentCatalogRevision = currentCatalogRevision(from: error) else {
-                throw error
-            }
-
-            let recoveredRevisions = BusinessRevisions(
-                catalogRevision: currentCatalogRevision,
-                taxConfigurationRevision: resolvedRevisions.taxConfigurationRevision
-            )
-
-            if let branchId = saleContext?.branchId, let activityId = saleContext?.activityId {
-                await revisionRegistry.observeRevisions(
-                    organizationId: organizationId,
-                    branchId: branchId,
-                    activityId: activityId,
-                    revisions: recoveredRevisions
-                )
-            }
-
-            return try await sendConfirm(
-                organizationId: organizationId,
-                saleId: saleId,
-                branchId: saleContext?.branchId,
-                activityId: saleContext?.activityId,
-                revisions: recoveredRevisions,
-                idempotencyKey: idempotencyKey,
-                body: body
-            )
+        try Task.checkCancellation()
+        guard saleContext.id == saleId,
+              (saleContext.organizationId == nil || saleContext.organizationId == organizationId),
+              validConfirmationScopeIdentifier(saleContext.branchId),
+              (saleContext.activityId == nil || validConfirmationScopeIdentifier(saleContext.activityId ?? "")) else {
+            throw APIError.decodingFailed("No se pudo verificar el contexto de la venta para confirmarla.")
         }
+
+        let resolvedRevisions = revisions
+
+        return try await sendConfirm(
+            organizationId: organizationId,
+            saleId: saleId,
+            branchId: saleContext.branchId,
+            activityId: saleContext.activityId,
+            revisions: resolvedRevisions,
+            idempotencyKey: idempotencyKey,
+            body: body
+        )
     }
 
     func cancel(
@@ -407,7 +326,8 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -450,7 +370,8 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -473,7 +394,8 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -496,7 +418,8 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -519,7 +442,8 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -531,105 +455,41 @@ class SalesAPIRepository: SalesRepository, @unchecked Sendable {
         activityId: String?,
         revisions: BusinessRevisions,
         idempotencyKey: IdempotencyKey,
-        body: ConfirmSaleRequest
+        body: ConfirmSaleRequest,
+        context: SaleConfirmationContext? = nil
     ) async throws -> ConfirmSaleResponse {
-        try await apiClient.send(
-            try APIRequest<ConfirmSaleResponse>.json(
-                method: .post,
-                path: BusinessSalesRoutes.confirm(saleId: saleId),
-                body: body,
-                headers: mutationHeaders(
-                    organizationId: organizationId,
-                    branchId: branchId,
-                    activityId: activityId,
-                    revisions: revisions,
-                    idempotencyKey: idempotencyKey
-                )
-            )
+        let request = try APIRequest<ConfirmSaleResponse>.json(
+            method: .post,
+            path: BusinessSalesRoutes.confirm(saleId: saleId),
+            body: body,
+            headers: mutationHeaders(
+                organizationId: organizationId,
+                branchId: branchId,
+                activityId: activityId,
+                revisions: revisions,
+                idempotencyKey: idempotencyKey
+            ),
+            allowsAutomaticRetry: false
         )
+        if let context { try await context.prepareDispatch() }
+        return try await apiClient.send(request)
     }
 
-    private func recoveredRevisions(from error: APIError, fallback: BusinessRevisions) -> BusinessRevisions? {
-        guard let currentCatalogRevision = currentCatalogRevision(from: error) else { return nil }
-        return BusinessRevisions(
-            catalogRevision: currentCatalogRevision,
-            taxConfigurationRevision: fallback.taxConfigurationRevision
-        )
+    private func validConfirmationScopeIdentifier(_ value: String) -> Bool {
+        !value.isEmpty && value == value.trimmingCharacters(in: .whitespacesAndNewlines)
+            && value.rangeOfCharacter(from: .controlCharacters) == nil
     }
 
-    private func currentCatalogRevision(from error: APIError) -> String? {
-        guard error.statusCode == 409 || error.statusCode == 428 else { return nil }
-
-        let candidates = revisionConflictCandidateMessages(from: error)
-        for candidate in candidates {
-            if let parsed = parseCurrentCatalogRevision(from: candidate) {
-                return parsed
-            }
+    private func checkedRevisions(
+        _ revisions: BusinessRevisions,
+        catalogRevision: String?,
+        taxConfigurationRevision: String?
+    ) throws -> BusinessRevisions {
+        guard (catalogRevision == nil || catalogRevision == revisions.catalogRevision),
+              (taxConfigurationRevision == nil || taxConfigurationRevision == revisions.taxConfigurationRevision) else {
+            throw APIError.encodingFailed("Las revisiones de la solicitud no coinciden con su contexto.")
         }
-        return nil
-    }
-
-    private func revisionConflictCandidateMessages(from error: APIError) -> [String] {
-        var messages = [
-            error.userMessage,
-            String(describing: error),
-            String(reflecting: error)
-        ]
-
-        messages.append(contentsOf: mirrorStrings(from: error))
-
-        var seen = Set<String>()
-        return messages.filter { message in
-            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, !seen.contains(trimmed) else { return false }
-            seen.insert(trimmed)
-            return true
-        }
-    }
-
-    private func mirrorStrings(from value: Any, depth: Int = 0) -> [String] {
-        guard depth < 5 else { return [] }
-
-        if let string = value as? String {
-            return [string]
-        }
-
-        if let optional = Mirror(reflecting: value).children.first, Mirror(reflecting: value).displayStyle == .optional {
-            return mirrorStrings(from: optional.value, depth: depth + 1)
-        }
-
-        let mirror = Mirror(reflecting: value)
-        return mirror.children.flatMap { child in
-            mirrorStrings(from: child.value, depth: depth + 1)
-        }
-    }
-
-    private func parseCurrentCatalogRevision(from text: String) -> String? {
-        let patterns = [
-            "Current revision is ",
-            "current revision is ",
-            "currentRevision=",
-            "catalogRevision=",
-            "current catalog revision is "
-        ]
-
-        for pattern in patterns {
-            guard let range = text.range(of: pattern, options: [.caseInsensitive]) else { continue }
-            let suffix = text[range.upperBound...]
-            let token = suffix
-                .split { character in
-                    character.isWhitespace || character == "." || character == "," || character == ";"
-                }
-                .first
-                .map(String.init)?
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'{}[]()"))
-
-            if let token, !token.isEmpty, token.lowercased().contains("catrev") {
-                return token
-            }
-        }
-
-        return nil
+        return revisions
     }
 
     private func mutationHeaders(

@@ -4,33 +4,38 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessSupplierFormView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable private var viewModel: BusinessSupplierFormViewModel
+    @State private var viewModel: BusinessSupplierFormViewModel
     private let onSaved: (BusinessProcurementSupplierResponse) -> Void
 
     init(
         viewModel: BusinessSupplierFormViewModel,
         onSaved: @escaping (BusinessProcurementSupplierResponse) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         self.onSaved = onSaved
     }
 
     var body: some View {
         Form {
             accessSection
-            identitySection
-            generalContactSection
-            categoriesSection
-            paymentTermsSection
-            supplierContactsSection
-            notesSection
+            if viewModel.hasCurrentAccess {
+                identitySection
+                generalContactSection
+                categoriesSection
+                paymentTermsSection
+                supplierContactsSection
+                notesSection
+            }
             messagesSection
         }
+        .onChange(of: viewModel.isAccessDenied) { _, denied in
+            if denied { viewModel.concealDraft() }
+        }
+        .onDisappear { viewModel.concealDraft() }
         .navigationTitle(viewModel.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isSaving)
@@ -43,7 +48,7 @@ struct BusinessSupplierFormView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     Task {
-                        if let supplier = await viewModel.save() {
+                        if let supplier = await viewModel.save(), viewModel.hasCurrentAccess {
                             onSaved(supplier)
                             dismiss()
                         }

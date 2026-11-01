@@ -57,7 +57,8 @@ class PaymentsAPIRepository: PaymentsRepository, @unchecked Sendable {
                 headers: [
                     BusinessHeaders.organizationId: organizationId,
                     BusinessHeaders.idempotencyKey: idempotencyKey.rawValue
-                ]
+                ],
+                allowsAutomaticRetry: false
             )
         )
     }

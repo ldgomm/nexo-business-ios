@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 29/5/26.
 //
-
 import Foundation
 import Observation
 
@@ -19,8 +18,12 @@ class InventoryDashboardViewModel {
     private(set) var downloadedKardexFile: BusinessExportDownloadedFile?
     private(set) var nextCursor: String?
     private(set) var hasMore = false
-    var searchQuery = ""
-    var stockStatus: InventoryItemStockStatus = .all
+    var searchQuery = "" {
+        didSet { if searchQuery != oldValue { conceal() } }
+    }
+    var stockStatus: InventoryItemStockStatus = .all {
+        didSet { if stockStatus != oldValue { conceal() } }
+    }
     var errorMessage: String?
     var infoMessage: String?
     var lowStockCount: Int?
@@ -33,6 +36,15 @@ class InventoryDashboardViewModel {
     private(set) var catalogRevision: String
     let effectivePermissions: Set<String>
 
+    private var loadedItems: [InventoryItem] = []
+    private(set) var isAccessDenied = false
+    private var hasAuthorizedRead = false
+    private var kardexRequest: UUID?
+    private(set) var hasScopedProjection = false
+    private let verifiedReadAccess: Bool
+    private var loadedQuery = ""
+    private var loadedStatus: InventoryItemStockStatus = .all
+    private var readGeneration = 0
     private let repository: InventoryRepository
     private let exportsRepository: BusinessExportsRepository?
 
@@ -43,8 +55,10 @@ class InventoryDashboardViewModel {
         catalogRevision: String,
         effectivePermissions: Set<String>,
         inventoryRepository: InventoryRepository,
-        exportsRepository: BusinessExportsRepository? = nil
+        exportsRepository: BusinessExportsRepository? = nil,
+        verifiedReadAccess: Bool = false
     ) {
+        self.verifiedReadAccess = verifiedReadAccess
         self.organizationId = organizationId
         self.branchId = branchId
         self.activityId = activityId
@@ -55,7 +69,7 @@ class InventoryDashboardViewModel {
     }
 
     var canView: Bool {
-        hasPermission([
+        verifiedReadAccess || hasPermission([
             "business.inventory.view",
             "inventory.view",
             "business.inventory.adjust",
@@ -64,14 +78,16 @@ class InventoryDashboardViewModel {
     }
 
     var canAdjust: Bool {
-        hasPermission([
+        !isAccessDenied && hasPermission([
             "business.inventory.adjust",
             "inventory.adjust"
         ])
     }
 
     var canExportConsolidatedKardex: Bool {
-        exportsRepository != nil &&
+        hasAuthorizedRead && !isLoading && !isLoadingMore &&
+        searchQuery == loadedQuery && stockStatus == loadedStatus &&
+        !isAccessDenied && !loadedItems.contains(where: { $0.hasRestrictedFields }) && exportsRepository != nil &&
         hasPermission([
             "business.inventory.view_movements",
             "inventory.view_movements",
@@ -89,6 +105,7 @@ class InventoryDashboardViewModel {
     }
 
     func load() async {
+        guard !Task.isCancelled else { return }
         guard canView else {
             errorMessage = "No tienes permiso para consultar inventario."
             state = .failed(errorMessage ?? "")
@@ -98,6 +115,12 @@ class InventoryDashboardViewModel {
         guard validateContext() else { return }
         guard !isLoading else { return }
 
+        conceal()
+        let generation = readGeneration
+        let query = searchQuery
+        let status = stockStatus
+        loadedQuery = query
+        loadedStatus = status
         isLoading = true
         errorMessage = nil
         infoMessage = nil
@@ -106,7 +129,12 @@ class InventoryDashboardViewModel {
         state = .loading
 
         defer {
-            isLoading = false
+            if generation == readGeneration {
+                isLoading = false
+                if Task.isCancelled {
+                    state = .failed(isAccessDenied ? "Acceso restringido. Actualiza para comprobar tus permisos." : "Consulta cancelada. Actualiza para volver a intentar.")
+                }
+            }
         }
 
         do {
@@ -115,16 +143,17 @@ class InventoryDashboardViewModel {
                 branchId: branchId,
                 activityId: activityId,
                 catalogRevision: catalogRevision,
-                query: searchQuery,
-                stockStatus: stockStatus,
+                query: query,
+                stockStatus: status,
                 cursor: nil,
                 limit: 50
             )
 
-            items = response.items
-            totalCount = response.totalCount ?? response.items.count
-            lowStockCount = response.lowStockCount
-            outOfStockCount = response.outOfStockCount
+            guard generation == readGeneration, !Task.isCancelled else { return }
+            isAccessDenied = false
+            hasAuthorizedRead = true
+            loadedItems = response.items
+            updateVisibleItems(response: response, query: query, status: status)
             nextCursor = response.nextCursor
             hasMore = response.hasMore
 
@@ -132,12 +161,14 @@ class InventoryDashboardViewModel {
                 catalogRevision = updatedRevision
             }
 
-            state = .loaded(response.items)
-            infoMessage = response.items.isEmpty ? "No hay productos que coincidan con el filtro." : nil
+            state = .loaded(items)
+            infoMessage = items.isEmpty ? "No hay resultados en los registros cargados." : nil
         } catch let error as APIError {
+            guard generation == readGeneration, !Task.isCancelled else { return }
             handle(apiError: error)
             state = .failed(error.userMessage)
         } catch {
+            guard generation == readGeneration, !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
             state = .failed(error.localizedDescription)
         }
@@ -148,37 +179,66 @@ class InventoryDashboardViewModel {
     }
 
     func exportConsolidatedKardex() async {
+        guard !Task.isCancelled, !isExportingKardex else { return }
+        clearKardex()
         guard canExportConsolidatedKardex, let exportsRepository else {
-            errorMessage = "No tienes permiso para exportar el Kardex operativo."
+            errorMessage = "Actualiza el inventario y verifica tus permisos para exportar el Kardex operativo."
             return
         }
-        guard validateContext(), !isExportingKardex else { return }
+        guard validateContext() else { return }
+        let request = UUID()
+        kardexRequest = request
         isExportingKardex = true
         errorMessage = nil
-        infoMessage = nil
-        downloadedKardexFile = nil
-        defer { isExportingKardex = false }
+        let generation = readGeneration
         let period = Self.defaultKardexPeriod()
+        defer { if kardexRequest == request { kardexRequest = nil; isExportingKardex = false } }
         do {
-            downloadedKardexFile = try await exportsRepository.downloadConsolidatedKardexCSV(
+            let file = try await exportsRepository.downloadConsolidatedKardexCSV(
                 organizationId: organizationId, branchId: branchId, activityId: activityId,
                 warehouseId: nil, movementType: nil, from: period.from, to: period.to
             )
+            guard isCurrentKardex(request, generation: generation), canExportConsolidatedKardex else { return }
+            guard file.localURL.isFileURL else { throw APIError.transport("La descarga no produjo un archivo local válido.") }
+            downloadedKardexFile = file
             infoMessage = "Kardex consolidado listo para compartir."
         } catch let error as APIError {
+            guard isCurrentKardex(request, generation: generation) else { return }
             handle(apiError: error)
         } catch {
+            guard isCurrentKardex(request, generation: generation) else { return }
             errorMessage = "No se pudo exportar el Kardex consolidado. Intenta nuevamente."
         }
     }
 
+    func clearKardex() {
+        kardexRequest = nil
+        isExportingKardex = false
+        downloadedKardexFile = nil
+        infoMessage = nil
+    }
+
+    private func isCurrentKardex(_ request: UUID, generation: Int) -> Bool {
+        kardexRequest == request && generation == readGeneration && !Task.isCancelled
+    }
+
     func loadMore() async {
+        guard !Task.isCancelled else { return }
+        if searchQuery != loadedQuery || stockStatus != loadedStatus {
+            await load()
+            return
+        }
         guard canView, hasMore, let cursor = nextCursor, !isLoading, !isLoadingMore else { return }
+        readGeneration += 1
+        let generation = readGeneration
+        let query = loadedQuery
+        let status = loadedStatus
         guard validateContext() else { return }
 
+        clearKardex()
         isLoadingMore = true
         errorMessage = nil
-        defer { isLoadingMore = false }
+        defer { if generation == readGeneration { isLoadingMore = false } }
 
         do {
             let response = try await repository.listItems(
@@ -186,46 +246,106 @@ class InventoryDashboardViewModel {
                 branchId: branchId,
                 activityId: activityId,
                 catalogRevision: catalogRevision,
-                query: searchQuery,
-                stockStatus: stockStatus,
+                query: query,
+                stockStatus: status,
                 cursor: cursor,
                 limit: 50
             )
-            let knownIds = Set(items.map(\.id))
-            items.append(contentsOf: response.items.filter { !knownIds.contains($0.id) })
+            guard generation == readGeneration, !Task.isCancelled else { return }
+            for item in response.items {
+                if let index = loadedItems.firstIndex(where: { $0.id == item.id }) {
+                    loadedItems[index] = item
+                } else { loadedItems.append(item) }
+            }
             nextCursor = response.nextCursor
             hasMore = response.hasMore
-            totalCount = response.totalCount ?? items.count
-            lowStockCount = response.lowStockCount ?? lowStockCount
-            outOfStockCount = response.outOfStockCount ?? outOfStockCount
+            updateVisibleItems(response: response, query: query, status: status)
             if let updatedRevision = response.catalogRevision, !updatedRevision.isEmpty {
                 catalogRevision = updatedRevision
             }
             state = .loaded(items)
         } catch let error as APIError {
+            guard generation == readGeneration, !Task.isCancelled else { return }
             handle(apiError: error)
         } catch {
+            guard generation == readGeneration, !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     func makeDetailViewModel(for item: InventoryItem) -> InventoryItemDetailViewModel {
-        InventoryItemDetailViewModel(
+        let generation = readGeneration
+        return InventoryItemDetailViewModel(
             organizationId: organizationId,
             branchId: branchId,
             catalogRevision: catalogRevision,
             item: item,
             effectivePermissions: effectivePermissions,
             inventoryRepository: repository,
-            exportsRepository: exportsRepository
+            exportsRepository: exportsRepository,
+            onAccessDenied: { [weak self] in
+                guard let self, generation == self.readGeneration else { return }
+                self.receiveAccessDenial()
+            },
+            onItemChanged: { [weak self] item in
+                guard let self, generation == self.readGeneration else { return }
+                self.updateItem(item)
+            }
         )
     }
 
     func updateItem(_ item: InventoryItem) {
-        if let index = items.firstIndex(where: { $0.id == item.id }) {
-            items[index] = item
+        guard hasAuthorizedRead, !isAccessDenied, !isLoading, !isLoadingMore,
+              item.branchId == nil || item.branchId == branchId else { return }
+        if let index = loadedItems.firstIndex(where: { $0.id == item.id }) {
+            guard loadedItems[index] != item else { return }
+            clearKardex()
+            loadedItems[index] = item
+            hasScopedProjection = loadedItems.contains { $0.fieldAccess != nil }
+                || (verifiedReadAccess && effectivePermissions.isEmpty)
+            if hasScopedProjection {
+                totalCount = nil; lowStockCount = nil; outOfStockCount = nil
+                items = loadedItems.filter { $0.matchesVisibleFilter(query: loadedQuery, stockStatus: loadedStatus) }
+            } else { items = loadedItems }
             state = .loaded(items)
         }
+    }
+
+    func receiveAccessDenial() {
+        conceal()
+        isAccessDenied = true
+        errorMessage = "Acceso restringido. Actualiza para volver a comprobar tus permisos."
+        state = .failed(errorMessage ?? "")
+    }
+
+    func conceal() {
+        clearKardex()
+        hasAuthorizedRead = false
+        readGeneration += 1
+        isLoading = false
+        isLoadingMore = false
+        items = []
+        loadedItems = []
+        totalCount = nil
+        lowStockCount = nil
+        outOfStockCount = nil
+        nextCursor = nil
+        hasMore = false
+        hasScopedProjection = false
+        downloadedKardexFile = nil
+        infoMessage = nil
+        state = .idle
+    }
+
+    private func updateVisibleItems(response: InventoryItemsResponse, query: String, status: InventoryItemStockStatus) {
+        hasScopedProjection = loadedItems.contains { $0.fieldAccess != nil }
+            || (verifiedReadAccess && effectivePermissions.isEmpty)
+        items = hasScopedProjection
+            ? loadedItems.filter { $0.matchesVisibleFilter(query: query, stockStatus: status) }
+            : loadedItems
+        totalCount = hasScopedProjection ? nil : (response.totalCount ?? items.count)
+        lowStockCount = hasScopedProjection ? nil : response.lowStockCount
+        outOfStockCount = hasScopedProjection ? nil : response.outOfStockCount
     }
 
     private func validateContext() -> Bool {
@@ -245,6 +365,10 @@ class InventoryDashboardViewModel {
     }
 
     private func handle(apiError: APIError) {
+        if apiError.isUnauthorized || apiError.statusCode == 403 || apiError == .missingAccessToken {
+            receiveAccessDenial()
+            state = .failed(apiError.userMessage)
+        }
         errorMessage = apiError.userMessage
 
         if apiError.statusCode == 409 || apiError.statusCode == 428 {

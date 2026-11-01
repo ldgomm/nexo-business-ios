@@ -1,10 +1,3 @@
-//
-//  BusinessSupportEntryPoints.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/7/26.
-//
-
 import SwiftUI
 import Foundation
 #if canImport(UIKit)
@@ -150,6 +143,14 @@ struct BusinessSupportHomeRow: View {
     let unreadCount: Int
     let latestTitle: String?
     let latestSummary: String?
+    let statusMessage: String?
+
+    init(unreadCount: Int, latestTitle: String?, latestSummary: String?, statusMessage: String? = nil) {
+        self.unreadCount = unreadCount
+        self.latestTitle = latestTitle
+        self.latestSummary = latestSummary
+        self.statusMessage = statusMessage
+    }
 
     private var hasUnread: Bool { unreadCount > 0 }
 
@@ -202,6 +203,7 @@ struct BusinessSupportHomeRow: View {
     }
 
     private var summaryText: String {
+        if let statusMessage { return statusMessage }
         if let title = latestTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             if let summary = latestSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
                 return "\(title) · \(summary)"
@@ -218,6 +220,8 @@ struct BusinessSupportEntryPointsView: View {
     let notificationUnreadCount: Int
     let latestNotificationTitle: String?
     let latestNotificationSummary: String?
+    let notificationHasAuthorizedRead: Bool
+    let notificationStatusMessage: String?
     let onRefreshNotifications: () -> Void
     let entryPointsAreSelectable: Bool
     let onSelect: (BusinessSupportEntryPoint) -> Void
@@ -229,6 +233,8 @@ struct BusinessSupportEntryPointsView: View {
         notificationUnreadCount: Int = 0,
         latestNotificationTitle: String? = nil,
         latestNotificationSummary: String? = nil,
+        notificationHasAuthorizedRead: Bool = false,
+        notificationStatusMessage: String? = nil,
         onRefreshNotifications: @escaping () -> Void = {},
         entryPointsAreSelectable: Bool = true,
         onSelect: @escaping (BusinessSupportEntryPoint) -> Void = { _ in }
@@ -238,6 +244,8 @@ struct BusinessSupportEntryPointsView: View {
         self.notificationUnreadCount = max(0, notificationUnreadCount)
         self.latestNotificationTitle = latestNotificationTitle
         self.latestNotificationSummary = latestNotificationSummary
+        self.notificationHasAuthorizedRead = notificationHasAuthorizedRead
+        self.notificationStatusMessage = notificationStatusMessage
         self.onRefreshNotifications = onRefreshNotifications
         self.entryPointsAreSelectable = entryPointsAreSelectable
         self.onSelect = onSelect
@@ -252,6 +260,8 @@ struct BusinessSupportEntryPointsView: View {
                     unreadCount: notificationUnreadCount,
                     latestTitle: latestNotificationTitle,
                     latestSummary: latestNotificationSummary,
+                    hasAuthorizedRead: notificationHasAuthorizedRead,
+                    statusMessage: notificationStatusMessage,
                     onRefresh: onRefreshNotifications
                 )
 
@@ -429,9 +439,11 @@ private struct BusinessSupportNotificationMiniSurface: View {
     let unreadCount: Int
     let latestTitle: String?
     let latestSummary: String?
+    let hasAuthorizedRead: Bool
+    let statusMessage: String?
     let onRefresh: () -> Void
 
-    private var hasUnread: Bool { unreadCount > 0 }
+    private var hasUnread: Bool { hasAuthorizedRead && unreadCount > 0 }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -450,7 +462,7 @@ private struct BusinessSupportNotificationMiniSurface: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(hasUnread ? "Novedades pendientes" : "Soporte al día")
+                Text(hasAuthorizedRead ? (hasUnread ? "Novedades pendientes" : "Sin novedades pendientes") : "Novedades sin verificar")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
 
@@ -479,11 +491,13 @@ private struct BusinessSupportNotificationMiniSurface: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(hasUnread ? Color.orange.opacity(0.25) : Color.primary.opacity(0.06))
         )
-        .accessibilityLabel(hasUnread ? "Novedades de soporte pendientes" : "Soporte al día")
+        .accessibilityLabel(hasAuthorizedRead ? (hasUnread ? "Novedades de soporte pendientes" : "Sin novedades pendientes") : "Novedades sin verificar")
         .accessibilityHint("Actualiza el estado de soporte. No usa notificaciones push.")
     }
 
     private var latestSummaryText: String {
+        if let statusMessage { return statusMessage }
+        guard hasAuthorizedRead else { return "Consulta las novedades para comprobar su estado." }
         if let title = latestTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             if let summary = latestSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
                 return "\(title) · \(summary)"
@@ -519,66 +533,6 @@ enum BusinessSupportEntryPointsCatalog {
         BusinessSupportEntryPoint(kind: .export, screenName: "business_exports"),
         BusinessSupportEntryPoint(kind: .readiness, screenName: "business_readiness"),
     ]
-}
-
-@Observable
-class BusinessSupportNotificationsViewModel {
-    private let repository: BusinessSupportNotificationsRepository
-    private let organizationId: String
-    private let branchId: String
-
-    private(set) var unreadCount: Int = 0
-    private(set) var latestTitle: String?
-    private(set) var latestSummary: String?
-    private(set) var isLoading: Bool = false
-    private(set) var hasLoaded: Bool = false
-    private(set) var lastErrorMessage: String?
-
-    init(
-        repository: BusinessSupportNotificationsRepository,
-        organizationId: String,
-        branchId: String
-    ) {
-        self.repository = repository
-        self.organizationId = organizationId
-        self.branchId = branchId
-    }
-
-    @MainActor
-    func refreshIfNeeded() async {
-        guard !hasLoaded else { return }
-        await refresh()
-    }
-
-    @MainActor
-    func refresh() async {
-        guard !isLoading else { return }
-
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            let response = try await repository.listNotifications(
-                organizationId: organizationId,
-                branchId: branchId,
-                limit: 20,
-                unreadOnly: nil
-            )
-
-            unreadCount = max(0, response.unreadCount)
-            let latest = response.items.first
-            latestTitle = latest?.title
-            latestSummary = latest?.summary
-            lastErrorMessage = nil
-            hasLoaded = true
-        } catch {
-            unreadCount = 0
-            latestTitle = "Soporte no actualizado"
-            latestSummary = "No se pudo consultar novedades ahora. Puedes intentar otra vez."
-            lastErrorMessage = error.localizedDescription
-            hasLoaded = true
-        }
-    }
 }
 
 private struct BusinessSupportEntryPointDetailSheet: View {

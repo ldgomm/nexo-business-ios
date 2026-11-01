@@ -185,7 +185,8 @@ private class TestAuthRepository: AuthRepository, @unchecked Sendable {
     func logout() async throws {}
 }
 
-private actor ControlledAuthRepository: AuthRepository {
+@MainActor
+private final class ControlledAuthRepository: AuthRepository {
     enum LoginBehavior: Sendable {
         case immediateSuccess
         case suspendedSuccess

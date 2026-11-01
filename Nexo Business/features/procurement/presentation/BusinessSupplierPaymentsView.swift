@@ -4,19 +4,24 @@
 //
 //  Created by José Ruiz on 29/7/26.
 //
-
 import SwiftUI
 
 struct BusinessSupplierPaymentsView: View {
     @Bindable private var viewModel: BusinessSupplierPaymentsViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    private let readAvailable: Bool
+    private let isContextCurrent: () -> Bool
     private let activeModules: Set<ModuleCode>
     private let effectivePermissions: Set<String>
 
     init(
         viewModel: BusinessSupplierPaymentsViewModel,
         activeModules: Set<ModuleCode>,
-        effectivePermissions: Set<String>
+        effectivePermissions: Set<String>,
+        readAvailable: Bool = true,
+        isContextCurrent: @escaping () -> Bool = { true }
     ) {
+        self.readAvailable = readAvailable; self.isContextCurrent = isContextCurrent
         self.viewModel = viewModel
         self.activeModules = activeModules
         self.effectivePermissions = effectivePermissions
@@ -24,10 +29,14 @@ struct BusinessSupplierPaymentsView: View {
 
     var body: some View {
         List {
-            summarySection
-            filtersSection
-            messagesSection
-            paymentsSection
+            if viewModel.isScopedRead && (!readAvailable || !isContextCurrent() || scenePhase != .active) {
+                ContentUnavailableView("Consulta no disponible", systemImage: "lock.fill")
+            } else {
+                summarySection
+                filtersSection
+                messagesSection
+                paymentsSection
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Pagos a proveedores")
@@ -51,9 +60,18 @@ struct BusinessSupplierPaymentsView: View {
         .refreshable {
             await viewModel.refresh()
         }
-        .task {
-            await viewModel.loadIfNeeded()
+        .task(id: [readAvailable, isContextCurrent(), scenePhase == .active]) {
+            if viewModel.isScopedRead {
+                await viewModel.resumeScopedRead(contextAvailable: readAvailable && isContextCurrent() && scenePhase == .active)
+            } else { await viewModel.loadIfNeeded() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspendScopedRead() }
+        }
+        .onChange(of: isContextCurrent()) { _, current in
+            if !current { viewModel.suspendScopedRead() }
+        }
+        .onDisappear { viewModel.suspendScopedRead() }
     }
 
     private var summarySection: some View {
@@ -66,6 +84,7 @@ struct BusinessSupplierPaymentsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                if viewModel.hasLoaded {
                 HStack(spacing: 16) {
                     BusinessSupplierPaymentMetric(
                         title: "Visibles",
@@ -80,6 +99,7 @@ struct BusinessSupplierPaymentsView: View {
                             : "line.3.horizontal.decrease.circle"
                     )
                 }
+                }
             }
             .padding(.vertical, 4)
         }
@@ -87,7 +107,7 @@ struct BusinessSupplierPaymentsView: View {
 
     private var filtersSection: some View {
         Section("Filtros") {
-            TextField("Número o referencia", text: $viewModel.query)
+            TextField("Número de pago", text: $viewModel.query)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -105,6 +125,7 @@ struct BusinessSupplierPaymentsView: View {
                 Task { await viewModel.search() }
             }
 
+            if viewModel.canFilterByMethod {
             Picker("Método", selection: $viewModel.methodFilter) {
                 ForEach(BusinessSupplierPaymentsViewModel.MethodFilter.allCases) {
                     Text($0.title).tag($0)
@@ -113,6 +134,7 @@ struct BusinessSupplierPaymentsView: View {
             .pickerStyle(.menu)
             .onChange(of: viewModel.methodFilter) { _, _ in
                 Task { await viewModel.search() }
+            }
             }
 
             DisclosureGroup("Fecha del pago") {
@@ -188,7 +210,9 @@ struct BusinessSupplierPaymentsView: View {
     @ViewBuilder
     private var paymentsSection: some View {
         Section("Resultados") {
-            if viewModel.isLoading && viewModel.supplierPayments.isEmpty {
+            if viewModel.isAccessDenied {
+                ContentUnavailableView("Acceso restringido", systemImage: "lock.fill", description: Text(BusinessReadAccessState.restrictedMessage))
+            } else if viewModel.isLoading && viewModel.supplierPayments.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Cargando pagos a proveedores…")
@@ -202,20 +226,30 @@ struct BusinessSupplierPaymentsView: View {
                 )
             } else {
                 ForEach(viewModel.supplierPayments) { presentation in
-                    NavigationLink {
-                        BusinessSupplierPaymentDetailView(
-                            viewModel: BusinessSupplierPaymentDetailViewModel(
-                                organizationId: viewModel.organizationId,
-                                activeModules: activeModules,
-                                effectivePermissions: effectivePermissions,
-                                supplierPayment: presentation.payment,
-                                supplierName: presentation.supplierName,
-                                repository: viewModel.repository
-                            ),
-                            onPaymentChanged: viewModel.replace
-                        )
-                    } label: {
-                        BusinessSupplierPaymentRow(presentation: presentation)
+                    Group {
+                        if viewModel.canOpenDetail {
+                            NavigationLink {
+                                BusinessSupplierPaymentDetailView(
+                                    viewModel: BusinessSupplierPaymentDetailViewModel(
+                                        organizationId: viewModel.organizationId,
+                                        activeModules: activeModules,
+                                        effectivePermissions: effectivePermissions,
+                                        supplierPayment: presentation.payment,
+                                        supplierName: presentation.supplierName,
+                                        repository: viewModel.repository,
+                                        accessScope: viewModel.accessScope
+                                    ),
+                                    onPaymentChanged: { payment in
+                                        viewModel.replace(payment)
+                                        Task { await viewModel.refresh() }
+                                    }
+                                )
+                            } label: {
+                                BusinessSupplierPaymentRow(presentation: presentation)
+                            }
+                        } else {
+                            BusinessSupplierPaymentRow(presentation: presentation)
+                        }
                     }
                     .onAppear {
                         Task {
@@ -254,20 +288,30 @@ struct BusinessSupplierPaymentDetailView: View {
 
     var body: some View {
         List {
-            identitySection
-            amountSection
-            datesSection
-            evidenceSection
-            allocationsSection
-            traceabilitySection
+            if viewModel.hasLoaded {
+                identitySection
+                amountSection
+                datesSection
+                evidenceSection
+                allocationsSection
+                traceabilitySection
+            } else {
+                Section {
+                    ContentUnavailableView(
+                        viewModel.isAccessDenied ? "Acceso restringido" : "Consulta pendiente",
+                        systemImage: "lock.doc",
+                        description: Text("Actualiza para consultar este pago a proveedor.")
+                    )
+                }
+            }
             messagesSection
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(viewModel.supplierPayment.paymentNumber)
+        .navigationTitle(viewModel.hasLoaded ? viewModel.supplierPayment.paymentNumber : "Pago a proveedor")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if viewModel.canVoid {
+                if viewModel.canVoid, viewModel.hasLoaded {
                     Menu {
                         Button(role: .destructive) {
                             isPresentingVoid = true
@@ -295,12 +339,19 @@ struct BusinessSupplierPaymentDetailView: View {
                 .accessibilityLabel("Actualizar pago a proveedor")
             }
         }
+        .onChange(of: viewModel.authorizationID) { _, _ in
+            isPresentingVoid = false
+        }
         .sheet(isPresented: $isPresentingVoid) {
             NavigationStack {
-                BusinessSupplierPaymentVoidView(
-                    viewModel: viewModel,
-                    onCompleted: handlePaymentChanged
-                )
+                if viewModel.hasLoaded {
+                    BusinessSupplierPaymentVoidView(
+                        viewModel: viewModel,
+                        onCompleted: handlePaymentChanged
+                    )
+                } else {
+                    ContentUnavailableView("Acceso restringido", systemImage: "lock.fill", description: Text("Actualiza el pago y abre un formulario nuevo."))
+                }
             }
         }
         .refreshable {
@@ -328,8 +379,9 @@ struct BusinessSupplierPaymentDetailView: View {
     private func handlePaymentChanged(
         _ payment: BusinessProcurementSupplierPaymentResponse
     ) {
-        viewModel.replace(payment)
+        guard viewModel.hasLoaded, viewModel.supplierPayment.id == payment.id else { return }
         onPaymentChanged(payment)
+        Task { await refreshDetail() }
     }
 
     private var identitySection: some View {
@@ -415,6 +467,10 @@ struct BusinessSupplierPaymentDetailView: View {
                (!attachmentIds.isEmpty
                 || viewModel.accessPolicy.allows(BusinessProcurementPermission.attachmentsUpload)) {
                 NavigationLink {
+                    if viewModel.hasLoaded, viewModel.canViewSensitiveEvidence {
+                    let originGeneration = viewModel.accessScope.generation
+                    let originId = viewModel.supplierPayment.id
+                    let originVersion = viewModel.supplierPayment.version
                     BusinessProcurementAttachmentsView(
                         viewModel: BusinessProcurementAttachmentsViewModel(
                             organizationId: viewModel.organizationId,
@@ -425,11 +481,25 @@ struct BusinessSupplierPaymentDetailView: View {
                             attachmentIds: attachmentIds,
                             activeModules: viewModel.accessPolicy.activeModules,
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                            expectedBranchId: viewModel.supplierPayment.branchId,
+                            expectedSupplierId: viewModel.supplierPayment.supplierId,
+                            originIsAuthorized: {
+                                viewModel.hasLoaded && viewModel.accessScope.generation == originGeneration
+                                    && viewModel.supplierPayment.id == originId && viewModel.supplierPayment.version == originVersion
+                            },
+                            onAccessDenied: {
+                                viewModel.accessScope.deny()
+                                viewModel.conceal()
+                            }
                         )
                     )
                     .onDisappear {
-                        Task { await refreshDetail() }
+                        // A denied parent stays concealed until an explicit fresh read.
+                        if viewModel.hasLoaded { Task { await refreshDetail() } }
+                    }
+                    } else {
+                        ContentUnavailableView("Acceso restringido", systemImage: "lock.fill", description: Text("Actualiza el pago para consultar su evidencia."))
                     }
                 } label: {
                     Label {
@@ -561,9 +631,23 @@ private struct BusinessSupplierPaymentVoidView: View {
     @Bindable var viewModel: BusinessSupplierPaymentDetailViewModel
     let onCompleted: (BusinessProcurementSupplierPaymentResponse) -> Void
     @State private var reason = ""
+    @State private var capturedAuthorizationID: UUID?
+    @State private var retired = false
+
+    private var isCurrent: Bool {
+        !retired && capturedAuthorizationID != nil &&
+        capturedAuthorizationID == viewModel.authorizationID && viewModel.hasLoaded
+    }
+
+    private func retire() {
+        retired = true
+        reason = ""
+        viewModel.cancelPendingVoid()
+    }
 
     var body: some View {
         Form {
+            if isCurrent {
             Section {
                 Text(
                     "Anularás el pago \(viewModel.supplierPayment.paymentNumber). Esta acción conserva el registro y requiere un motivo auditable."
@@ -598,6 +682,12 @@ private struct BusinessSupplierPaymentVoidView: View {
                     axis: .vertical
                 )
                 .lineLimit(2...5)
+                .disabled(viewModel.isVoiding)
+            }
+            } else {
+                Section {
+                    ContentUnavailableView("Formulario no disponible", systemImage: "lock.fill", description: Text("Actualiza el pago y abre un formulario nuevo."))
+                }
             }
 
             if let errorMessage = viewModel.errorMessage {
@@ -615,6 +705,16 @@ private struct BusinessSupplierPaymentVoidView: View {
         .navigationTitle("Anular pago")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isVoiding)
+        .onAppear {
+            if capturedAuthorizationID == nil && !retired {
+                capturedAuthorizationID = viewModel.authorizationID
+                if capturedAuthorizationID == nil { retire() }
+            }
+        }
+        .onChange(of: viewModel.authorizationID) { _, current in
+            if current != capturedAuthorizationID { retire() }
+        }
+        .onDisappear { retire() }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Volver") { dismiss() }
@@ -623,8 +723,12 @@ private struct BusinessSupplierPaymentVoidView: View {
 
             ToolbarItem(placement: .confirmationAction) {
                 Button(role: .destructive) {
+                    guard isCurrent, viewModel.canVoid else { return }
+                    let reason = reason
                     Task {
-                        if let payment = await viewModel.void(reason: reason) {
+                        guard isCurrent, viewModel.canVoid else { return }
+                        if let payment = await viewModel.void(reason: reason), isCurrent {
+                            self.reason = ""
                             onCompleted(payment)
                             dismiss()
                         }
@@ -638,7 +742,7 @@ private struct BusinessSupplierPaymentVoidView: View {
                     }
                 }
                 .disabled(
-                    viewModel.isVoiding || reason
+                    !isCurrent || !viewModel.canVoid || viewModel.isVoiding || reason
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                         .isEmpty
                 )

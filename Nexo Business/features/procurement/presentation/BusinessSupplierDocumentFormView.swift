@@ -4,30 +4,31 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessSupplierDocumentFormView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable private var viewModel: BusinessSupplierDocumentFormViewModel
+    @State private var viewModel: BusinessSupplierDocumentFormViewModel
     private let onSaved: (BusinessProcurementSupplierDocumentResponse) -> Void
 
     init(
         viewModel: BusinessSupplierDocumentFormViewModel,
         onSaved: @escaping (BusinessProcurementSupplierDocumentResponse) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         self.onSaved = onSaved
     }
 
     var body: some View {
         Form {
             accessSection
-            identitySection
-            datesSection
-            linesSection
-            sourceEvidenceSection
-            notesSection
+            if viewModel.hasCurrentAccess, viewModel.accessValidationMessage == nil {
+                identitySection
+                datesSection
+                linesSection
+                sourceEvidenceSection
+                notesSection
+            }
             messagesSection
         }
         .navigationTitle(viewModel.navigationTitle)
@@ -42,7 +43,7 @@ struct BusinessSupplierDocumentFormView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     Task {
-                        if let document = await viewModel.save() {
+                        if let document = await viewModel.save(), viewModel.hasCurrentAccess {
                             onSaved(document)
                             dismiss()
                         }
@@ -55,12 +56,14 @@ struct BusinessSupplierDocumentFormView: View {
                         Text(viewModel.saveButtonTitle)
                     }
                 }
-                .disabled(!viewModel.canSave)
+                .disabled(!viewModel.canSave || viewModel.isLoadingReferenceData)
             }
         }
         .task {
             await viewModel.loadReferenceDataIfNeeded()
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in viewModel.concealDraft() }
+        .onDisappear { viewModel.concealDraft() }
     }
 
     @ViewBuilder

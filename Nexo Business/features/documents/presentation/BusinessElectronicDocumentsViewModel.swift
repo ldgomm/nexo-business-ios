@@ -4,13 +4,16 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import Foundation
 import Observation
 
 @MainActor
 @Observable
 class BusinessElectronicDocumentsViewModel {
+    private var readAccess = BusinessReadAccessState()
+    private var documentReadGeneration: UInt64 = 0
+    var isAccessDenied: Bool { readAccess.isDenied }
+    var accessGeneration: UInt64 { readAccess.generation }
     private(set) var documents: [BusinessDocument] = []
     private(set) var isLoading = false
     private(set) var isRetryingDocumentId: String?
@@ -57,13 +60,16 @@ class BusinessElectronicDocumentsViewModel {
 
     func load() async {
         guard canList else {
+            restrictAccess()
             errorMessage = "No tienes permiso para consultar comprobantes electrónicos."
             return
         }
 
         guard !isLoading else { return }
 
+        documentReadGeneration &+= 1
         isLoading = true
+        let generation = accessGeneration
         errorMessage = nil
         infoMessage = nil
 
@@ -79,13 +85,65 @@ class BusinessElectronicDocumentsViewModel {
                     limit: 100
                 )
             )
+            guard readAccess.acceptRead(generation) else { return }
             documents = BusinessDocument.mergeUniquePreferBest(response.documents)
             infoMessage = response.documents.isEmpty ? "No hay comprobantes electrónicos para mostrar." : nil
-        } catch let error as APIError {
-            handle(apiError: error)
         } catch {
-            errorMessage = error.localizedDescription
+            guard readAccess.isCurrent(generation) else { return }
+            if !recordAccessFailure(error) {
+                if let apiError = error as? APIError {
+                    handle(apiError: apiError)
+                } else {
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
+    }
+
+    func makeDetailViewModel(for document: BusinessDocument) -> BusinessElectronicDocumentDetailViewModel? {
+        guard !isAccessDenied, documents.contains(where: { $0.documentId == document.documentId }) else { return nil }
+        let generation = accessGeneration
+        let documentGeneration = documentReadGeneration
+        return BusinessElectronicDocumentDetailViewModel(
+            organizationId: organizationId,
+            documentId: document.documentId,
+            effectivePermissions: effectivePermissions,
+            documentsRepository: repository,
+            isContextCurrent: { [weak self] in
+                guard let self else { return false }
+                return self.readAccess.acceptsUpdate(generation) && !self.isLoading
+                    && self.documentReadGeneration == documentGeneration
+                    && self.documents.contains(where: { $0.documentId == document.documentId })
+            },
+            onDocumentMutated: { [weak self] in
+                guard let self, self.readAccess.acceptsUpdate(generation) else { return }
+                await self.load()
+            },
+            onAccessDenied: { [weak self] error in
+                guard let self, self.readAccess.acceptsUpdate(generation) else { return }
+                self.recordAccessFailure(error)
+            }
+        )
+    }
+
+    func canPresentResult(from generation: UInt64) -> Bool {
+        readAccess.acceptsUpdate(generation)
+    }
+
+    @discardableResult
+    func recordAccessFailure(_ error: Error) -> Bool {
+        guard BusinessReadAccessState.isDenial(error) else { return false }
+        restrictAccess()
+        return true
+    }
+
+    private func restrictAccess() {
+        readAccess.deny()
+        documents = []
+        isRetryingDocumentId = nil
+        saleIdFilter = ""
+        infoMessage = nil
+        errorMessage = BusinessReadAccessState.restrictedMessage
     }
 
     func clearFiltersAndReload() async {

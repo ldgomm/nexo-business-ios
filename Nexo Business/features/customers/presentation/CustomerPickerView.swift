@@ -1,14 +1,9 @@
-//
-//  CustomerPickerView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/5/26.
-//
-
 import SwiftUI
 
 struct CustomerPickerView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var creationGeneration: UInt64?
     @State private var viewModel: CustomerPickerViewModel
     private let allowsFinalConsumer: Bool
     private let onSelect: (BusinessCustomer) -> Void
@@ -28,9 +23,9 @@ struct CustomerPickerView: View {
             LazyVStack(spacing: 12) {
                 heroSection
                 searchSection
-                quickSelectionSection
+                if viewModel.hasAuthorizedRead { quickSelectionSection }
 
-                if viewModel.canCreate {
+                if viewModel.canCreateFromSnapshot {
                     createSection
                 }
 
@@ -47,7 +42,21 @@ struct CustomerPickerView: View {
         .navigationTitle("Seleccionar cliente")
         .navigationBarTitleDisplayMode(.large)
         .task {
-            await viewModel.loadInitial()
+            if scenePhase == .active && !viewModel.hasAuthorizedRead && !viewModel.isSearching { await viewModel.resume() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend(); creationGeneration = nil }
+            else { Task { await viewModel.resume() } }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { creationGeneration = nil; viewModel.invalidateContext() }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in creationGeneration = nil }
+        .onDisappear {
+            if creationGeneration == nil { viewModel.invalidateContext() }
+        }
+        .navigationDestination(isPresented: Binding(get: { creationGeneration != nil }, set: { if !$0 { creationGeneration = nil } })) {
+            creationDestination
         }
     }
 
@@ -132,6 +141,7 @@ struct CustomerPickerView: View {
                 Button {
                     viewModel.query = ""
                     NexoKeyboard.dismiss()
+                    Task { await viewModel.search() }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.body.weight(.semibold))
@@ -155,7 +165,9 @@ struct CustomerPickerView: View {
         ) {
             if allowsFinalConsumer {
                 Button {
-                    onSelect(BusinessCustomerPresentation.finalConsumer)
+                    guard let customer = viewModel.takeFinalConsumerSelection(generation: viewModel.accessGeneration,
+                        allowsFinalConsumer: allowsFinalConsumer) else { return }
+                    onSelect(customer)
                     dismiss()
                 } label: {
                     CustomerRowView(
@@ -181,18 +193,9 @@ struct CustomerPickerView: View {
             subtitle: "Crea el registro una sola vez y úsalo en ventas, proformas, crédito y comprobantes.",
             systemImage: "person.badge.plus"
         ) {
-            NavigationLink {
-                CustomerCreateView(
-                    viewModel: CustomerCreateViewModel(
-                        organizationId: viewModel.organizationId,
-                        customersRepository: viewModel.customersRepository
-                    ),
-                    onCreated: { customer in
-                        viewModel.addOrReplace(customer)
-                        onSelect(customer)
-                        dismiss()
-                    }
-                )
+            Button {
+                guard viewModel.canCreateFromSnapshot else { return }
+                creationGeneration = viewModel.accessGeneration
             } label: {
                 CustomerExecutiveActionRow(
                     title: "Crear cliente",
@@ -211,7 +214,13 @@ struct CustomerPickerView: View {
             subtitle: resultSubtitle,
             systemImage: "list.bullet.rectangle"
         ) {
-            if viewModel.isSearching && viewModel.customers.isEmpty {
+            if viewModel.isAccessDenied {
+                ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+            } else if viewModel.isSearching && viewModel.visibleCustomers.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Buscando clientes…")
@@ -219,7 +228,10 @@ struct CustomerPickerView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 8)
-            } else if viewModel.customers.isEmpty {
+            } else if !viewModel.hasAuthorizedRead {
+                ContentUnavailableView("Clientes sin verificar", systemImage: "arrow.clockwise",
+                    description: Text("Busca o actualiza para consultar los clientes vigentes."))
+            } else if viewModel.visibleCustomers.isEmpty {
                 ContentUnavailableView(
                     "Sin clientes",
                     systemImage: "person.text.rectangle",
@@ -229,14 +241,17 @@ struct CustomerPickerView: View {
                 .padding(.vertical, 8)
             } else {
                 VStack(spacing: 10) {
-                    ForEach(viewModel.customers) { customer in
+                    ForEach(viewModel.visibleCustomers) { customer in
                         Button {
-                            onSelect(customer)
+                            guard let selected = viewModel.takeSelection(customer, generation: viewModel.accessGeneration,
+                                allowsFinalConsumer: allowsFinalConsumer) else { return }
+                            onSelect(selected)
                             dismiss()
                         } label: {
                             CustomerRowView(customer: customer, showsAccessory: true)
                         }
                         .buttonStyle(.plain)
+                        .disabled(!allowsFinalConsumer && customer.identificationType == .finalConsumer)
                     }
                 }
             }
@@ -254,7 +269,7 @@ struct CustomerPickerView: View {
             )
         }
 
-        if let message = viewModel.infoMessage {
+        if let message = viewModel.visibleInfoMessage {
             CustomerExecutiveNoticeCard(
                 title: "Información",
                 message: message,
@@ -264,12 +279,27 @@ struct CustomerPickerView: View {
         }
     }
 
+    @ViewBuilder
+    private var creationDestination: some View {
+        if let generation = creationGeneration, viewModel.canCreateFromSnapshot, viewModel.canUseSnapshot(generation: generation) {
+            CustomerCreateView(
+                viewModel: CustomerCreateViewModel(organizationId: viewModel.organizationId,
+                    customersRepository: viewModel.customersRepository, effectivePermissions: viewModel.effectivePermissions,
+                    isContextCurrent: { creationGeneration == generation && viewModel.canCreateFromSnapshot && viewModel.canUseSnapshot(generation: generation) },
+                    onAccessDenied: { viewModel.receiveChildDenial($0, generation: generation) }),
+                onCreated: { _ in Task { await viewModel.reloadAfterCreation(generation: generation) } })
+                .id(generation)
+        }
+    }
+
     private var resultSubtitle: String {
-        if viewModel.customers.isEmpty {
+        if viewModel.isAccessDenied { return "Consulta no autorizada." }
+        if !viewModel.hasAuthorizedRead { return "Actualiza para verificar los resultados." }
+        if viewModel.visibleCustomers.isEmpty {
             return "Clientes encontrados aparecerán aquí."
         }
 
-        return viewModel.customers.count == 1 ? "1 cliente encontrado" : "\(viewModel.customers.count) clientes encontrados"
+        return viewModel.visibleCustomers.count == 1 ? "1 cliente encontrado" : "\(viewModel.visibleCustomers.count) clientes encontrados"
     }
 }
 
@@ -279,7 +309,8 @@ struct CustomerPickerView: View {
             viewModel: CustomerPickerViewModel(
                 organizationId: PreviewData.businessContext.organization.id,
                 effectivePermissions: PreviewData.businessContext.effectivePermissions,
-                customersRepository: PreviewCustomersRepository()
+                customersRepository: PreviewCustomersRepository(),
+                isContextCurrent: { true }, onAccessDenied: { _ in }
             ),
             onSelect: { _ in }
         )

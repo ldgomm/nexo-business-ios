@@ -1,13 +1,15 @@
-//
-//  BusinessTeamView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 11/6/26.
-//
-
 import SwiftUI
 
 struct BusinessTeamView: View {
+    let viewModel: BusinessTeamViewModel
+    var body: some View {
+        BusinessTeamContentView(viewModel: viewModel)
+            .id(viewModel.permissionIdentity)
+    }
+}
+
+private struct BusinessTeamContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State var viewModel: BusinessTeamViewModel
     @State private var showingCreateUser = false
     @State private var selectedFilter: BusinessTeamFilter = .all
@@ -42,6 +44,14 @@ struct BusinessTeamView: View {
         }
         .searchable(text: $viewModel.query, prompt: "Buscar usuario")
         .task { await viewModel.load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                viewModel.clearSensitiveProjections()
+            } else {
+                Task { await viewModel.load() }
+            }
+        }
+        .onDisappear { viewModel.clearTransientSecrets() }
         .onSubmit(of: .search) {
             Task { await viewModel.load() }
         }
@@ -53,17 +63,7 @@ struct BusinessTeamView: View {
                 )
             }
         }
-        .alert(
-            "Error",
-            isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.errorMessage = nil } }
-            )
-        ) {
-            Button("OK") { viewModel.errorMessage = nil }
-        } message: {
-            Text(viewModel.errorMessage ?? "")
-        }
+
     }
 
     @ViewBuilder
@@ -94,6 +94,13 @@ struct BusinessTeamView: View {
 
     @ViewBuilder
     private var messageSection: some View {
+        if let message = viewModel.errorMessage, !message.isEmpty {
+            Section {
+                Label(message, systemImage: "lock.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
         if let message = viewModel.infoMessage, !message.isEmpty {
             Section {
                 Label(message, systemImage: "checkmark.circle.fill")
@@ -331,6 +338,19 @@ private struct BusinessTeamCreateUserView: View {
     let onDone: () -> Void
 
     var body: some View {
+        Group {
+            if viewModel.hasAuthorizedRead {
+                authorizedContent
+            } else if viewModel.isLoading {
+                ProgressView("Verificando acceso…")
+            } else {
+                ContentUnavailableView("Acceso no disponible", systemImage: "lock.fill",
+                    description: Text(viewModel.errorMessage ?? "Actualiza el equipo para comprobar el acceso."))
+            }
+        }
+    }
+
+    private var authorizedContent: some View {
         Form {
             Section("Datos") {
                 TextField("Nombre", text: $viewModel.createDisplayName)
@@ -374,8 +394,7 @@ private struct BusinessTeamCreateUserView: View {
             Section {
                 Button {
                     Task {
-                        await viewModel.createUser()
-                        if viewModel.errorMessage == nil { onDone() }
+                        if await viewModel.createUser() { onDone() }
                     }
                 } label: {
                     if viewModel.isMutating {
@@ -409,7 +428,7 @@ private struct BusinessTeamCreateUserView: View {
 private struct BusinessTeamUserDetailView: View {
     let userId: String
     @Bindable var viewModel: BusinessTeamViewModel
-    @State private var user: BusinessTeamUser?
+    private var user: BusinessTeamUser? { viewModel.user(withId: userId) }
     @State private var showingRoleEditor = false
     @State private var actionReason = ""
     @State private var confirmation: Confirmation?
@@ -500,18 +519,29 @@ private struct BusinessTeamUserDetailView: View {
                 }
             } else {
                 Section {
-                    ProgressView("Cargando usuario…")
+                    if viewModel.isLoading {
+                        ProgressView("Cargando usuario…")
+                    } else {
+                        ContentUnavailableView("Usuario no disponible", systemImage: "lock.fill",
+                            description: Text(viewModel.errorMessage ?? "Actualiza el equipo para comprobar el acceso."))
+                    }
                 }
             }
         }
         .navigationTitle("Detalle")
-        .task { user = await viewModel.refreshUser(userId) }
+        .task { _ = await viewModel.refreshUser(userId) }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            confirmation = nil
+            showingRoleEditor = false
+            actionReason = ""
+        }
+
         .sheet(isPresented: $showingRoleEditor) {
             if let user {
                 NavigationStack {
                     BusinessTeamRoleEditorView(user: user, viewModel: viewModel) {
                         showingRoleEditor = false
-                        Task { self.user = await viewModel.refreshUser(userId) }
+                        Task { _ = await viewModel.refreshUser(userId) }
                     }
                 }
             }
@@ -530,7 +560,7 @@ private struct BusinessTeamUserDetailView: View {
 
     private var confirmationBinding: Binding<Bool> {
         Binding(
-            get: { confirmation != nil },
+            get: { confirmation != nil && viewModel.hasAuthorizedRead },
             set: { if !$0 { confirmation = nil } }
         )
     }
@@ -561,7 +591,7 @@ private struct BusinessTeamUserDetailView: View {
         case .resetPassword(let user): await viewModel.resetPassword(user, reason: actionReason)
         case .revokeSessions(let user): await viewModel.revokeSessions(user, reason: actionReason)
         }
-        self.user = await viewModel.refreshUser(userId)
+        _ = await viewModel.refreshUser(userId)
         self.confirmation = nil
     }
 
@@ -614,6 +644,19 @@ private struct BusinessTeamRoleEditorView: View {
     }
 
     var body: some View {
+        Group {
+            if let currentUser = viewModel.user(withId: user.id) {
+                authorizedContent(currentUser)
+            } else if viewModel.isLoading {
+                ProgressView("Verificando acceso…")
+            } else {
+                ContentUnavailableView("Acceso no disponible", systemImage: "lock.fill",
+                    description: Text(viewModel.errorMessage ?? "Actualiza el equipo para comprobar el acceso."))
+            }
+        }
+    }
+
+    private func authorizedContent(_ user: BusinessTeamUser) -> some View {
         Form {
             Section("Usuario") {
                 LabeledContent("Nombre", value: user.displayName)
@@ -688,10 +731,28 @@ private struct BusinessTeamRoleEditorView: View {
 }
 
 private struct BusinessTeamRoleDetailView: View {
-    let role: BusinessTeamRole
+    private let roleId: String
+    private var role: BusinessTeamRole? { viewModel.role(withId: roleId) }
+    init(role: BusinessTeamRole, viewModel: BusinessTeamViewModel) {
+        self.roleId = role.id
+        self.viewModel = viewModel
+    }
     @Bindable var viewModel: BusinessTeamViewModel
 
     var body: some View {
+        Group {
+            if let role {
+                authorizedContent(role)
+            } else if viewModel.isLoading {
+                ProgressView("Verificando acceso…")
+            } else {
+                ContentUnavailableView("Acceso no disponible", systemImage: "lock.fill",
+                    description: Text(viewModel.errorMessage ?? "Actualiza el equipo para comprobar el acceso."))
+            }
+        }
+    }
+
+    private func authorizedContent(_ role: BusinessTeamRole) -> some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 10) {

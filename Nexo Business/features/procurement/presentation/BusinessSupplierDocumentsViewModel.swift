@@ -4,9 +4,24 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
+
+@MainActor
+@Observable
+final class BusinessSupplierDocumentAccessScope {
+    let organizationId: String
+    private var state = BusinessReadAccessState()
+    init(organizationId: String) { self.organizationId = organizationId }
+    var generation: UInt64 { state.generation }
+    var isDenied: Bool { state.isDenied }
+    func deny() { state.deny() }
+    func acceptRead(_ generation: UInt64) -> Bool { state.acceptRead(generation) }
+    func accepts(_ generation: UInt64?) -> Bool {
+        guard let generation else { return false }
+        return state.acceptsUpdate(generation)
+    }
+}
 
 struct BusinessSupplierDocumentPresentation: Equatable, Identifiable, Sendable {
     let document: BusinessProcurementSupplierDocumentResponse
@@ -73,33 +88,65 @@ class BusinessSupplierDocumentsViewModel {
         var apiValues: [String] {
             switch self {
             case .all: return []
-            case .invoice: return ["INVOICE"]
+            case .invoice: return ["SUPPLIER_INVOICE"]
             case .expense: return ["EXPENSE"]
             }
         }
     }
 
-    private(set) var supplierDocuments: [BusinessSupplierDocumentPresentation] = []
-    private(set) var isLoading = false
-    private(set) var hasMore = false
-    private(set) var nextCursor: String?
-    private(set) var hasLoaded = false
-    var query = ""
-    var documentDateFrom = ""
-    var documentDateTo = ""
-    var dueDateFrom = ""
-    var dueDateTo = ""
-    var statusFilter: StatusFilter = .all
-    var documentTypeFilter: DocumentTypeFilter = .all
+    private var stored_supplierDocuments: [BusinessSupplierDocumentPresentation] = []
+    private var loading = false
+    private var requestGeneration: UInt64?
+    var isLoading: Bool { loading && requestGeneration == accessScope.generation }
+    private var stored_hasMore = false
+    private var stored_nextCursor: String?
+    private var stored_hasLoaded = false
+    var query = "" { didSet { if oldValue != query { conceal() } } }
+    var documentDateFrom = "" { didSet { if oldValue != documentDateFrom { conceal() } } }
+    var documentDateTo = "" { didSet { if oldValue != documentDateTo { conceal() } } }
+    var dueDateFrom = "" { didSet { if oldValue != dueDateFrom { conceal() } } }
+    var dueDateTo = "" { didSet { if oldValue != dueDateTo { conceal() } } }
+    var statusFilter: StatusFilter = .all { didSet { if oldValue != statusFilter { conceal() } } }
+    var documentTypeFilter: DocumentTypeFilter = .all { didSet { if oldValue != documentTypeFilter { conceal() } } }
     var errorMessage: String?
-    var infoMessage: String?
-    var referenceWarning: String?
+    private var stored_infoMessage: String?
+    var infoMessage: String? {
+        get { hasLoaded ? stored_infoMessage : nil }
+        set { stored_infoMessage = newValue }
+    }
+    private var stored_referenceWarning: String?
+    var referenceWarning: String? {
+        get { hasLoaded ? stored_referenceWarning : nil }
+        set { stored_referenceWarning = newValue }
+    }
 
     let organizationId: String
     let branchId: String?
     let supplierId: String?
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
+    let accessScope: BusinessSupplierDocumentAccessScope
+    let scopedReadBranchId: String?
+    private var scopedVisible = false
+    private var scopedContextAvailable = true
+    var isScopedRead: Bool { scopedReadBranchId != nil }
+    var canOpenDetail: Bool { !isScopedRead && hasLoaded }
+    private var readGeneration: UInt64?
+    private var requestID: UUID?
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || (readGeneration.map { $0 != accessScope.generation } ?? false) }
+    var hasLoaded: Bool { stored_hasLoaded && canView && (!isScopedRead || (scopedVisible && scopedContextAvailable)) && !isAccessDenied && accessScope.accepts(readGeneration) }
+    var supplierDocuments: [BusinessSupplierDocumentPresentation] { hasLoaded ? stored_supplierDocuments : [] }
+    var hasMore: Bool { hasLoaded && stored_hasMore }
+    var nextCursor: String? { hasLoaded ? stored_nextCursor : nil }
+    func conceal() {
+        requestID = nil; readGeneration = nil; loading = false; stored_supplierDocuments = []
+        stored_hasMore = false; stored_nextCursor = nil; stored_hasLoaded = false
+        errorMessage = nil; stored_infoMessage = nil; stored_referenceWarning = nil
+    }
+    private func isCurrent(_ operation: UUID, _ generation: UInt64) -> Bool {
+        requestID == operation && generation == accessScope.generation && !Task.isCancelled &&
+            (!isScopedRead || (scopedVisible && scopedContextAvailable))
+    }
 
     init(
         organizationId: String,
@@ -107,8 +154,11 @@ class BusinessSupplierDocumentsViewModel {
         supplierId: String? = nil,
         activeModules: Set<ModuleCode>,
         effectivePermissions: Set<String>,
-        repository: BusinessProcurementRepository
+        repository: BusinessProcurementRepository,
+        accessScope: BusinessSupplierDocumentAccessScope? = nil,
+        scopedReadBranchId: String? = nil
     ) {
+        self.scopedReadBranchId = scopedReadBranchId
         self.organizationId = organizationId
         self.branchId = branchId?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,14 +171,19 @@ class BusinessSupplierDocumentsViewModel {
             effectivePermissions: effectivePermissions
         )
         self.repository = repository
+        self.accessScope = accessScope ?? BusinessSupplierDocumentAccessScope(organizationId: organizationId)
     }
 
     var canView: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView)
+        if let scopedReadBranchId {
+            return accessPolicy.isModuleActive && BusinessPurchaseReadsContract.identifier(scopedReadBranchId) &&
+                branchId == scopedReadBranchId && repository is any BusinessSupplierDocumentsScopedReadRepository
+        }
+        return accessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView)
     }
 
     var canCreate: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.supplierDocumentsCreate) &&
+        !isScopedRead && !isAccessDenied && accessPolicy.allows(BusinessProcurementPermission.supplierDocumentsCreate) &&
         branchId != nil
     }
 
@@ -142,6 +197,16 @@ class BusinessSupplierDocumentsViewModel {
         documentTypeFilter != .all
     }
 
+    func resumeScopedRead(contextAvailable: Bool) async {
+        guard isScopedRead else { await loadIfNeeded(); return }
+        scopedContextAvailable = contextAvailable; scopedVisible = contextAvailable
+        conceal()
+        if contextAvailable { await load(reset: true) }
+    }
+    func suspendScopedRead() {
+        guard isScopedRead else { return }
+        scopedVisible = false; conceal()
+    }
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
         await load(reset: true)
@@ -169,56 +234,35 @@ class BusinessSupplierDocumentsViewModel {
     func loadNextPageIfNeeded(
         currentDocument: BusinessSupplierDocumentPresentation
     ) async {
-        guard currentDocument.id == supplierDocuments.last?.id else { return }
+        guard currentDocument.id == stored_supplierDocuments.last?.id else { return }
         guard hasLoaded, hasMore, nextCursor != nil else { return }
         await load(reset: false)
     }
 
     func replace(_ document: BusinessProcurementSupplierDocumentResponse) {
-        let existingIndex = supplierDocuments.firstIndex { $0.id == document.id }
-        guard matchesCurrentFilters(document) else {
-            if let existingIndex {
-                supplierDocuments.remove(at: existingIndex)
-                infoMessage = supplierDocuments.isEmpty
-                    ? "No encontramos documentos de proveedor con estos filtros."
-                    : nil
-            }
-            return
-        }
-
-        if let existingIndex {
-            let current = supplierDocuments[existingIndex]
-            supplierDocuments[existingIndex] = BusinessSupplierDocumentPresentation(
-                document: document,
-                supplierName: current.supplierName
-            )
-        } else {
-            supplierDocuments.insert(
-                BusinessSupplierDocumentPresentation(
-                    document: document,
-                    supplierName: nil
-                ),
-                at: 0
-            )
-        }
-        infoMessage = nil
+        // Writes and child callbacks cannot establish membership in an authorized list.
+        guard hasLoaded, !isLoading else { return }
+        conceal()
     }
 
     private func load(reset: Bool) async {
+        guard !Task.isCancelled, !isScopedRead || (scopedVisible && scopedContextAvailable) else { return }
+        if reset { conceal() } else { guard hasLoaded, !isLoading else { return } }
         guard validateAccess() else { return }
-        guard !isLoading else { return }
+        guard !organizationId.isEmpty, accessScope.organizationId == organizationId else {
+            errorMessage = "Selecciona una organización válida."; return
+        }
         guard let filters = validatedFilters() else { return }
 
-        isLoading = true
+        let operation = UUID(); let generation = accessScope.generation
+        requestID = operation; requestGeneration = generation; loading = true
         errorMessage = nil
         infoMessage = nil
         referenceWarning = nil
-        defer { isLoading = false }
+        defer { if requestID == operation { requestID = nil; loading = false } }
 
         do {
-            let response = try await repository.listSupplierDocuments(
-                organizationId: organizationId,
-                filters: BusinessProcurementSupplierDocumentFilters(
+            let requestFilters = BusinessProcurementSupplierDocumentFilters(
                     branchId: branchId,
                     supplierId: supplierId,
                     documentTypes: documentTypeFilter.apiValues,
@@ -231,26 +275,48 @@ class BusinessSupplierDocumentsViewModel {
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                         .supplierDocumentNilIfEmpty,
                     limit: 50,
-                    cursor: reset ? nil : nextCursor
+                    cursor: reset ? nil : stored_nextCursor
                 )
-            )
-
-            let page = await presentations(for: response.supplierDocuments)
+            let response: BusinessProcurementSupplierDocumentListResponse
+            if let scopedReadBranchId, let scoped = repository as? any BusinessSupplierDocumentsScopedReadRepository {
+                response = try await scoped.listScopedSupplierDocuments(organizationId: organizationId, branchId: scopedReadBranchId, filters: requestFilters)
+            } else {
+                response = try await repository.listSupplierDocuments(organizationId: organizationId, filters: requestFilters)
+            }
+            guard isCurrent(operation, generation) else { return }
+            guard response.supplierDocuments.allSatisfy({ !$0.id.isEmpty && !$0.branchId.isEmpty && !$0.supplierId.isEmpty &&
+                (branchId == nil || $0.branchId == branchId) && (supplierId == nil || $0.supplierId == supplierId) }) else {
+                conceal(); errorMessage = "El servidor devolvió documentos de otro contexto."; return
+            }
+            if let scopedReadBranchId, !BusinessPurchaseReadsContract.matches(response, organizationId: organizationId,
+                    branchId: scopedReadBranchId, filters: requestFilters) {
+                conceal(); errorMessage = "La respuesta no corresponde a la sucursal y los filtros solicitados."; return
+            }
+            if isScopedRead && !reset && !Set(stored_supplierDocuments.map(\.id)).isDisjoint(with: response.supplierDocuments.map(\.id)) {
+                conceal(); errorMessage = "La lista cambió durante la consulta. Actualiza para continuar."; return
+            }
+            let page = try await presentations(for: response.supplierDocuments, operation: operation, generation: generation)
+            guard isCurrent(operation, generation) else { return }
             if reset {
-                supplierDocuments = page
+                guard accessScope.acceptRead(generation) else { return }
+                readGeneration = generation
+                stored_supplierDocuments = page
             } else {
                 appendUnique(page)
             }
-            nextCursor = response.nextCursor
-            hasMore = response.hasMore
-            hasLoaded = true
-            infoMessage = supplierDocuments.isEmpty
+            stored_nextCursor = response.nextCursor
+            stored_hasMore = response.hasMore
+            stored_hasLoaded = true
+            infoMessage = stored_supplierDocuments.isEmpty
                 ? "No encontramos documentos de proveedor con estos filtros."
                 : nil
-        } catch let error as APIError {
-            errorMessage = error.userMessage
         } catch {
-            errorMessage = error.localizedDescription
+            guard isCurrent(operation, generation) else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar los documentos de proveedor."
+            }
         }
     }
 
@@ -334,8 +400,8 @@ class BusinessSupplierDocumentsViewModel {
     }
 
     private func presentations(
-        for documents: [BusinessProcurementSupplierDocumentResponse]
-    ) async -> [BusinessSupplierDocumentPresentation] {
+        for documents: [BusinessProcurementSupplierDocumentResponse], operation: UUID, generation: UInt64
+    ) async throws -> [BusinessSupplierDocumentPresentation] {
         var supplierNames: [String: String] = [:]
         for presentation in supplierDocuments {
             if let name = presentation.supplierName {
@@ -346,7 +412,8 @@ class BusinessSupplierDocumentsViewModel {
         var attemptedSupplierIds = Set<String>()
         var unresolvedReferenceCount = 0
         for document in documents where supplierNames[document.supplierId] == nil {
-            guard accessPolicy.allows(BusinessProcurementPermission.suppliersView) else {
+            guard isCurrent(operation, generation) else { throw CancellationError() }
+            guard !isScopedRead, accessPolicy.allows(BusinessProcurementPermission.suppliersView) else {
                 continue
             }
             guard attemptedSupplierIds.insert(document.supplierId).inserted else {
@@ -357,12 +424,17 @@ class BusinessSupplierDocumentsViewModel {
                     organizationId: organizationId,
                     supplierId: document.supplierId
                 )
+                guard isCurrent(operation, generation) else { throw CancellationError() }
+                guard response.data.id == document.supplierId else { unresolvedReferenceCount += 1; continue }
                 supplierNames[document.supplierId] = response.data.businessSupplierDocumentDisplayName
             } catch {
+                guard isCurrent(operation, generation) else { throw CancellationError() }
+                if BusinessReadAccessState.isDenial(error) || error is CancellationError { throw error }
                 unresolvedReferenceCount += 1
             }
         }
 
+        guard isCurrent(operation, generation) else { throw CancellationError() }
         let hasUnavailableSupplier = documents.contains {
             supplierNames[$0.supplierId] == nil
         }
@@ -379,59 +451,12 @@ class BusinessSupplierDocumentsViewModel {
     }
 
     private func appendUnique(_ page: [BusinessSupplierDocumentPresentation]) {
-        var knownIds = Set(supplierDocuments.map(\.id))
+        var knownIds = Set(stored_supplierDocuments.map(\.id))
         for document in page where knownIds.insert(document.id).inserted {
-            supplierDocuments.append(document)
+            stored_supplierDocuments.append(document)
         }
     }
 
-    private func matchesCurrentFilters(
-        _ document: BusinessProcurementSupplierDocumentResponse
-    ) -> Bool {
-        if let branchId, document.branchId != branchId { return false }
-        if let supplierId, document.supplierId != supplierId { return false }
-        if !statusFilter.apiValues.isEmpty,
-           !statusFilter.apiValues.contains(document.status) {
-            return false
-        }
-        if !documentTypeFilter.apiValues.isEmpty,
-           !documentTypeFilter.apiValues.contains(document.documentType) {
-            return false
-        }
-
-        let normalizedQuery = query
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .supplierDocumentNilIfEmpty
-        if let normalizedQuery {
-            let searchable = [document.documentNumber, document.notes ?? ""]
-                .joined(separator: " ")
-                .lowercased()
-            if !searchable.contains(normalizedQuery) { return false }
-        }
-
-        let documentFrom = documentDateFrom
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .supplierDocumentNilIfEmpty
-        let documentTo = documentDateTo
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .supplierDocumentNilIfEmpty
-        if let documentFrom, document.documentDate < documentFrom { return false }
-        if let documentTo, document.documentDate > documentTo { return false }
-
-        let dueFrom = dueDateFrom
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .supplierDocumentNilIfEmpty
-        let dueTo = dueDateTo
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .supplierDocumentNilIfEmpty
-        if dueFrom != nil || dueTo != nil {
-            guard let dueDate = document.dueDate else { return false }
-            if let dueFrom, dueDate < dueFrom { return false }
-            if let dueTo, dueDate > dueTo { return false }
-        }
-        return true
-    }
 }
 
 struct BusinessSupplierDocumentActionIdempotencyKeys: Equatable, Sendable {
@@ -449,16 +474,70 @@ struct BusinessSupplierDocumentActionIdempotencyKeys: Equatable, Sendable {
 @MainActor
 @Observable
 class BusinessSupplierDocumentDetailViewModel {
-    private(set) var supplierDocument: BusinessProcurementSupplierDocumentResponse
-    private(set) var supplierName: String?
-    private(set) var payable: BusinessProcurementPayableResponse?
-    private(set) var isLoading = false
-    private(set) var isPerformingAction = false
-    private(set) var activeAction: BusinessSupplierDocumentAction?
-    private(set) var hasLoaded = false
+    private var snapshot: BusinessProcurementSupplierDocumentResponse?
+    private var snapshotGeneration: UInt64
+    private var readGeneration: UInt64?
+    private var readRequest: UUID?
+    private var actionRequest: UUID?
+    private var loading = false
+    private var performingAction = false
+    private var readRequestGeneration: UInt64?
+    private var actionGeneration: UInt64?
+    private var pendingAction: BusinessSupplierDocumentAction?
+    private let documentId: String
+    private let branchId: String
+    private var referenceSupplier: String?
+    private var referencePayable: BusinessProcurementPayableResponse?
+    private var message: String?
+    private var warning: String?
     var errorMessage: String?
-    var infoMessage: String?
-    var referenceWarning: String?
+    let accessScope: BusinessSupplierDocumentAccessScope
+    var isLoading: Bool { loading && readRequestGeneration == accessScope.generation }
+    var isPerformingAction: Bool { performingAction && actionGeneration == accessScope.generation }
+    var activeAction: BusinessSupplierDocumentAction? { isPerformingAction ? pendingAction : nil }
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || snapshotGeneration != accessScope.generation }
+    private var actionSnapshot: BusinessProcurementSupplierDocumentResponse? {
+        !isAccessDenied && accessPolicy.isModuleActive && !organizationId.isEmpty && !documentId.isEmpty && !branchId.isEmpty ? snapshot : nil
+    }
+    var authorizedSupplierDocument: BusinessProcurementSupplierDocumentResponse? {
+        canView && accessScope.accepts(readGeneration) ? actionSnapshot : nil
+    }
+    var hasLoaded: Bool { authorizedSupplierDocument != nil }
+    var supplierDocument: BusinessProcurementSupplierDocumentResponse {
+        authorizedSupplierDocument ?? Self.concealedDocument
+    }
+    private static var concealedDocument: BusinessProcurementSupplierDocumentResponse {
+        let empty = BusinessProcurementMoneyResponse(amount: "", currency: "")
+        return .init(id: "", branchId: "", supplierId: "", documentType: "", status: .draft,
+            documentNumber: "Documento de proveedor", documentNumberNormalized: "", accessKey: nil, authorizationNumber: nil,
+            documentDate: "", dueDate: nil, currency: "", purchaseOrderIds: [], purchaseReceiptIds: [], lines: [],
+            subtotal: empty, discountTotal: empty, taxTotal: empty, total: empty, sourceTotals: nil, sourcePayment: nil,
+            payableAmount: empty, payableId: nil, attachmentIds: [], accountingStatus: "", notes: nil,
+            createdAt: "", createdBy: "", updatedAt: "", updatedBy: "", confirmedAt: nil, confirmedBy: nil,
+            cancelledAt: nil, cancelledBy: nil, cancellationReason: nil, version: 0)
+    }
+    var supplierName: String? { hasLoaded ? referenceSupplier : nil }
+    var payable: BusinessProcurementPayableResponse? { hasLoaded && canViewPayable ? referencePayable : nil }
+    var infoMessage: String? {
+        get { actionSnapshot != nil ? message : nil }
+        set { message = newValue }
+    }
+    var referenceWarning: String? { hasLoaded ? warning : nil }
+    func conceal() {
+        snapshot = nil; readGeneration = nil; readRequest = nil; actionRequest = nil
+        loading = false; performingAction = false; pendingAction = nil
+        referenceSupplier = nil; referencePayable = nil; warning = nil; message = nil; errorMessage = nil
+    }
+    private func matches(_ document: BusinessProcurementSupplierDocumentResponse) -> Bool {
+        document.id == documentId && document.branchId == branchId && !document.supplierId.isEmpty
+    }
+    private func matchingPayable(_ response: BusinessProcurementSupplierDocumentEnvelopeResponse) -> BusinessProcurementPayableResponse? {
+        guard canViewPayable, let payable = response.payable, let payableId = response.data.payableId,
+              !payableId.isEmpty, payable.id == payableId, payable.branchId == response.data.branchId,
+              payable.supplierId == response.data.supplierId, payable.sourceType == "SUPPLIER_DOCUMENT",
+              payable.sourceId == response.data.id, payable.currency == response.data.currency else { return nil }
+        return payable
+    }
 
     let organizationId: String
     let accessPolicy: BusinessProcurementAccessPolicy
@@ -472,17 +551,20 @@ class BusinessSupplierDocumentDetailViewModel {
         supplierDocument: BusinessProcurementSupplierDocumentResponse,
         supplierName: String? = nil,
         repository: BusinessProcurementRepository,
-        actionIdempotencyKeys: BusinessSupplierDocumentActionIdempotencyKeys = .generate()
+        actionIdempotencyKeys: BusinessSupplierDocumentActionIdempotencyKeys? = nil,
+        accessScope: BusinessSupplierDocumentAccessScope? = nil
     ) {
         self.organizationId = organizationId
         self.accessPolicy = BusinessProcurementAccessPolicy(
             activeModules: activeModules,
             effectivePermissions: effectivePermissions
         )
-        self.supplierDocument = supplierDocument
-        self.supplierName = supplierName
+        let resolvedAccess = accessScope ?? BusinessSupplierDocumentAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess; self.snapshotGeneration = resolvedAccess.generation
+        self.documentId = supplierDocument.id; self.branchId = supplierDocument.branchId
+        self.snapshot = supplierDocument
         self.repository = repository
-        self.actionIdempotencyKeys = actionIdempotencyKeys
+        self.actionIdempotencyKeys = actionIdempotencyKeys ?? .generate()
     }
 
     var canView: Bool {
@@ -494,19 +576,22 @@ class BusinessSupplierDocumentDetailViewModel {
     }
 
     var canEdit: Bool {
-        accessPolicy.canEditSupplierDocument(status: supplierDocument.status)
+        guard let supplierDocument = actionSnapshot else { return false }
+        return accessPolicy.canEditSupplierDocument(status: supplierDocument.status)
     }
 
     var canConfirm: Bool {
-        accessPolicy.canConfirmSupplierDocument(status: supplierDocument.status)
+        guard let supplierDocument = actionSnapshot else { return false }
+        return accessPolicy.canConfirmSupplierDocument(status: supplierDocument.status)
     }
 
     var canCancel: Bool {
-        accessPolicy.canCancelSupplierDocument(status: supplierDocument.status)
+        guard let supplierDocument = actionSnapshot else { return false }
+        return accessPolicy.canCancelSupplierDocument(status: supplierDocument.status)
     }
 
     var hasAvailableActions: Bool {
-        canEdit || canConfirm || canCancel
+        hasLoaded && (canEdit || canConfirm || canCancel)
     }
 
     var businessSupplierName: String {
@@ -522,6 +607,11 @@ class BusinessSupplierDocumentDetailViewModel {
     }
 
     func refresh() async {
+        guard !Task.isCancelled else { return }
+        conceal()
+        guard !documentId.isEmpty, !branchId.isEmpty, !organizationId.isEmpty, accessScope.organizationId == organizationId else {
+            errorMessage = "Selecciona un documento válido."; return
+        }
         guard accessPolicy.isModuleActive else {
             errorMessage = "El módulo Compras no está activo para esta organización."
             return
@@ -532,48 +622,53 @@ class BusinessSupplierDocumentDetailViewModel {
         }
         guard !isLoading else { return }
 
-        isLoading = true
+        let operation = UUID(); let generation = accessScope.generation
+        readRequest = operation; readRequestGeneration = generation; loading = true
         errorMessage = nil
         infoMessage = nil
-        referenceWarning = nil
-        defer { isLoading = false }
+        warning = nil
+        defer { if readRequest == operation { readRequest = nil; loading = false } }
 
         do {
             let response = try await repository.getSupplierDocument(
                 organizationId: organizationId,
-                documentId: supplierDocument.id
+                documentId: documentId
             )
-            supplierDocument = response.data
-            payable = canViewPayable ? response.payable : nil
-            await hydrateSupplier()
-            hasLoaded = true
-        } catch let error as APIError {
-            errorMessage = error.userMessage
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            guard matches(response.data) else { errorMessage = "El servidor devolvió otro documento o contexto."; return }
+            let supplier = try await hydrateSupplier(for: response.data) {
+                self.readRequest == operation && generation == self.accessScope.generation && !Task.isCancelled
+            }
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            guard accessScope.acceptRead(generation) else { return }
+            snapshot = response.data; snapshotGeneration = generation; readGeneration = generation
+            referenceSupplier = supplier; referencePayable = matchingPayable(response)
+            warning = referenceMessage(response)
         } catch {
-            errorMessage = error.localizedDescription
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar el documento de proveedor."
+            }
         }
     }
 
     func replace(_ document: BusinessProcurementSupplierDocumentResponse) {
-        guard document.id == supplierDocument.id else { return }
-        supplierDocument = document
-        hasLoaded = true
-        errorMessage = nil
+        guard hasLoaded, matches(document) else { return }
+        conceal()
     }
 
-    func recordEditedDocument(
-        _ document: BusinessProcurementSupplierDocumentResponse
-    ) {
-        guard document.id == supplierDocument.id else { return }
+    func recordEditedDocument(_ document: BusinessProcurementSupplierDocumentResponse) {
         replace(document)
-        infoMessage = "Documento actualizado correctamente."
     }
 
     func perform(
         action: BusinessSupplierDocumentAction,
         reason: String? = nil
     ) async -> BusinessProcurementSupplierDocumentResponse? {
-        guard !isPerformingAction else { return nil }
+        guard !isPerformingAction, !isLoading, !Task.isCancelled else { return nil }
+        guard let supplierDocument = actionSnapshot else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
         guard isActionAllowed(action) else {
             errorMessage = "La acción ya no está disponible para el estado actual o tus permisos."
             return nil
@@ -591,14 +686,13 @@ class BusinessSupplierDocumentDetailViewModel {
             return nil
         }
 
-        isPerformingAction = true
-        activeAction = action
+        let operation = UUID(); let generation = accessScope.generation
+        actionRequest = operation; actionGeneration = generation; performingAction = true; pendingAction = action
         errorMessage = nil
         infoMessage = nil
-        referenceWarning = nil
+        referenceSupplier = nil; referencePayable = nil; warning = nil
         defer {
-            activeAction = nil
-            isPerformingAction = false
+            if actionRequest == operation { actionRequest = nil; performingAction = false; pendingAction = nil }
         }
 
         do {
@@ -612,21 +706,30 @@ class BusinessSupplierDocumentDetailViewModel {
                     reason: action == .cancel ? normalizedReason : nil
                 )
             )
-            supplierDocument = response.data
-            payable = canViewPayable ? response.payable : nil
-            await hydrateSupplier()
-            hasLoaded = true
+            guard actionRequest == operation, accessScope.accepts(generation), !Task.isCancelled else { return nil }
+            guard matches(response.data), response.data.supplierId == supplierDocument.supplierId else {
+                conceal(); errorMessage = "El servidor devolvió otro documento o contexto."; return nil
+            }
+            let supplier = try await hydrateSupplier(for: response.data) {
+                self.actionRequest == operation && self.accessScope.accepts(generation) && !Task.isCancelled
+            }
+            guard actionRequest == operation, accessScope.accepts(generation), !Task.isCancelled else { return nil }
+            // An acknowledgement updates the existing context; it never grants a missing read.
+            snapshot = response.data; referenceSupplier = supplier; referencePayable = matchingPayable(response)
+            warning = referenceMessage(response)
             infoMessage = actionSuccessMessage(
                 action,
                 status: response.data.status,
                 replayed: response.meta.idempotencyReplayed == true
             )
             return response.data
-        } catch let error as APIError {
-            errorMessage = supplierDocumentActionErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard actionRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return nil }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(supplierDocumentActionErrorMessage) ?? "No fue posible completar la acción del documento."
+            }
             return nil
         }
     }
@@ -682,24 +785,25 @@ class BusinessSupplierDocumentDetailViewModel {
         }
     }
 
-    private func hydrateSupplier() async {
-        guard accessPolicy.allows(BusinessProcurementPermission.suppliersView) else {
-            if supplierName?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .supplierDocumentNilIfEmpty == nil {
-                referenceWarning = "El nombre del proveedor está protegido por permisos. El documento sigue mostrando la verdad recibida del servidor."
-            }
-            return
+    private func referenceMessage(_ response: BusinessProcurementSupplierDocumentEnvelopeResponse) -> String? {
+        if canViewPayable, response.payable != nil, referencePayable == nil {
+            return "La cuenta por pagar recibida no corresponde a este documento. Actualiza antes de consultarla."
         }
+        return referenceSupplier == nil ? "El nombre del proveedor está protegido o no disponible. Los importes del documento provienen del servidor." : nil
+    }
 
+    private func hydrateSupplier(for document: BusinessProcurementSupplierDocumentResponse, isCurrent: () -> Bool) async throws -> String? {
+        guard isCurrent() else { throw CancellationError() }
+        guard accessPolicy.allows(BusinessProcurementPermission.suppliersView) else { return nil }
         do {
-            let response = try await repository.getSupplier(
-                organizationId: organizationId,
-                supplierId: supplierDocument.supplierId
-            )
-            supplierName = response.data.businessSupplierDocumentDisplayName
+            let response = try await repository.getSupplier(organizationId: organizationId, supplierId: document.supplierId)
+            guard isCurrent() else { throw CancellationError() }
+            guard response.data.id == document.supplierId else { return nil }
+            return response.data.businessSupplierDocumentDisplayName
         } catch {
-            referenceWarning = "No pudimos resolver el nombre del proveedor. El documento y sus importes siguen disponibles."
+            guard isCurrent() else { throw CancellationError() }
+            if BusinessReadAccessState.isDenial(error) || error is CancellationError { throw error }
+            return nil
         }
     }
 }

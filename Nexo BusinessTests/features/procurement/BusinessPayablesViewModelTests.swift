@@ -730,3 +730,159 @@ private class QueuedPayablesAPIClient: APIClient, @unchecked Sendable {
         )
     }
 }
+
+
+@MainActor
+final class BusinessPayablesScopedNativeTests: XCTestCase {
+    private func model(_ api: ScopedPayablesTestClient, branch: String = "branch", scope: String? = "branch",
+                       modules: Set<ModuleCode> = [.modulePurchases], permissions: Set<String> = []) -> BusinessPayablesViewModel {
+        BusinessPayablesViewModel(organizationId: "org", branchId: branch, activeModules: modules,
+            effectivePermissions: permissions, repository: BusinessProcurementAPIRepository(apiClient: api), scopedReadBranchId: scope)
+    }
+    func testScopedReadRequiresVisibilityAndKeepsCommandsUnavailable() async {
+        let api = ScopedPayablesTestClient(); let m = model(api)
+        await m.loadIfNeeded(); XCTAssertTrue(api.requests.isEmpty)
+        await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasLoaded); XCTAssertEqual(m.payables.count, 1); XCTAssertFalse(m.canOpenDetail)
+        XCTAssertTrue(m.accessPolicy.effectivePermissions.isEmpty)
+        XCTAssertFalse(m.accessPolicy.canRecordSupplierPayment)
+        XCTAssertEqual(api.requests.count, 1)
+    }
+    func testScopedReadSkipsSupplierAndDocumentReadsEvenWithOtherPermissions() async {
+        let api = ScopedPayablesTestClient()
+        let m = model(api, permissions: [BusinessProcurementPermission.suppliersView, BusinessProcurementPermission.supplierDocumentsView])
+        await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasLoaded); XCTAssertEqual(api.requests.count, 1)
+        XCTAssertEqual(api.requests.first?.path, BusinessProcurementRoutes.payables)
+    }
+    func testMissingModuleMismatchedBranchAndUnavailableContextNeverRead() async {
+        for m in [model(ScopedPayablesTestClient(), modules: []), model(ScopedPayablesTestClient(), scope: "foreign")] {
+            await m.resumeScopedRead(contextAvailable: true); XCTAssertFalse(m.canView); XCTAssertFalse(m.hasLoaded)
+        }
+        let api = ScopedPayablesTestClient(); let m = model(api)
+        await m.resumeScopedRead(contextAvailable: false); await m.refresh()
+        XCTAssertTrue(api.requests.isEmpty); XCTAssertTrue(m.payables.isEmpty)
+    }
+    func testScopedTransportBindsHeadersFiltersAndDisablesRetry() async throws {
+        let api = ScopedPayablesTestClient(); let repo = BusinessProcurementAPIRepository(apiClient: api)
+        let filters = BusinessProcurementPayableFilters(branchId: "branch", supplierId: "supplier", settlementStatuses: ["OPEN"],
+            effectiveStatuses: [.overdue], dueFrom: "2026-10-01", dueTo: "2026-10-01", currency: "USD", asOf: "2026-10-26", limit: 50)
+        _ = try await repo.listScopedPayables(organizationId: "org", branchId: "branch", filters: filters)
+        let r = try XCTUnwrap(api.requests.first)
+        XCTAssertEqual(r.method, .get); XCTAssertNil(r.body); XCTAssertTrue(r.requiresAuth); XCTAssertFalse(r.retry)
+        XCTAssertEqual(r.headers[BusinessHeaders.organizationId], "org"); XCTAssertEqual(r.headers[BusinessHeaders.branchId], "branch")
+        XCTAssertEqual(r.headers["Cache-Control"], "no-cache")
+        XCTAssertEqual(r.query, ["branchId":"branch", "supplierId":"supplier", "settlementStatus":"OPEN", "effectiveStatus":"OVERDUE",
+            "dueFrom":"2026-10-01", "dueTo":"2026-10-01", "currency":"USD", "asOf":"2026-10-26", "limit":"50"])
+    }
+    func testBadRequestScopeOrFiltersFailBeforeTransport() async {
+        let api = ScopedPayablesTestClient(); let repo = BusinessProcurementAPIRepository(apiClient: api)
+        for filters in [BusinessProcurementPayableFilters(branchId: "foreign"), .init(branchId: "branch", dueFrom: "2026-02-30"),
+                        .init(branchId: "branch", limit: 251), .init(branchId: "branch", cursor: "bad cursor"),
+                        .init(branchId: "branch", dueFrom: "2026-10-03", dueTo: "2026-10-01")] {
+            do { _ = try await repo.listScopedPayables(organizationId: "org", branchId: "branch", filters: filters); XCTFail("Invalid read accepted") }
+            catch { XCTAssertEqual(error as? APIError, .invalidURL) }
+        }
+        XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testForeignBranchMalformedMoneyAndDuplicateRowsAreRejected() async {
+        for kind in ["branch", "money", "duplicate", "currency", "date", "cursor"] {
+            let api = ScopedPayablesTestClient(); var row = scopedPayableTestRow()
+            if kind == "branch" { row["branchId"] = "foreign" }
+            if kind == "money" { row["balance"] = ["amount":"-5", "currency":"USD"] }
+            if kind == "currency" { row["balance"] = ["amount":"5", "currency":"EUR"] }
+            if kind == "date" { row["dueDate"] = "2026-02-30" }
+            api.response = scopedPayableTestPage(kind == "duplicate" ? [row,row] : [row])
+            if kind == "cursor" { api.response["hasMore"] = true }
+            let m = model(api); await m.resumeScopedRead(contextAvailable: true)
+            XCTAssertFalse(m.hasLoaded, kind); XCTAssertTrue(m.payables.isEmpty, kind); XCTAssertNotNil(m.errorMessage, kind)
+        }
+    }
+    func testDenialRevocationAndMissingTokenClearAllVisibleState() async {
+        for error in [APIError.server(statusCode: 401, code: "ACCESS_TOKEN_INVALID", message: "Acceso restringido", requestId: nil),
+                      APIError.server(statusCode: 403, code: "PAYABLES_SCOPE_DENIED", message: "Acceso restringido", requestId: nil), APIError.missingAccessToken] {
+            let api = ScopedPayablesTestClient(); let m = model(api)
+            await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded)
+            api.failure = error; await m.refresh()
+            XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.isAccessDenied); XCTAssertTrue(m.payables.isEmpty)
+            XCTAssertNil(m.snapshotAsOf); XCTAssertNil(m.nextCursor); XCTAssertNil(m.referenceWarning)
+        }
+    }
+    func testSuspensionClearsRowsAndForcesFreshReadOnResume() async {
+        let api = ScopedPayablesTestClient(); let m = model(api)
+        await m.resumeScopedRead(contextAvailable: true); m.suspendScopedRead()
+        XCTAssertTrue(m.payables.isEmpty); XCTAssertNil(m.snapshotAsOf)
+        await m.refresh(); XCTAssertEqual(api.requests.count, 1)
+        await m.resumeScopedRead(contextAvailable: true); XCTAssertEqual(api.requests.count, 2); XCTAssertTrue(m.hasLoaded)
+    }
+    func testLateResponseCannotRepopulateAfterSuspension() async {
+        let api = ScopedPayablesTestClient(); let barrier = ScopedPayablesBarrier(); api.barrier = barrier
+        let m = model(api); let task = Task { await m.resumeScopedRead(contextAvailable: true) }
+        await barrier.waitUntilStarted(); m.suspendScopedRead(); await barrier.release(); await task.value
+        XCTAssertTrue(m.payables.isEmpty); XCTAssertFalse(m.hasLoaded)
+    }
+    func testLateResponseCannotOverrideChangedFilters() async {
+        let api = ScopedPayablesTestClient(); let barrier = ScopedPayablesBarrier(); api.barrier = barrier
+        let m = model(api); let task = Task { await m.resumeScopedRead(contextAvailable: true) }
+        await barrier.waitUntilStarted(); m.currency = "EUR"; await barrier.release(); await task.value
+        XCTAssertTrue(m.payables.isEmpty); XCTAssertFalse(m.hasLoaded)
+    }
+    func testPaginationPinsSnapshotAndFilterChangesDropCursor() async throws {
+        let api = ScopedPayablesTestClient()
+        api.response = scopedPayableTestPage((0..<50).map { scopedPayableTestRow(id: "pay_\($0)") })
+        api.response["hasMore"] = true; api.response["nextCursor"] = "next_cursor"
+        let m = model(api); await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasMore); let last = try XCTUnwrap(m.payables.last)
+        api.response = scopedPayableTestPage([scopedPayableTestRow(id: "pay_50")])
+        await m.loadNextPageIfNeeded(currentPayable: last)
+        XCTAssertEqual(m.payables.count, 51); XCTAssertFalse(m.hasMore)
+        XCTAssertEqual(api.requests.last?.query["asOf"], "2026-10-26")
+        XCTAssertEqual(api.requests.last?.query["cursor"], "next_cursor")
+        m.currency = "EUR"; XCTAssertTrue(m.payables.isEmpty); XCTAssertNil(m.nextCursor)
+    }
+    func testScopedFilterMismatchAndChangedSnapshotAreRejected() async {
+        for kind in ["currency", "snapshot"] {
+            let api = ScopedPayablesTestClient(); let m = model(api)
+            if kind == "currency" { m.currency = "EUR" } else { m.asOf = "2026-10-25" }
+            await m.resumeScopedRead(contextAvailable: true)
+            XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.payables.isEmpty)
+        }
+    }
+}
+
+func scopedPayableTestRow(id: String = "payable") -> [String: Any] {
+    ["id":id, "branchId":"branch", "supplierId":"supplier", "sourceType":"SUPPLIER_DOCUMENT", "sourceId":"document", "currency":"USD",
+     "originalAmount":["amount":"10.000000", "currency":"USD"], "paidAmount":["amount":"0", "currency":"USD"],
+     "balance":["amount":"10", "currency":"USD"], "dueDate":"2026-10-01", "settlementStatus":"OPEN", "effectiveStatus":"OVERDUE",
+     "allocationIds":[] as [String], "createdAt":"2026-10-01T00:00:00.123456Z", "createdBy":"system",
+     "updatedAt":"2026-10-01T00:00:00.123456Z", "updatedBy":"system", "version":1]
+}
+func scopedPayableTestPage(_ rows: [[String: Any]] = [scopedPayableTestRow()]) -> [String: Any] {
+    ["payables":rows, "nextCursor":NSNull(), "hasMore":false, "asOf":"2026-10-26"]
+}
+actor ScopedPayablesBarrier {
+    private var started = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var pending: CheckedContinuation<Void, Never>?
+    func waitUntilStarted() async { if started { return }; await withCheckedContinuation { waiter = $0 } }
+    func hold() async { await withCheckedContinuation { pending = $0; started = true; waiter?.resume(); waiter = nil } }
+    func release() { pending?.resume(); pending = nil }
+}
+@MainActor
+final class ScopedPayablesTestClient: APIClient, @unchecked Sendable {
+    struct Read {
+        let method: HTTPMethod, path: String, query: [String:String], headers: [String:String], body: Data?, requiresAuth: Bool, retry: Bool
+    }
+    var response = scopedPayableTestPage()
+    var failure: Error?
+    var barrier: ScopedPayablesBarrier?
+    var requests: [Read] = []
+    func send<Response: Decodable>(_ request: APIRequest<Response>) async throws -> Response {
+        requests.append(Read(method: request.method, path: request.path, query: Dictionary(uniqueKeysWithValues: request.queryItems.map { ($0.name, $0.value ?? "") }),
+            headers: request.headers, body: request.body, requiresAuth: request.requiresAuth, retry: request.allowsAutomaticRetry))
+        guard request.path == BusinessProcurementRoutes.payables, request.method == .get else { throw APIError.invalidURL }
+        if let barrier { await barrier.hold() }
+        if let failure { throw failure }
+        return try JSONDecoder.nexoDefault.decode(Response.self, from: JSONSerialization.data(withJSONObject: response))
+    }
+}

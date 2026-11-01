@@ -32,7 +32,7 @@ class RetryingAPIClient: APIDataClient, @unchecked Sendable {
             } catch {
                 lastError = error
 
-                guard policy.shouldRetry(error: error, attempt: attempt) else {
+                guard request.allowsAutomaticRetry, policy.shouldRetry(error: error, attempt: attempt) else {
                     throw error
                 }
 
@@ -62,7 +62,7 @@ class RetryingAPIClient: APIDataClient, @unchecked Sendable {
             } catch {
                 lastError = error
 
-                guard policy.shouldRetry(error: error, attempt: attempt) else {
+                guard request.allowsAutomaticRetry, policy.shouldRetry(error: error, attempt: attempt) else {
                     throw error
                 }
 

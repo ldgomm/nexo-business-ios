@@ -1,13 +1,30 @@
-//
-//  BusinessOperationsHubView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 6/9/26.
-//
-
 import SwiftUI
 
 struct BusinessOperationsHubView: View {
+    let context: BusinessContextResponse
+    let operationalSelection: BusinessOperationalSelection
+    let repository: any BusinessOperationsRepository
+
+    private struct PresentationIdentity: Hashable {
+        let organization: String
+        let selectedOrganization: String
+        let branch: String
+        let activity: String
+        let actor: String
+        let modules: [String]
+        let permissions: [String]
+    }
+    var body: some View {
+        let access = BusinessOperationsContextResolver.access(context)
+        BusinessOperationsContentView(context: context, operationalSelection: operationalSelection, repository: repository)
+            .id(PresentationIdentity(organization: context.organization.id,
+                selectedOrganization: operationalSelection.organizationId, branch: operationalSelection.branchId,
+                activity: operationalSelection.activityId, actor: context.user.id,
+                modules: access.activeModules.sorted(), permissions: access.effectivePermissions.sorted()))
+    }
+}
+
+private struct BusinessOperationsContentView: View {
     private let access: BusinessOperationsAccessContext
     @State private var viewModel: BusinessOperationsViewModel
 
@@ -21,7 +38,8 @@ struct BusinessOperationsHubView: View {
         self._viewModel = State(
             initialValue: BusinessOperationsViewModel(
                 scope: BusinessOperationsScope(
-                    organizationId: context.organization.id,
+                    organizationId: operationalSelection.organizationId == context.organization.id && !context.user.id.isEmpty
+                        ? context.organization.id : "",
                     branchId: operationalSelection.branchId,
                     activityId: operationalSelection.activityId
                 ),
@@ -43,12 +61,21 @@ struct BusinessOperationsHubView: View {
                 } actions: {
                     Button("Reintentar") { Task { await viewModel.load() } }
                 }
+            } else if !viewModel.hasAuthorizedRead {
+                ContentUnavailableView {
+                    Label("Actualiza las operaciones", systemImage: "arrow.clockwise")
+                } description: {
+                    Text("Actualiza los datos para continuar.")
+                } actions: {
+                    Button("Actualizar") { Task { await viewModel.load() } }
+                }
             } else {
                 operationsList
             }
         }
         .navigationTitle("Operaciones compartidas")
         .task { await viewModel.load() }
+        .onDisappear { viewModel.clearSensitiveProjections() }
     }
 
     private var operationsList: some View {
@@ -145,10 +172,7 @@ struct BusinessOperationsHubView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(
-                    viewModel.activeResourceIds.contains(item.id)
-                    || !BusinessOperationsAccessPolicy.canExecute(action, module: item.module, context: access)
-                )
+                .disabled(!viewModel.canSubmit(action, for: item))
             }
         }
         .padding(.vertical, 4)

@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 6/9/26.
 //
-
 import Foundation
 
 enum BusinessReportsAccessError: Error, Equatable, Sendable {
@@ -60,6 +59,12 @@ enum BusinessReportsAccessError: Error, Equatable, Sendable {
         case .unsafeExportFormula:
             return BusinessReportFailure(category: .authorisation, code: "reports.export.formula_unsafe", message: "Backend formula-safety approval required")
         case .backendRejected(let status):
+            if status == 401 {
+                return BusinessReportFailure(category: .authentication, code: "reports.authentication.required", message: "Sesión requerida.")
+            }
+            if status == 403 {
+                return BusinessReportFailure(category: .authorisation, code: "reports.permission.denied", message: "Acceso restringido.")
+            }
             return BusinessReportFailure(category: .backend, code: "reports.backend.rejected", message: "Backend rejected request with status \(status)", retryable: status >= 500)
         case .malformedResponse:
             return BusinessReportFailure(category: .decoding, code: "reports.response.malformed", message: "Malformed reporting response")

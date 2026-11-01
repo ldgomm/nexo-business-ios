@@ -1,53 +1,39 @@
-//
-//  DailyFinanceViewModel.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 6/9/26.
-//
-
-import Combine
 import Foundation
 
 @MainActor
-final class DailyFinanceViewModel: ObservableObject {
-    @Published private(set) var state: BusinessReportLoadState<BusinessReportSnapshot> = .idle
-
+final class DailyFinanceViewModel: BusinessReportPresentation<BusinessReportSnapshot> {
     private let repository: any BusinessReportsRepository
+    private var currentDate: String?
+    private let policy = BusinessReportAccessPolicy()
 
-    init(repository: any BusinessReportsRepository) {
+    init(repository: any BusinessReportsRepository, accessBoundary: BusinessReportReadBoundary? = nil) {
         self.repository = repository
+        super.init(accessBoundary: accessBoundary)
     }
+
+    var currentSnapshot: BusinessReportSnapshot? { currentValue }
 
     func load(businessDate: String, context: BusinessReportSecurityContext) async {
-        let previous = currentSnapshot
-        state = .loading
+        let date = businessDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = accessBoundary.matches(context) && currentDate == date ? currentSnapshot : nil
+        guard let ticket = begin(.daily(date), context: context) else { return }
+        currentDate = date
+        defer { finish(ticket) }
         do {
-            let snapshot = try await repository.fetchDailyFinance(businessDate: businessDate, context: context)
+            try policy.authoriseRead(context: context)
+            guard !date.isEmpty else { throw BusinessReportsAccessError.invalidIdentifier }
+            let snapshot = try await repository.fetchDailyFinance(businessDate: date, context: context)
+            guard isCurrent(ticket) else { return }
+            guard snapshot.parameters["business_date"] == date else { throw BusinessReportsAccessError.staleSecurityRevision }
             if snapshot.lines.isEmpty && snapshot.metrics.isEmpty {
-                state = .empty
+                publish(.empty, ticket: ticket)
             } else if snapshot.partial {
-                state = .partial(snapshot, missingSections: snapshot.missingSections)
+                publish(.partial(snapshot, missingSections: snapshot.missingSections), ticket: ticket)
             } else if snapshot.stale {
-                state = .stale(snapshot, reason: "backend-marked-stale")
+                publish(.stale(snapshot, reason: "La fuente indica que este informe necesita actualizarse."), ticket: ticket)
             } else {
-                state = .loaded(snapshot)
+                publish(.loaded(snapshot), ticket: ticket)
             }
-        } catch {
-            let failure = BusinessReportFailure.presentation(from: error)
-            if let previous {
-                state = .stale(previous, reason: failure.message)
-            } else {
-                state = .failed(failure)
-            }
-        }
-    }
-
-    var currentSnapshot: BusinessReportSnapshot? {
-        switch state {
-        case .loaded(let snapshot), .stale(let snapshot, _), .partial(let snapshot, _):
-            return snapshot
-        case .idle, .loading, .empty, .failed:
-            return nil
-        }
+        } catch { fail(error, ticket: ticket, previous: previous) }
     }
 }

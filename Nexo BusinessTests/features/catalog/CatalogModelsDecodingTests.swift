@@ -257,3 +257,81 @@ class CatalogModelsDecodingTests: XCTestCase {
     }
 
 }
+
+
+final class BusinessCatalogReadBindingTests: XCTestCase {
+    private func row() -> [String: Any] {
+        ["id": "i", "organizationId": "org", "branchId": "branch", "activityId": "activity", "name": "Servicio", "localName": "Servicio",
+         "searchableText": "servicio prueba", "sku": "SKU", "status": "draft", "type": "service", "updatedAt": "2026-10-25T01:02:03.123456Z",
+         "price": ["amount": "12.340000000000001", "currency": "USD"], "localPrice": ["amount": "12.340000000000001", "currency": "USD"]]
+    }
+    private func envelope(_ rows: [[String: Any]]) -> [String: Any] {
+        ["items": rows, "products": rows, "total": rows.count, "hasMore": false, "currency": "USD"]
+    }
+    private func bound(_ body: [String: Any], query: String = "", status: String? = "all", limit: Int = 100) throws -> Bool {
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let p = try JSONDecoder().decode(BusinessProductsResponse.self, from: data)
+        let c = try JSONDecoder().decode(CatalogSearchResponse.self, from: data)
+        let expected = p.isBoundCatalogRead(organizationId: "org", branchId: "branch", activityId: "activity", query: query, status: status, limit: limit)
+        XCTAssertEqual(expected, c.isBoundCatalogRead(organizationId: "org", branchId: "branch", activityId: "activity", query: query, status: status, limit: limit))
+        return expected
+    }
+    func testBothEnvelopesAcceptSelectedAndActivitySharedRows() throws {
+        XCTAssertTrue(try bound(envelope([row()])))
+        var shared = row(); shared["id"] = "shared"; shared["branchId"] = NSNull()
+        XCTAssertTrue(try bound(envelope([row(), shared])))
+    }
+    func testEmptyReadRequiresExplicitCountsAndBothAliases() throws {
+        XCTAssertTrue(try bound(envelope([])))
+        for key in ["total", "hasMore", "items", "products", "currency"] {
+            var body = envelope([]); body.removeValue(forKey: key); XCTAssertFalse(try bound(body))
+        }
+    }
+    func testDuplicateIDsAndAliasDifferencesFail() throws {
+        XCTAssertFalse(try bound(envelope([row(), row()])))
+        var body = envelope([row()]); body["products"] = [] as [[String: Any]]; XCTAssertFalse(try bound(body))
+        var changed = row(); changed["canSell"] = true; body["products"] = [changed]; XCTAssertFalse(try bound(body))
+    }
+    func testFilteredTotalsAndHasMoreAreStrict() throws {
+        for (total, more) in [(-1, false), (0, false), (2, false), (1, true)] {
+            var body = envelope([row()]); body["total"] = total; body["hasMore"] = more; XCTAssertFalse(try bound(body))
+        }
+        var body = envelope([row()]); body["total"] = 2; body["hasMore"] = true
+        XCTAssertTrue(try bound(body, limit: 1)); XCTAssertFalse(try bound(body, limit: 2))
+    }
+    func testForeignOrganizationBranchAndActivityFail() throws {
+        for key in ["organizationId", "branchId", "activityId"] {
+            var r = row(); r[key] = "foreign"; XCTAssertFalse(try bound(envelope([r])))
+        }
+    }
+    func testMissingBranchIsNotEquivalentToExplicitSharedBranch() throws {
+        var r = row(); r.removeValue(forKey: "branchId"); XCTAssertFalse(try bound(envelope([r])))
+    }
+    func testPricePrecisionAliasesAndCurrenciesAreNotCoerced() throws {
+        for price: [String: Any] in [["amount": "12.34", "currency": "USD"], ["amount": "oops", "currency": "USD"],
+            ["amount": "-12.34", "currency": "USD"], ["amount": "12.340000000000001", "currency": "EUR"],
+            ["amount": 12.34, "currency": "USD"], ["amount": "1e2", "currency": "USD"]] {
+            var r = row(); r["localPrice"] = price; XCTAssertFalse(try bound(envelope([r])))
+        }
+    }
+    func testLiteralSearchAndStatusMustMatchRows() throws {
+        XCTAssertTrue(try bound(envelope([row()]), query: "  PRUEBA  ", status: "disabled"))
+        XCTAssertFalse(try bound(envelope([row()]), query: "%")); XCTAssertFalse(try bound(envelope([row()]), status: "active"))
+        var r = row(); r["status"] = "active"; XCTAssertTrue(try bound(envelope([r]), status: "active"))
+        XCTAssertFalse(try bound(envelope([r]), status: "disabled"))
+    }
+    func testUnknownTypesStatesAndInvalidDatesFail() throws {
+        for (key, value) in [("type", "unknown"), ("status", "unknown"), ("updatedAt", "2026-99-99"), ("id", " "), ("name", " ")] {
+            var r = row(); r[key] = value; XCTAssertFalse(try bound(envelope([r])))
+        }
+    }
+    func testWholeSecondAndFractionalISO8601Accepted() throws {
+        for date in ["2026-10-25T01:02:03Z", "2026-10-25T01:02:03.123456Z"] {
+            var r = row(); r["updatedAt"] = date; XCTAssertTrue(try bound(envelope([r])))
+        }
+    }
+    func testConstructedLegacyResponsesDoNotInventBinding() {
+        XCTAssertNil(BusinessProductsResponse(products: []).readBinding)
+        XCTAssertNil(CatalogSearchResponse(items: []).readBinding)
+    }
+}

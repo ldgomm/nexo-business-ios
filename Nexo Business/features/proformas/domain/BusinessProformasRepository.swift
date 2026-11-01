@@ -8,6 +8,7 @@
 import Foundation
 
 protocol BusinessProformasRepository: Sendable {
+    @MainActor var commandOutcomeStore: SaleCommandOutcomeStore? { get }
     func listProformas(
         organizationId: String,
         branchId: String,
@@ -85,6 +86,10 @@ protocol BusinessProformasRepository: Sendable {
         organizationId: String,
         proformaId: String
     ) async throws -> BusinessProformaDownloadedDocument
+}
+
+extension BusinessProformasRepository {
+    @MainActor var commandOutcomeStore: SaleCommandOutcomeStore? { nil }
 }
 
 class PreviewBusinessProformasRepository: BusinessProformasRepository, @unchecked Sendable {

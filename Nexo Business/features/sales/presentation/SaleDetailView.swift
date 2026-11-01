@@ -4,11 +4,18 @@
 //
 //  Created by José Ruiz on 16/6/26.
 //
-
 import SwiftUI
 
 struct SaleDetailView: View {
     @State private var viewModel: SaleDetailViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var childGeneration: UInt64?
+    @State private var shouldShowCustomer = false
+    @State private var preparedCustomer: BusinessCustomer?
+    @State private var preparedCustomerDependencies: Customer360Dependencies?
+    @State private var shouldShowElectronicDetail = false
+    @State private var preparedElectronicDetail: BusinessElectronicDocumentDetailViewModel?
+    @State private var preparedElectronicContext: SaleDetailViewModel.SaleElectronicDetailContext?
     private let customersRepository: CustomersRepository
     private let catalogRepository: CatalogRepository?
     private let contextRepository: BusinessContextRepository?
@@ -20,6 +27,10 @@ struct SaleDetailView: View {
     private let documentsRepository: BusinessDocumentsRepository
     private let onSaleUpdated: (BusinessSale) -> Void
 
+    @State private var preparedDocumentsViewModel: BusinessDocumentsViewModel?
+    @State private var preparedDocumentsContext: SaleDetailViewModel.SaleDocumentsContext?
+    @State private var shouldShowDocuments = false
+    @State private var preparedPaymentContext: SaleDetailViewModel.SalePaymentContext?
     @State private var preparedPaymentViewModel: PaymentRegisterViewModel?
     @State private var shouldShowPaymentRegister = false
     @State private var isPreparingPaymentNavigation = false
@@ -43,7 +54,7 @@ struct SaleDetailView: View {
         documentsRepository: BusinessDocumentsRepository,
         onSaleUpdated: @escaping (BusinessSale) -> Void = { _ in }
     ) {
-        self._viewModel = State(initialValue: viewModel)
+        self._viewModel = State(initialValue: viewModel.makeNativeReadModel())
         self.customersRepository = customersRepository
         self.catalogRepository = catalogRepository
         self.contextRepository = contextRepository
@@ -59,11 +70,17 @@ struct SaleDetailView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                if viewModel.sale == nil, viewModel.isLoading || !viewModel.hasAttemptedLoad {
+                if !viewModel.isAccessDenied, viewModel.sale == nil, viewModel.isLoading || !viewModel.hasAttemptedLoad {
                     SaleDetailLoadingCard()
                 }
 
-                if let sale = viewModel.sale {
+                if viewModel.isAccessDenied {
+                    ContentUnavailableView(
+                        "Acceso restringido",
+                        systemImage: "lock.fill",
+                        description: Text(BusinessReadAccessState.restrictedMessage)
+                    )
+                } else if let sale = viewModel.sale {
                     messagesSection
                     heroSection(sale)
                     customerSection(sale)
@@ -73,7 +90,9 @@ struct SaleDetailView: View {
                     electronicDocumentSection(sale)
                     actionsSection
                 } else if !viewModel.isLoading, viewModel.hasAttemptedLoad {
-                    SaleDetailEmptyState()
+                    messagesSection
+                    ContentUnavailableView("Venta sin verificar", systemImage: "arrow.clockwise",
+                        description: Text("Actualiza para consultar esta venta."))
                 }
             }
             .padding(.horizontal, 16)
@@ -83,14 +102,36 @@ struct SaleDetailView: View {
         .background(Color(.systemGroupedBackground))
         .nexoKeyboardDismissable()
         .navigationDestination(isPresented: $shouldShowPaymentRegister) {
-            if let preparedPaymentViewModel {
-                PaymentRegisterView(
-                    viewModel: preparedPaymentViewModel,
-                    customersRepository: customersRepository,
-                    onSaleUpdated: { updatedSale in
-                        viewModel.applySaleUpdate(updatedSale)
-                    }
-                )
+            if let preparedPaymentViewModel, let context = preparedPaymentContext,
+               viewModel.salePaymentContextIsCurrent(context) {
+                PaymentRegisterView(viewModel: preparedPaymentViewModel, customersRepository: customersRepository)
+            } else {
+                PaymentNavigationUnavailableView()
+            }
+        }
+        .navigationDestination(isPresented: $shouldShowDocuments) {
+            if let preparedDocumentsViewModel, let context = preparedDocumentsContext,
+               viewModel.saleDocumentsContextIsCurrent(context) {
+                BusinessDocumentsRouteView(viewModel: preparedDocumentsViewModel)
+            }
+        }
+        .navigationDestination(isPresented: $shouldShowCustomer) {
+            if let customer = preparedCustomer, let dependencies = preparedCustomerDependencies,
+               let generation = childGeneration, viewModel.canPresentResult(from: generation) {
+                Customer360RouteView(customer: customer, dependencies: dependencies,
+                    isContextCurrent: { viewModel.canPresentResult(from: generation) },
+                    onAccessDenied: { error in
+                        guard viewModel.canPresentResult(from: generation) else { return }
+                        _ = viewModel.recordAccessFailure(error)
+                    })
+            }
+        }
+        .navigationDestination(isPresented: $shouldShowElectronicDetail) {
+            if let preparedElectronicDetail, let context = preparedElectronicContext,
+               viewModel.saleElectronicDetailContextIsCurrent(context) {
+                BusinessElectronicDocumentDetailView(viewModel: preparedElectronicDetail,
+                    customer360Dependencies: customer360Dependencies(for: context.sale),
+                    customersRepository: customersRepository)
             }
         }
         .navigationDestination(item: $editSaleRoute) { route in
@@ -118,22 +159,88 @@ struct SaleDetailView: View {
         .sheet(item: $documentShareFile) { file in
             BusinessDocumentShareSheet(items: [file.localURL])
         }
-        .task {
-            if viewModel.shouldLoadOnAppear {
-                await viewModel.load()
-            }
+        .task { await viewModel.resume() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await viewModel.resume() } }
+            else { viewModel.suspend() }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onDisappear {
+            if !hasPresentedChild { viewModel.suspend() }
+        }
+        .onChange(of: hasPresentedChild) { _, presented in
+            if !presented { finishChildNavigation() }
+        }
+        .onChange(of: editSaleRoute) { previous, current in
+            guard current == nil, let context = previous?.context else { return }
+            Task { await viewModel.finishSaleEdit(context) }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            childGeneration = nil
+            shouldShowCustomer = false
+            preparedCustomer = nil
+            preparedCustomerDependencies = nil
+            shouldShowElectronicDetail = false
+            preparedElectronicDetail = nil
+            preparedElectronicContext = nil
+            shouldShowDocuments = false
+            preparedDocumentsViewModel = nil
+            preparedDocumentsContext = nil
+            shouldShowPaymentRegister = false
+            preparedPaymentViewModel = nil
+            preparedPaymentContext = nil
+            editSaleRoute = nil
+            paymentPreparationMessage = nil
+            isPreparingPaymentNavigation = false
+            documentPreviewFile = nil
+            documentShareFile = nil
+            documentFileActionInFlight = nil
+            documentFileMessage = nil
         }
         .onChange(of: viewModel.sale) { _, sale in
             if let sale {
                 onSaleUpdated(sale)
             }
         }
+        .onChange(of: shouldShowElectronicDetail) { _, isPresented in
+            guard !isPresented else { return }
+            let context = preparedElectronicContext
+            preparedElectronicDetail = nil
+            preparedElectronicContext = nil
+            if let context { Task { await viewModel.finishSaleElectronicDetail(context) } }
+        }
+        .onChange(of: shouldShowDocuments) { _, isPresented in
+            guard !isPresented else { return }
+            let context = preparedDocumentsContext
+            preparedDocumentsViewModel = nil
+            preparedDocumentsContext = nil
+            if let context { Task { await viewModel.finishSaleDocuments(context) } }
+        }
         .onChange(of: shouldShowPaymentRegister) { _, isPresented in
             if !isPresented {
+                let context = preparedPaymentContext
                 preparedPaymentViewModel = nil
+                preparedPaymentContext = nil
                 paymentPreparationMessage = nil
+                if let context { Task { await viewModel.finishSalePayment(context) } }
             }
         }
+    }
+
+    private var hasPresentedChild: Bool {
+        shouldShowPaymentRegister || shouldShowDocuments || editSaleRoute != nil
+            || shouldShowCustomer || shouldShowElectronicDetail
+            || documentPreviewFile != nil || documentShareFile != nil
+    }
+    private func finishChildNavigation() {
+        guard let generation = childGeneration else { return }
+        childGeneration = nil
+        preparedCustomer = nil
+        preparedCustomerDependencies = nil
+        preparedElectronicDetail = nil
+        Task { await viewModel.finishChild(generation: generation) }
     }
 
     private func heroSection(_ sale: BusinessSale) -> some View {
@@ -160,8 +267,12 @@ struct SaleDetailView: View {
                         SaleDetailMetaRow(title: customer.identificationType.displayName, value: customer.identificationNumber)
                     }
 
-                    NavigationLink {
-                        Customer360RouteView(customer: customer, dependencies: dependencies)
+                    Button {
+                        guard viewModel.isCurrentSale(sale), !hasPresentedChild else { return }
+                        childGeneration = viewModel.accessGeneration
+                        preparedCustomer = customer
+                        preparedCustomerDependencies = dependencies
+                        shouldShowCustomer = true
                     } label: {
                         Customer360NavigationLabel(
                             title: "Ver cliente",
@@ -333,6 +444,10 @@ struct SaleDetailView: View {
 
     @ViewBuilder
     private var messagesSection: some View {
+        if let message = viewModel.commandOutcomeMessage {
+            SaleDetailMessageBanner(message: message, systemImage: "clock.badge.exclamationmark", tint: .orange)
+        }
+
         if let message = BusinessDocumentTextSanitizer.sanitizedMessage(viewModel.errorMessage) {
             SaleDetailMessageBanner(message: message, systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
@@ -350,18 +465,14 @@ struct SaleDetailView: View {
     private func electronicDocumentActions(_ document: BusinessDocument) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if viewModel.canViewElectronicDocumentDetail(document) {
-                NavigationLink {
-                    BusinessElectronicDocumentDetailView(
-                        viewModel: BusinessElectronicDocumentDetailViewModel(
-                            organizationId: viewModel.organizationId,
-                            documentId: document.documentId,
-                            effectivePermissions: viewModel.effectivePermissions,
-                            documentsRepository: documentsRepository,
-                            onDocumentMutated: { await viewModel.refresh() }
-                        ),
-                        customer360Dependencies: viewModel.sale.flatMap { customer360Dependencies(for: $0) },
-                        customersRepository: customersRepository
-                    )
+                Button {
+                    guard viewModel.canViewElectronicDocumentDetail(document), !hasPresentedChild else { return }
+                    guard let model = viewModel.makeElectronicDocumentDetailViewModel(
+                        for: document, documentsRepository: documentsRepository),
+                        let context = viewModel.activeSaleElectronicDetailContext else { return }
+                    preparedElectronicDetail = model
+                    preparedElectronicContext = context
+                    shouldShowElectronicDetail = true
                 } label: {
                     SaleDetailNavigationActionLabel(
                         title: "Ver factura",
@@ -546,19 +657,12 @@ struct SaleDetailView: View {
                             tint: .secondary
                         )
                     } else if viewModel.canNavigateToDocuments(for: sale) {
-                        NavigationLink {
-                            BusinessDocumentsRouteView(
-                                organizationId: viewModel.organizationId,
-                                sale: sale,
-                                effectivePermissions: viewModel.effectivePermissions,
-                                branchId: sale.branchId,
-                                activityId: sale.activityId,
-                                revisions: viewModel.revisions,
-                                documentsRepository: documentsRepository,
-                                onSaleUpdated: { updatedSale in
-                                    viewModel.applySaleUpdate(updatedSale)
-                                }
-                            )
+                        Button {
+                            guard let model = viewModel.makeBusinessDocumentsViewModel(documentsRepository: documentsRepository),
+                                  let context = viewModel.activeSaleDocumentsContext else { return }
+                            preparedDocumentsContext = context
+                            preparedDocumentsViewModel = model
+                            shouldShowDocuments = true
                         } label: {
                             SaleDetailNavigationActionLabel(
                                 title: viewModel.documentActionTitle(for: sale),
@@ -631,7 +735,8 @@ struct SaleDetailView: View {
     private func editSaleCartRouteView(_ route: SaleDetailEditRoute) -> some View {
         let sale = route.sale
 
-        if let catalogRepository,
+        if viewModel.saleEditContextIsCurrent(route.context),
+           let catalogRepository,
            let activityId = sale.activityId {
             SaleCartView(
                 viewModel: SaleCartViewModel(
@@ -655,9 +760,8 @@ struct SaleDetailView: View {
                 salesHistoryRepository: salesHistoryRepository,
                 receivablesRepository: receivablesRepository,
                 documentsRepository: documentsRepository,
-                onSaleUpdated: { updatedSale in
-                    viewModel.applySaleUpdate(updatedSale)
-                }
+                isCashContextCurrent: { viewModel.saleEditContextIsCurrent(route.context) },
+                isCatalogContextCurrent: { viewModel.saleEditContextIsCurrent(route.context) }
             )
         } else {
             SaleDetailEmptyState()
@@ -669,7 +773,10 @@ struct SaleDetailView: View {
         guard catalogRepository != nil, sale.activityId != nil else { return }
 
         NexoKeyboard.dismiss()
-        editSaleRoute = SaleDetailEditRoute(sale: sale)
+        guard viewModel.isCurrentSale(sale), !hasPresentedChild,
+              let context = viewModel.beginSaleEdit(for: sale) else { return }
+        childGeneration = nil
+        editSaleRoute = SaleDetailEditRoute(context: context)
     }
 
     private func customer360Dependencies(for sale: BusinessSale) -> Customer360Dependencies? {
@@ -686,7 +793,8 @@ struct SaleDetailView: View {
             cashRepository: cashRepository,
             paymentsRepository: paymentsRepository,
             receivablesRepository: receivablesRepository,
-            documentsRepository: documentsRepository
+            documentsRepository: documentsRepository,
+            customersRepository: customersRepository
         )
     }
 
@@ -695,52 +803,37 @@ struct SaleDetailView: View {
     }
 
     private func prepareElectronicDocumentFile(_ document: BusinessDocument, action: SaleDetailDocumentFileAction) {
-        guard documentFileActionInFlight == nil else { return }
+        guard !viewModel.isAccessDenied, documentFileActionInFlight == nil else { return }
         guard let repository = fileDownloadingRepository else {
             documentFileMessage = "La descarga de archivos no está disponible en esta versión. Abre el detalle del comprobante para revisar su estado."
             return
         }
 
+        let generation = viewModel.accessGeneration
         documentFileActionInFlight = action
         documentFileMessage = nil
 
         Task {
-            do {
-                let file: BusinessDocumentDownloadedFile
+            guard viewModel.canPresentResult(from: generation) else { return }
+            let file = await viewModel.prepareElectronicDocumentFile(
+                document,
+                xml: action == .previewXml || action == .shareXml,
+                repository: repository
+            )
+            await MainActor.run {
+                guard viewModel.canPresentResult(from: generation) else { return }
+                documentFileActionInFlight = nil
+                guard let file else {
+                    documentFileMessage = viewModel.errorMessage
+                    return
+                }
                 switch action {
-                case .previewRide, .shareRide:
-                    file = try await repository.downloadElectronicDocumentRideFile(
-                        organizationId: viewModel.organizationId,
-                        documentId: document.documentId
-                    )
-                case .previewXml, .shareXml:
-                    file = try await repository.downloadElectronicDocumentXmlFile(
-                        organizationId: viewModel.organizationId,
-                        documentId: document.documentId,
-                        authorizedOnly: viewModel.electronicDocumentXmlAuthorizedOnly(document)
-                    )
+                case .previewRide, .previewXml:
+                    documentPreviewFile = file
+                case .shareRide, .shareXml:
+                    documentShareFile = file
                 }
-
-                await MainActor.run {
-                    documentFileActionInFlight = nil
-                    switch action {
-                    case .previewRide, .previewXml:
-                        documentPreviewFile = file
-                    case .shareRide, .shareXml:
-                        documentShareFile = file
-                    }
-                    documentFileMessage = file.preparedSummaryText
-                }
-            } catch let error as APIError {
-                await MainActor.run {
-                    documentFileActionInFlight = nil
-                    documentFileMessage = error.userMessage
-                }
-            } catch {
-                await MainActor.run {
-                    documentFileActionInFlight = nil
-                    documentFileMessage = error.localizedDescription
-                }
+                documentFileMessage = file.preparedSummaryText
             }
         }
     }
@@ -756,7 +849,7 @@ struct SaleDetailView: View {
     }
 
     private func preparePaymentNavigation(for sale: BusinessSale) {
-        guard !isPreparingPaymentNavigation else { return }
+        guard viewModel.isCurrentSale(sale), !hasPresentedChild, !isPreparingPaymentNavigation else { return }
 
         guard SaleStatusPresentation.canCollect(status: sale.status) else {
             paymentPreparationMessage = SaleStatusPresentation.requiresConfirmationBeforeCollection(status: sale.status)
@@ -779,22 +872,17 @@ struct SaleDetailView: View {
         isPreparingPaymentNavigation = true
         paymentPreparationMessage = nil
 
-        preparedPaymentViewModel = PaymentRegisterViewModel(
-            organizationId: viewModel.organizationId,
-            branchId: branchId,
-            sale: sale,
-            effectivePermissions: viewModel.effectivePermissions,
+        childGeneration = viewModel.accessGeneration
+        preparedPaymentViewModel = viewModel.makePaymentRegisterViewModel(
             cashRepository: cashRepository,
             paymentsRepository: paymentsRepository,
             receivablesRepository: receivablesRepository,
-            documentsRepository: documentsRepository,
-            salesRepository: viewModel.salesRepositoryForPaymentReadiness,
-            activityId: sale.activityId,
-            revisions: viewModel.revisions
+            documentsRepository: documentsRepository
         )
 
         isPreparingPaymentNavigation = false
-        shouldShowPaymentRegister = true
+        preparedPaymentContext = viewModel.activeSalePaymentContext
+        shouldShowPaymentRegister = preparedPaymentViewModel != nil && preparedPaymentContext != nil
     }
 
     private func paymentExplanation(for sale: BusinessSale) -> String {
@@ -885,13 +973,9 @@ private enum SaleDetailDocumentFileAction: Equatable {
 }
 
 private struct SaleDetailEditRoute: Hashable, Identifiable {
-    let id: String
-    let sale: BusinessSale
-
-    init(sale: BusinessSale) {
-        self.id = sale.id
-        self.sale = sale
-    }
+    let context: SaleDetailViewModel.SaleEditContext
+    var id: UUID { context.id }
+    var sale: BusinessSale { context.sale }
 
     static func == (lhs: SaleDetailEditRoute, rhs: SaleDetailEditRoute) -> Bool {
         lhs.id == rhs.id

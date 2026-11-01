@@ -432,3 +432,185 @@ private class CapturingDocumentsAPIClient: APIDataClient, @unchecked Sendable {
         return dataResponse
     }
 }
+
+@MainActor
+private final class ScopedElectronicAPIClient: APIClient, @unchecked Sendable {
+    struct Request {
+        let path: String;let query: [URLQueryItem];let headers: [String:String];let body: Data?;let retry: Bool;let auth: Bool
+    }
+    var reply: [String:Any]
+    var error: APIError?
+    var requests: [Request] = []
+    init(_ reply: [String:Any]) { self.reply=reply }
+    func send<Response: Decodable>(_ request: APIRequest<Response>) async throws -> Response {
+        XCTAssertEqual(request.method,.get)
+        requests.append(Request(path:request.path,query:request.queryItems,headers:request.headers,body:request.body,retry:request.allowsAutomaticRetry,auth:request.requiresAuth))
+        if let error {throw error}
+        return try JSONDecoder.nexoDefault.decode(Response.self,from:JSONSerialization.data(withJSONObject:reply))
+    }
+}
+
+@MainActor
+final class BusinessScopedElectronicDocumentsRepositoryTests: XCTestCase {
+    func testListUsesExplicitScopeSaleLimitAndNeverRetries() async throws {
+        let api=ScopedElectronicAPIClient(ScopedElectronicFixture.page());let repo=BusinessDocumentsAPIRepository(apiClient:api)
+        _ = try await repo.listScopedElectronicDocuments(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",limit:7)
+        let r=try XCTUnwrap(api.requests.first);XCTAssertEqual(api.requests.count,1)
+        XCTAssertEqual(r.path,"/api/v1/business/electronic-documents")
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues:r.query.map{($0.name,$0.value ?? "")}),["branchId":"br1","activityId":"act1","saleId":"sale1","limit":"7"])
+        XCTAssertEqual(r.headers,[BusinessHeaders.organizationId:"org1",BusinessHeaders.branchId:"br1",BusinessHeaders.activityId:"act1","Cache-Control":"no-cache"])
+        XCTAssertNil(r.body);XCTAssertFalse(r.retry);XCTAssertTrue(r.auth)
+    }
+    func testDetailPinsIdentifierSaleAndScopeWithoutArtifactRequest() async throws {
+        let api=ScopedElectronicAPIClient(ScopedElectronicFixture.detail());let repo=BusinessDocumentsAPIRepository(apiClient:api)
+        _ = try await repo.scopedElectronicDocument(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",documentId:"ed1")
+        let r=try XCTUnwrap(api.requests.first);XCTAssertEqual(api.requests.count,1)
+        XCTAssertEqual(r.path,"/api/v1/business/electronic-documents/ed1")
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues:r.query.map{($0.name,$0.value ?? "")}),["branchId":"br1","activityId":"act1","saleId":"sale1"])
+        XCTAssertEqual(r.headers[BusinessHeaders.branchId],"br1");XCTAssertEqual(r.headers[BusinessHeaders.activityId],"act1")
+        XCTAssertEqual(r.headers["Cache-Control"],"no-cache");XCTAssertNil(r.body);XCTAssertFalse(r.retry);XCTAssertTrue(r.auth)
+    }
+    func testInvalidScopeAndLimitNeverReachTransport() async {
+        let api=ScopedElectronicAPIClient(ScopedElectronicFixture.page());let repo=BusinessDocumentsAPIRepository(apiClient:api)
+        for (org,branch,activity,sale,limit) in [("","br1","act1",nil as String?,7),("org1"," ","act1",nil,7),("org1","br1","a\nb",nil,7),("org1","br1","act1","",7),("org1","br1","act1",nil,0),("org1","br1","act1",nil,251)] {
+            do {_ = try await repo.listScopedElectronicDocuments(organizationId:org,branchId:branch,activityId:activity,saleId:sale,limit:limit);XCTFail()}catch {XCTAssertEqual(error as? APIError,.invalidURL)}
+        };XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testDetailIdentifierCannotInjectPathQueryOrFragment() async {
+        let api=ScopedElectronicAPIClient(ScopedElectronicFixture.detail());let repo=BusinessDocumentsAPIRepository(apiClient:api)
+        for id in ["","a/b","a?x","a#x","a%2Fb","a b",String(repeating:"x",count:129)] {
+            do {_ = try await repo.scopedElectronicDocument(organizationId:"org1",branchId:"br1",activityId:"act1",documentId:id);XCTFail()}catch{XCTAssertEqual(error as? APIError,.invalidURL)}
+        };XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testResponseWithForeignScopeNeverEscapesRepository() async {
+        for key in ["organizationId","branchId","activityId","saleId"] {
+            let api=ScopedElectronicAPIClient(ScopedElectronicFixture.page([ScopedElectronicFixture.row([key:"other"])]));let repo=BusinessDocumentsAPIRepository(apiClient:api)
+            do {_ = try await repo.listScopedElectronicDocuments(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1");XCTFail(key)}catch{XCTAssertTrue(error is APIError)}
+        }
+    }
+    func testDetailWithDifferentIdentifierIsRejected() async {
+        let api=ScopedElectronicAPIClient(ScopedElectronicFixture.detail(ScopedElectronicFixture.row(["id":"ed2","documentId":"ed2"])));let repo=BusinessDocumentsAPIRepository(apiClient:api)
+        do {_ = try await repo.scopedElectronicDocument(organizationId:"org1",branchId:"br1",activityId:"act1",documentId:"ed1");XCTFail()}catch{XCTAssertTrue(error is APIError)}
+    }
+    func testDenialsPropagateWithoutFallbackOrRetry() async {
+        for code in [401,403] {
+            let api=ScopedElectronicAPIClient([:]);let error=APIError.server(statusCode:code,code:"ELECTRONIC_DOCUMENTS_SCOPE_DENIED",message:"Denied",requestId:nil);api.error=error
+            let repo=BusinessDocumentsAPIRepository(apiClient:api)
+            do {_ = try await repo.listScopedElectronicDocuments(organizationId:"org1",branchId:"br1",activityId:"act1");XCTFail()}catch{XCTAssertEqual(error as? APIError,api.error)}
+            do {_ = try await repo.scopedElectronicDocument(organizationId:"org1",branchId:"br1",activityId:"act1",documentId:"ed1");XCTFail()}catch{XCTAssertEqual(error as? APIError,api.error)}
+            XCTAssertEqual(api.requests.count,2)
+        }
+    }
+    func testRepeatedListCallsAlwaysReachHTTP() async throws {
+        let api=ScopedElectronicAPIClient(ScopedElectronicFixture.page([]));let repo=BusinessDocumentsAPIRepository(apiClient:api)
+        for _ in 0..<2 {_ = try await repo.listScopedElectronicDocuments(organizationId:"org1",branchId:"br1",activityId:"act1")}
+        XCTAssertEqual(api.requests.count,2)
+    }
+}
+
+@MainActor
+private final class ControlledElectronicRepository: BusinessElectronicDocumentsScopedReadRepository {
+    var page: BusinessScopedElectronicDocumentsResponse
+    var detail: BusinessScopedElectronicDocumentDetail
+    var error: APIError?
+    var lists=0, details=0
+    var holdNext=false
+    private var started=false
+    private var waiter: CheckedContinuation<Void,Never>?
+    private var pending: CheckedContinuation<Void,Never>?
+    init() throws {
+        page=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,ScopedElectronicFixture.page())
+        detail=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self,ScopedElectronicFixture.detail())
+    }
+    func waitUntilStarted() async {if started{return};await withCheckedContinuation{waiter=$0}}
+    func release() {pending?.resume();pending=nil}
+    private func hold() async {if holdNext {holdNext=false;await withCheckedContinuation{pending=$0;started=true;waiter?.resume();waiter=nil}}}
+    func listScopedElectronicDocuments(organizationId:String,branchId:String,activityId:String,saleId:String?,limit:Int) async throws -> BusinessScopedElectronicDocumentsResponse {
+        lists+=1;let result=page;let failure=error;await hold();if let failure{throw failure};return result
+    }
+    func scopedElectronicDocument(organizationId:String,branchId:String,activityId:String,saleId:String?,documentId:String) async throws -> BusinessScopedElectronicDocumentDetail {
+        details+=1;let result=detail;let failure=error;await hold();if let failure{throw failure};return result
+    }
+}
+
+@MainActor
+final class BusinessScopedElectronicDocumentsLifetimeTests: XCTestCase {
+    private func list(_ r:ControlledElectronicRepository,available:Bool=true,current:@escaping ()->Bool={true},surface:@escaping ()->Bool={true}) -> BusinessScopedElectronicDocumentsViewModel {
+        BusinessScopedElectronicDocumentsViewModel(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",repository:r,readAvailable:available,isContextCurrent:current,isSurfaceActive:surface)
+    }
+    private func detail(_ r:ControlledElectronicRepository,available:Bool=true,current:@escaping ()->Bool={true},surface:@escaping ()->Bool={true}) -> BusinessScopedElectronicDocumentDetailViewModel {
+        BusinessScopedElectronicDocumentDetailViewModel(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",documentId:"ed1",repository:r,readAvailable:available,isContextCurrent:current,isSurfaceActive:surface)
+    }
+    func testSuccessfulListAndDetailPublishOnlyScopedReadData() async throws {
+        let r=try ControlledElectronicRepository();let l=list(r),d=detail(r);await l.resume();await d.resume()
+        XCTAssertEqual(l.documents.map(\.id),["ed1"]);XCTAssertEqual(d.document?.id,"ed1");XCTAssertTrue(l.hasAuthorizedRead);XCTAssertTrue(d.hasAuthorizedRead)
+    }
+    func testMissingReadAvailabilityPreventsBothRequests() async throws {
+        let r=try ControlledElectronicRepository();let l=list(r,available:false),d=detail(r,available:false);await l.resume();await d.resume()
+        XCTAssertEqual(r.lists+r.details,0);XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document)
+    }
+    func testListAndDetailDenialRemovePreviouslyPublishedData() async throws {
+        for status in [401,403] {
+            let r=try ControlledElectronicRepository();let l=list(r),d=detail(r);await l.resume();await d.resume()
+            r.error = .server(statusCode:status,code:"ELECTRONIC_DOCUMENTS_SCOPE_DENIED",message:"Denied",requestId:nil)
+            await l.load();await d.load();XCTAssertTrue(l.isAccessDenied);XCTAssertTrue(d.isAccessDenied)
+            XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document);XCTAssertFalse(l.hasAuthorizedRead);XCTAssertFalse(d.hasAuthorizedRead)
+        }
+    }
+    func testContextChangeHidesBothViewsSynchronouslyAndInvalidationIsPermanent() async throws {
+        var current=true;let r=try ControlledElectronicRepository();let l=list(r,current:{current}),d=detail(r,current:{current})
+        await l.resume();await d.resume();current=false;XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document)
+        l.invalidateContext();d.invalidateContext();current=true;await l.resume();await d.resume()
+        XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document);XCTAssertEqual(r.lists+r.details,2)
+    }
+    func testSurfaceSuspensionHidesAndClearsBothViews() async throws {
+        var active=true;let r=try ControlledElectronicRepository();let l=list(r,surface:{active}),d=detail(r,surface:{active})
+        await l.resume();await d.resume();active=false;XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document)
+        l.suspend();d.suspend();active=true;XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document)
+        await l.resume();await d.resume();XCTAssertEqual(r.lists+r.details,4)
+    }
+    func testListReloadClearsRowsBeforeHTTPCompletes() async throws {
+        let r=try ControlledElectronicRepository();let l=list(r);await l.resume();r.holdNext=true
+        let task=Task{await l.load()};await r.waitUntilStarted();XCTAssertTrue(l.documents.isEmpty);XCTAssertTrue(l.isLoading)
+        r.release();await task.value;XCTAssertEqual(l.documents.count,1)
+    }
+    func testDetailReloadClearsPayloadBeforeHTTPCompletes() async throws {
+        let r=try ControlledElectronicRepository();let d=detail(r);await d.resume();r.holdNext=true
+        let task=Task{await d.load()};await r.waitUntilStarted();XCTAssertNil(d.document);XCTAssertTrue(d.isLoading)
+        r.release();await task.value;XCTAssertNotNil(d.document)
+    }
+    func testInFlightListCannotRepopulateAfterSuspension() async throws {
+        let r=try ControlledElectronicRepository();let l=list(r);r.holdNext=true
+        let task=Task{await l.resume()};await r.waitUntilStarted();l.suspend();r.release();await task.value
+        XCTAssertTrue(l.documents.isEmpty);XCTAssertFalse(l.hasAuthorizedRead)
+    }
+    func testInFlightDetailCannotRepopulateAfterContextInvalidation() async throws {
+        let r=try ControlledElectronicRepository();let d=detail(r);r.holdNext=true
+        let task=Task{await d.resume()};await r.waitUntilStarted();d.invalidateContext();r.release();await task.value
+        XCTAssertNil(d.document);XCTAssertFalse(d.hasAuthorizedRead)
+    }
+    func testCancelledListAndDetailNeverPublishHeldResponse() async throws {
+        let r=try ControlledElectronicRepository();let l=list(r);r.holdNext=true
+        let task=Task{await l.resume()};await r.waitUntilStarted();task.cancel();r.release();await task.value;XCTAssertTrue(l.documents.isEmpty)
+        let rd=try ControlledElectronicRepository();let d=detail(rd);rd.holdNext=true
+        let other=Task{await d.resume()};await rd.waitUntilStarted();other.cancel();rd.release();await other.value;XCTAssertNil(d.document)
+    }
+    func testOldListCompletionCannotReplaceNewResult() async throws {
+        let r=try ControlledElectronicRepository();let l=list(r);r.holdNext=true
+        let old=Task{await l.resume()};await r.waitUntilStarted()
+        r.page=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,ScopedElectronicFixture.page([]));await l.load()
+        r.release();await old.value;XCTAssertTrue(l.documents.isEmpty);XCTAssertTrue(l.hasAuthorizedRead);XCTAssertEqual(l.total,0)
+    }
+    func testOldDetailCompletionCannotRestoreDataAfterNewDenial() async throws {
+        let r=try ControlledElectronicRepository();let d=detail(r);r.holdNext=true
+        let old=Task{await d.resume()};await r.waitUntilStarted();r.error = .server(statusCode:403,code:"DENIED",message:"Denied",requestId:nil)
+        await d.load();r.release();await old.value;XCTAssertNil(d.document);XCTAssertTrue(d.isAccessDenied)
+    }
+    func testMalformedScopedRepositoryDataCannotPublishEvenWithSuccessfulTransport() async throws {
+        let r=try ControlledElectronicRepository()
+        r.page=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,ScopedElectronicFixture.page([ScopedElectronicFixture.row(["branchId":"other"])]))
+        r.detail=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self,ScopedElectronicFixture.detail(ScopedElectronicFixture.row(["id":"other","documentId":"other"])))
+        let l=list(r),d=detail(r);await l.resume();await d.resume();XCTAssertTrue(l.documents.isEmpty);XCTAssertNil(d.document)
+        XCTAssertNotNil(l.errorMessage);XCTAssertNotNil(d.errorMessage)
+    }
+}

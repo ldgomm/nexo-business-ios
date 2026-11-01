@@ -4,11 +4,11 @@
 //
 //  Created by José Ruiz on 21/6/26.
 //
-
 import Foundation
 import XCTest
 @testable import Nexo_Business
 
+@MainActor
 final class WorkforceAttendanceLeaveJourneyTests: XCTestCase {
     func testAuthorisedSelfServiceDestinationsRequireCapabilityAndPermissionTogether() {
         let context = BusinessWorkforceAccessContext(

@@ -4,22 +4,26 @@
 //
 //  Created by José Ruiz on 29/7/26.
 //
-
 import SwiftUI
 
 struct BusinessFinanceControlSurfaceView: View {
-    @Bindable private var viewModel: BusinessFinanceControlViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewModel: BusinessFinanceControlViewModel
+    private let requestedScope: BusinessFinanceControlScope
+    private let requestedPermissions: Set<String>
 
     init(
         scope: BusinessFinanceControlScope,
         effectivePermissions: Set<String>,
         repository: any BusinessFinanceControlRepository
     ) {
-        self.viewModel = BusinessFinanceControlViewModel(
+        self.requestedScope = scope
+        self.requestedPermissions = effectivePermissions
+        self._viewModel = State(initialValue: BusinessFinanceControlViewModel(
             scope: scope,
             effectivePermissions: effectivePermissions,
             repository: repository
-        )
+        ))
     }
 
     var body: some View {
@@ -27,7 +31,9 @@ struct BusinessFinanceControlSurfaceView: View {
             LazyVStack(spacing: 12) {
                 hero
 
-                if viewModel.isLoading, viewModel.snapshot == nil {
+                if !viewModel.matchesContext(scope: requestedScope, effectivePermissions: requestedPermissions) {
+                    unavailableCard
+                } else if viewModel.isLoading, viewModel.snapshot == nil {
                     loadingCard
                 } else if let snapshot = viewModel.snapshot {
                     safeStatusCard(snapshot)
@@ -46,11 +52,60 @@ struct BusinessFinanceControlSurfaceView: View {
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("Control financiero")
         .navigationBarTitleDisplayMode(.large)
-        .refreshable {
-            await viewModel.load()
+        .navigationDestination(for: BusinessFinanceControlDestination.self) { route in
+            destination(route)
         }
-        .task {
-            await viewModel.loadIfNeeded()
+        .refreshable { await refresh() }
+        .task { await refresh() }
+        .onChange(of: requestedScope) { _, _ in
+            synchronizeContext()
+            Task { await refresh() }
+        }
+        .onChange(of: requestedPermissions) { _, _ in
+            synchronizeContext()
+            Task { await refresh() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { viewModel.conceal() }
+            if phase == .active { Task { await refresh() } }
+        }
+    }
+
+    private func synchronizeContext() {
+        viewModel.updateContext(scope: requestedScope, effectivePermissions: requestedPermissions)
+    }
+
+    private func refresh() async {
+        synchronizeContext()
+        await viewModel.load()
+    }
+
+    @ViewBuilder
+    private func destination(_ route: BusinessFinanceControlDestination) -> some View {
+        switch route {
+        case let .movement(id, contextID):
+            BusinessFinanceMovementDetailView(viewModel: viewModel, contextID: contextID, movementId: id)
+        case let .surface(surface, contextID):
+            switch surface {
+            case .configuration:
+                BusinessFinanceControlReadView(viewModel: viewModel, surface: .configuration, contextID: contextID) { snapshot in
+                    configurationCard(snapshot)
+                }
+            case .movements:
+                BusinessFinanceMovementListView(viewModel: viewModel, contextID: contextID)
+            case .receivablesAndPayables:
+                BusinessFinanceOpenItemsView(viewModel: viewModel, contextID: contextID)
+            case .cashAndBank:
+                BusinessFinanceCashBankView(viewModel: viewModel, contextID: contextID)
+            case .historicalImport:
+                BusinessFinanceHistoricalImportView(viewModel: viewModel, contextID: contextID)
+            case .reconciliation:
+                BusinessFinanceReconciliationView(viewModel: viewModel, contextID: contextID)
+            case .coverageAndCutover:
+                BusinessFinanceCoverageView(viewModel: viewModel, contextID: contextID)
+            case .unresolvedItems:
+                BusinessFinanceUnresolvedItemsView(viewModel: viewModel, contextID: contextID)
+            }
         }
     }
 
@@ -115,24 +170,25 @@ struct BusinessFinanceControlSurfaceView: View {
 
     private var unavailableCard: some View {
         BusinessFinanceControlSectionCard(
-            title: "Datos todavía no disponibles",
-            subtitle: "La pantalla falla de forma cerrada y no inventa valores.",
+            title: viewModel.isAccessDenied ? "Acceso restringido" : "Datos todavía no disponibles",
+            subtitle: "Actualiza para consultar la información autorizada.",
             systemImage: "lock.shield"
         ) {
             BusinessFinanceControlNotice(
-                title: "Conexión segura pendiente",
+                title: viewModel.isAccessDenied ? "Permisos por verificar" : "Consulta pendiente",
                 message: viewModel.errorMessage ?? "No se recibió una respuesta financiera válida.",
                 systemImage: "info.circle",
                 tint: .secondary
             )
 
             Button {
-                Task { await viewModel.load() }
+                Task { await refresh() }
             } label: {
                 Label("Reintentar", systemImage: "arrow.clockwise")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .disabled(!viewModel.canViewSurface)
         }
     }
 
@@ -205,11 +261,7 @@ struct BusinessFinanceControlSurfaceView: View {
         ) {
             VStack(spacing: 10) {
                 if viewModel.canView(.movements) {
-                    NavigationLink {
-                        BusinessFinanceMovementListView(
-                            snapshot: snapshot
-                        )
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.movements, viewModel.contextID)) {
                         destinationRow(
                             title: "Movimientos de dinero",
                             subtitle: "\(snapshot.movements.count) movimientos",
@@ -219,11 +271,7 @@ struct BusinessFinanceControlSurfaceView: View {
                 }
 
                 if viewModel.canView(.receivablesAndPayables) {
-                    NavigationLink {
-                        BusinessFinanceOpenItemsView(
-                            snapshot: snapshot
-                        )
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.receivablesAndPayables, viewModel.contextID)) {
                         destinationRow(
                             title: "Por cobrar y por pagar",
                             subtitle: "\(snapshot.openItems.count) partidas abiertas",
@@ -233,11 +281,7 @@ struct BusinessFinanceControlSurfaceView: View {
                 }
 
                 if viewModel.canView(.cashAndBank) {
-                    NavigationLink {
-                        BusinessFinanceCashBankView(
-                            snapshot: snapshot
-                        )
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.cashAndBank, viewModel.contextID)) {
                         destinationRow(
                             title: "Caja y bancos",
                             subtitle: "\(snapshot.cashAndBank.count) cuentas",
@@ -247,13 +291,7 @@ struct BusinessFinanceControlSurfaceView: View {
                 }
 
                 if viewModel.canView(.historicalImport) {
-                    NavigationLink {
-                        BusinessFinanceHistoricalImportView(
-                            snapshot: snapshot,
-                            canUpload: viewModel.allows(.uploadHistoricalImport),
-                            canPreview: viewModel.allows(.previewHistoricalImport)
-                        )
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.historicalImport, viewModel.contextID)) {
                         destinationRow(
                             title: "Importación histórica",
                             subtitle: "\(snapshot.historicalImports.count) lotes",
@@ -263,12 +301,7 @@ struct BusinessFinanceControlSurfaceView: View {
                 }
 
                 if viewModel.canView(.reconciliation) {
-                    NavigationLink {
-                        BusinessFinanceReconciliationView(
-                            snapshot: snapshot,
-                            canReview: viewModel.allows(.reviewReconciliation)
-                        )
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.reconciliation, viewModel.contextID)) {
                         destinationRow(
                             title: "Conciliación",
                             subtitle: snapshot.reconciliation.status,
@@ -278,9 +311,7 @@ struct BusinessFinanceControlSurfaceView: View {
                 }
 
                 if viewModel.canView(.coverageAndCutover) {
-                    NavigationLink {
-                        BusinessFinanceCoverageView(snapshot: snapshot)
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.coverageAndCutover, viewModel.contextID)) {
                         destinationRow(
                             title: "Cobertura y cutover",
                             subtitle: snapshot.coverage.status,
@@ -290,9 +321,7 @@ struct BusinessFinanceControlSurfaceView: View {
                 }
 
                 if viewModel.canView(.unresolvedItems) {
-                    NavigationLink {
-                        BusinessFinanceUnresolvedItemsView(snapshot: snapshot)
-                    } label: {
+                    NavigationLink(value: BusinessFinanceControlDestination.surface(.unresolvedItems, viewModel.contextID)) {
                         destinationRow(
                             title: "Pendientes por resolver",
                             subtitle: "\(snapshot.unresolvedItems.count) elementos",

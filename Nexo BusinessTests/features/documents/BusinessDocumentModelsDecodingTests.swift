@@ -380,3 +380,206 @@ class BusinessDocumentModelsDecodingTests: XCTestCase {
     }
 
 }
+
+
+final class BusinessScopedDocumentsDecodingTests: XCTestCase {
+    private func row() -> [String: Any] {
+        ["id": "doc", "saleId": "sale", "organizationId": "org", "branchId": "branch", "activityId": "activity",
+         "type": "internal_ticket", "status": "issued", "number": NSNull(), "accessKey": NSNull(), "createdAt": "2026-10-25T16:01:02.123456Z"]
+    }
+    private func decode(_ rows: [[String: Any]], total: Any? = nil, more: Any = false) throws -> BusinessScopedDocumentsResponse {
+        try JSONDecoder.nexoDefault.decode(BusinessScopedDocumentsResponse.self, from: JSONSerialization.data(withJSONObject:
+            ["documents": rows, "total": total ?? rows.count, "hasMore": more]))
+    }
+    func testExactPageBindsOrganizationBranchActivityAndOptionalSale() throws {
+        let page = try decode([row()])
+        XCTAssertTrue(page.matches(organizationId: "org", branchId: "branch", activityId: "activity", saleId: "sale", limit: 250))
+        for (o,b,a,s) in [("other","branch","activity","sale"),("org","other","activity","sale"),
+            ("org","branch","other","sale"),("org","branch","activity","other")] {
+            XCTAssertFalse(page.matches(organizationId: o, branchId: b, activityId: a, saleId: s, limit: 250))
+        }
+        XCTAssertEqual(page.documents[0].displayNumber, "Ticket interno")
+        XCTAssertEqual(page.documents[0].statusTitle, "Emitido")
+    }
+    func testNullNumberAndAccessKeyAllowedButKeysRequired() throws {
+        XCTAssertNoThrow(try decode([row()]))
+        for key in ["number", "accessKey"] {
+            var r = row(); r.removeValue(forKey: key); XCTAssertThrowsError(try decode([r]))
+            r = row(); r[key] = 42; XCTAssertThrowsError(try decode([r]))
+        }
+    }
+    func testEveryIdentityAndMetadataFieldIsRequiredAndTyped() {
+        for key in ["id", "saleId", "organizationId", "branchId", "activityId", "type", "status", "createdAt"] {
+            var r = row(); r.removeValue(forKey: key); XCTAssertThrowsError(try decode([r]), key)
+            let invalid: [Any] = [NSNull(), "", "   ", 42, true]
+            for value in invalid {
+                r = row(); r[key] = value; XCTAssertThrowsError(try decode([r]), key)
+            }
+        }
+    }
+    func testBlankControlAndOversizedIdentityRejected() {
+        for key in ["id", "saleId", "organizationId", "branchId", "activityId"] {
+            for value in [" id", "a b", "a\nb", "a\u{0000}b", String(repeating: "x", count: 129)] {
+                var r = row(); r[key] = value; XCTAssertThrowsError(try decode([r]))
+            }
+        }
+    }
+    func testFractionalAndWholeISO8601DatesAcceptedWithoutFallback() throws {
+        for value in ["2026-10-25T16:01:02Z", "2026-10-25T16:01:02.123Z", "2026-10-25T16:01:02.123456Z",
+                      "2026-10-25T11:01:02.123456-05:00"] {
+            var r = row(); r["createdAt"] = value
+            XCTAssertEqual(try decode([r]).documents[0].createdAt, BusinessDocumentsReadContract.timestamp(value))
+        }
+        for value in ["yesterday", "2026-10-25", "2026-10-25T16:01:02", "2026-10-25T16:01:02Z trailing", "2026-99-99T16:01:02Z"] {
+            var r = row(); r["createdAt"] = value; XCTAssertThrowsError(try decode([r]))
+        }
+    }
+    func testDuplicateDocumentsAndInconsistentPaginationRejected() throws {
+        XCTAssertThrowsError(try decode([row(), row()]))
+        let invalid: [(Any, Any)] = [(-1,false),(0,false),(2,false),(1,true),("1",false),(true,false),(1,"false")]
+        for (total, more) in invalid {
+            XCTAssertThrowsError(try decode([row()], total: total, more: more))
+        }
+        let page = try decode([row()], total: 2, more: true)
+        XCTAssertTrue(page.matches(organizationId: "org", branchId: "branch", activityId: "activity", saleId: nil, limit: 1))
+        XCTAssertFalse(page.matches(organizationId: "org", branchId: "branch", activityId: "activity", saleId: nil, limit: 250))
+    }
+    func testEmptyAndCappedPagesAreHonestAboutTotal() throws {
+        let empty = try decode([])
+        XCTAssertTrue(empty.matches(organizationId: "org", branchId: "branch", activityId: "activity", saleId: nil, limit: 250))
+        let rows = (0..<250).map { i -> [String: Any] in var r = row(); r["id"] = "doc-\(i)"; return r }
+        let capped = try decode(rows, total: 251, more: true)
+        XCTAssertEqual(capped.documents.count, 250); XCTAssertEqual(capped.total, 251); XCTAssertTrue(capped.hasMore)
+        XCTAssertTrue(capped.matches(organizationId: "org", branchId: "branch", activityId: "activity", saleId: nil, limit: 250))
+    }
+    func testLegacyAliasesMissingPaginationAndUnexpectedPayloadCannotProveRead() {
+        let invalid: [[String: Any]] = [["items": [row()], "total": 1, "hasMore": false], ["documents": [row()]],
+            ["documents": [row()], "total": 1, "hasMore": false, "permissions": ["*"]],
+            ["documents": NSNull(), "total": 0, "hasMore": false]]
+        for raw in invalid {
+            XCTAssertThrowsError(try JSONDecoder.nexoDefault.decode(BusinessScopedDocumentsResponse.self,
+                from: JSONSerialization.data(withJSONObject: raw)))
+        }
+        var r = row(); r["availableActions"] = ["download"]; XCTAssertThrowsError(try decode([r]))
+    }
+}
+
+@MainActor
+enum ScopedElectronicFixture {
+    static func row(_ changes: [String: Any] = [:]) -> [String: Any] {
+        var value: [String: Any] = ["id":"ed1", "documentId":"ed1", "organizationId":"org1", "branchId":"br1", "activityId":"act1", "saleId":"sale1",
+            "documentType":"electronic_invoice", "type":"electronic_invoice", "displayNumber":"001-001-000000001", "number":"001-001-000000001",
+            "accessKey":String(repeating:"1",count:49), "claveAcceso":String(repeating:"1",count:49), "authorizationNumber":NSNull(), "numeroAutorizacion":NSNull(),
+            "customerName":"Cliente de prueba", "customer":"Cliente de prueba", "customerIdentification":"0000000000", "customerEmail":NSNull(),
+            "total":"12.340000", "grandTotal":"12.340000", "currency":"USD", "status":"draft", "sriStatus":"draft", "environment":"test",
+            "issueDate":"2026-10-26T01:02:03.123456Z", "issuedAt":"2026-10-26T01:02:03.123456Z", "updatedAt":"2026-10-26T01:02:03.123456Z",
+            "authorizedAt":NSNull(), "hasRide":false, "hasXml":false, "emailSentAt":NSNull(), "lastErrorMessage":NSNull(), "emailStatus":NSNull(),
+            "availableActions":[], "lastErrorSummary":NSNull(), "retrySummary":NSNull(), "operationalFlags":[]]
+        value.merge(changes) { _, new in new }; return value
+    }
+    static func page(_ rows: [[String: Any]]? = nil, total: Int? = nil, hasMore: Bool = false) -> [String: Any] {
+        let rows = rows ?? [row()]; return ["documents":rows, "total":total ?? rows.count, "hasMore":hasMore]
+    }
+    static func detail(_ row: [String: Any]? = nil) -> [String: Any] {
+        let row = row ?? self.row()
+        let names: Set<String> = ["id", "documentId", "organizationId", "branchId", "activityId", "saleId", "documentType", "displayNumber", "accessKey", "authorizationNumber",
+            "customerName", "customerIdentification", "customerEmail", "total", "currency", "status", "sriStatus", "environment", "issueDate", "authorizedAt", "updatedAt"]
+        var value = row.filter { names.contains($0.key) }; value["summary"] = row
+        value["artifacts"] = ["ride":NSNull(), "signedXml":NSNull(), "authorizedXml":NSNull(), "xml":NSNull()]
+        value["email"] = ["recipient":NSNull(), "status":NSNull(), "sentAt":NSNull(), "lastError":NSNull(), "attempts":0]
+        value["sri"] = ["environment":row["environment"]!, "receptionStatus":NSNull(), "authorizationStatus":row["status"]!, "authorizationNumber":row["authorizationNumber"]!,
+            "accessKey":row["accessKey"]!, "receivedAt":NSNull(), "authorizedAt":NSNull(), "lastCheckedAt":NSNull(), "retryCount":0, "nextRetryAt":NSNull()]
+        value["timeline"] = []; value["errors"] = []; value["warnings"] = []
+        return ["document":value]
+    }
+    static func decode<T: Decodable>(_ type: T.Type, _ json: [String: Any]) throws -> T {
+        try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: json))
+    }
+}
+
+@MainActor
+final class BusinessScopedElectronicDocumentsDecodingTests: XCTestCase {
+    func testExactListAndDetailBindCanonicalContextAndDocument() throws {
+        let page = try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self, ScopedElectronicFixture.page())
+        XCTAssertTrue(page.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",limit:250))
+        let detail = try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self, ScopedElectronicFixture.detail())
+        XCTAssertTrue(detail.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",documentId:"ed1"))
+        XCTAssertFalse(detail.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:nil,documentId:"other"))
+        XCTAssertEqual(detail.summary.total,Decimal(string:"12.34"));XCTAssertEqual(detail.summary.formattedTotal,"12.34 USD")
+    }
+    func testEveryMissingAndExtraSummaryKeyFailsClosed() {
+        for key in ScopedElectronicFixture.row().keys {
+            var row = ScopedElectronicFixture.row();row.removeValue(forKey:key)
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,row),key)
+        }
+        XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,ScopedElectronicFixture.row(["pdfUrl":"private"])))
+    }
+    func testAliasesMustAgreeWithCanonicalValues() {
+        for key in ["documentId","type","number","claveAcceso","customer","sriStatus","grandTotal","issuedAt","numeroAutorizacion"] {
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,ScopedElectronicFixture.row([key:"wrong"])),key)
+        }
+    }
+    func testLifecycleReadCannotCarryActionsFilesOrDeliveryData() {
+        for (key,value) in [("hasRide",true as Any),("hasXml",true),("availableActions",["retry"]),("operationalFlags",["retry"]),
+            ("customerEmail","private@example.invalid"),("retrySummary",["count":1]),("lastErrorMessage","private")] {
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,ScopedElectronicFixture.row([key:value])),key)
+        }
+    }
+    func testIdentifiersAmountsAndFiscalMetadataAreTypedAndBounded() {
+        for (key,value) in [("branchId","" as Any),("activityId","a\nb"),("organizationId",String(repeating:"a",count:129)),("saleId",3),
+            ("total","-1"),("total","NaN"),("total",true),("total","1.0000001"),("currency","usd"),("environment","unknown"),
+            ("accessKey","123"),("displayNumber","bad"),("customerName","")] {
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,ScopedElectronicFixture.row([key:value])),key)
+        }
+    }
+    func testWholeFractionalAndOffsetDatesDecodeExactly() throws {
+        for date in ["2026-10-26T01:02:03Z","2026-10-26T01:02:03.123456Z","2026-10-25T20:02:03.123456-05:00"] {
+            let d = try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,ScopedElectronicFixture.row(["issueDate":date,"issuedAt":date,"updatedAt":date]))
+            XCTAssertEqual(d.issueDate,BusinessDocumentsReadContract.timestamp(date))
+        }
+        XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocument.self,ScopedElectronicFixture.row(["updatedAt":"invalid"])))
+    }
+    func testEmptyAndCappedPagesPreservePaginationWithoutInventingRows() throws {
+        let empty=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,ScopedElectronicFixture.page([]))
+        XCTAssertTrue(empty.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:nil,limit:250))
+        let capped=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,ScopedElectronicFixture.page(total:2,hasMore:true))
+        XCTAssertTrue(capped.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:nil,limit:1))
+        XCTAssertFalse(capped.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:nil,limit:250))
+    }
+    func testDuplicateRowsMissingCountsAndDishonestPaginationAreRejected() {
+        for json in [ScopedElectronicFixture.page([ScopedElectronicFixture.row(),ScopedElectronicFixture.row()]),ScopedElectronicFixture.page(total:0),
+            ScopedElectronicFixture.page(total:2),["documents":[]],["items":[],"total":0,"hasMore":false]] {
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,json))
+        }
+    }
+    func testForeignOrganizationBranchActivityOrSaleDoesNotMatchRequest() throws {
+        for key in ["organizationId","branchId","activityId","saleId"] {
+            let page=try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentsResponse.self,ScopedElectronicFixture.page([ScopedElectronicFixture.row([key:"other"])]))
+            XCTAssertFalse(page.matches(organizationId:"org1",branchId:"br1",activityId:"act1",saleId:"sale1",limit:250))
+        }
+    }
+    func testDetailRequiresEveryFieldAndAgreementWithItsSummary() {
+        let original=ScopedElectronicFixture.detail()["document"] as! [String:Any]
+        for key in original.keys {
+            var d=original;d.removeValue(forKey:key)
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self,["document":d]),key)
+        }
+        for key in ["id","organizationId","branchId","activityId","saleId","status","total","issueDate"] {
+            var d=original;d[key]="other"
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self,["document":d]),key)
+        }
+    }
+    func testDetailRejectsArtifactsDeliveryTimelineAndUnexpectedActions() {
+        for (key,value) in [("artifacts",["ride":"private"] as Any),("email",["recipient":"private"]),
+            ("timeline",["private"]),("availableActions",["issue"]),("warnings",["private"])] {
+            var d=ScopedElectronicFixture.detail()["document"] as! [String:Any];d[key]=value
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self,["document":d]),key)
+        }
+    }
+    func testDetailSriStateMustMatchSummaryWithoutRetryAuthority() {
+        for (key,value) in [("authorizationStatus","authorized" as Any),("environment","production"),("accessKey","wrong"),("retryCount",1),("lastCheckedAt","invalid")] {
+            var d=ScopedElectronicFixture.detail()["document"] as! [String:Any];var sri=d["sri"] as! [String:Any];sri[key]=value;d["sri"]=sri
+            XCTAssertThrowsError(try ScopedElectronicFixture.decode(BusinessScopedElectronicDocumentDetail.self,["document":d]),key)
+        }
+    }
+}

@@ -47,7 +47,7 @@ class BusinessSupplierPaymentsViewModelTests: XCTestCase {
         let client = QueuedSupplierPaymentsAPIClient(
             responses: [Self.firstPageJSON, Self.supplierEnvelopeJSON]
         )
-        let viewModel = makeListViewModel(client: client)
+        let viewModel = makeListViewModel(permissions: [BusinessProcurementPermission.supplierPaymentsView, BusinessProcurementPermission.supplierPaymentsSensitiveView, BusinessProcurementPermission.suppliersView], client: client)
         viewModel.statusFilter = .recorded
         viewModel.paymentFrom = " 2026-07-01 "
         viewModel.paymentTo = " 2026-07-31 "

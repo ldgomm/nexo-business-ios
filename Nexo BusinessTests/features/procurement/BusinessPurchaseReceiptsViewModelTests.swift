@@ -66,7 +66,7 @@ class BusinessPurchaseReceiptsViewModelTests: XCTestCase {
         XCTAssertEqual(request.queryDictionary["purchaseOrderId"], "po_1")
         XCTAssertEqual(request.queryDictionary["status"], "CONFIRMED")
         XCTAssertEqual(request.queryDictionary["receivedFrom"], "2026-07-01T00:00:00Z")
-        XCTAssertEqual(request.queryDictionary["receivedTo"], "2026-07-31T23:59:59Z")
+        XCTAssertEqual(request.queryDictionary["receivedTo"], "2026-07-31T23:59:59.999999Z")
         XCTAssertEqual(request.queryDictionary["limit"], "50")
         XCTAssertNil(request.queryDictionary["cursor"])
         XCTAssertEqual(client.capturedRequests.last?.path, BusinessProcurementRoutes.purchaseOrder("po_1"))
@@ -400,5 +400,159 @@ private class QueuedPurchaseReceiptsAPIClient: APIClient, @unchecked Sendable {
             throw APIError.emptyResponse
         }
         return try JSONDecoder.nexoDefault.decode(Response.self, from: responses.removeFirst())
+    }
+}
+
+@MainActor
+final class BusinessPurchaseReceiptsScopedNativeTests: XCTestCase {
+    private func model(_ api: ScopedPurchaseReadsTestClient, scope: String? = "branch", modules: Set<ModuleCode> = [.modulePurchases],
+                       permissions: Set<String> = []) -> BusinessPurchaseReceiptsViewModel {
+        BusinessPurchaseReceiptsViewModel(organizationId: "org", branchId: "branch", activeModules: modules,
+            effectivePermissions: permissions, repository: BusinessProcurementAPIRepository(apiClient: api), scopedReadBranchId: scope)
+    }
+    func testReadStartsOnlyWhileVisibleWithoutCommandAuthority() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api)
+        await m.loadIfNeeded(); XCTAssertTrue(api.requests.isEmpty)
+        await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasLoaded); XCTAssertEqual(m.purchaseReceipts.count, 1); XCTAssertFalse(m.canOpenDetail)
+        XCTAssertTrue(m.accessPolicy.effectivePermissions.isEmpty); XCTAssertEqual(api.requests.count, 1)
+        
+    }
+    func testReferencesAreNeverFetchedByScopedListEvenWithOtherPermissions() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts")
+        let m = model(api, permissions: [BusinessProcurementPermission.suppliersView, BusinessProcurementPermission.purchaseOrdersView])
+        await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasLoaded); XCTAssertEqual(api.requests.count, 1); XCTAssertEqual(api.requests.first?.path, BusinessProcurementRoutes.purchaseReceipts)
+    }
+    func testMissingModuleWrongScopeAndUnavailableContextDoNotRead() async {
+        for (scope, modules) in [("foreign", Set([ModuleCode.modulePurchases])), ("branch", Set<ModuleCode>())] {
+            let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api, scope: scope, modules: modules)
+            await m.resumeScopedRead(contextAvailable: true); XCTAssertFalse(m.canView); XCTAssertTrue(api.requests.isEmpty)
+        }
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api)
+        await m.resumeScopedRead(contextAvailable: false); await m.refresh(); XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testTransportBindsOrganizationBranchFiltersAndDisablesRetry() async throws {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api)
+        m.receivedFrom = "2026-10-26"; m.receivedTo = "2026-10-26"; m.statusFilter = .draft
+        await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded, m.errorMessage ?? "")
+        let r = try XCTUnwrap(api.requests.first)
+        XCTAssertEqual(r.method, .get); XCTAssertNil(r.body); XCTAssertTrue(r.requiresAuth); XCTAssertFalse(r.retry)
+        XCTAssertEqual(r.headers[BusinessHeaders.organizationId], "org"); XCTAssertEqual(r.headers[BusinessHeaders.branchId], "branch")
+        XCTAssertEqual(r.headers["Cache-Control"], "no-cache"); XCTAssertEqual(r.query, ["branchId":"branch", "limit":"50", "status":"DRAFT", "receivedFrom":"2026-10-26T00:00:00Z", "receivedTo":"2026-10-26T23:59:59.999999Z"])
+    }
+    func testInvalidRequestFiltersFailBeforeTransport() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let repo = BusinessProcurementAPIRepository(apiClient: api)
+        for f in [BusinessProcurementPurchaseReceiptFilters(branchId: "foreign"), .init(branchId: "branch", limit: 251),
+                  .init(branchId: "branch", cursor: "bad cursor"), .init(branchId: "branch", receivedFrom: "2026-02-30T00:00:00Z"), .init(branchId: "branch", receivedTo: "2026-01-01T24:00:00Z")] {
+            do { _ = try await repo.listScopedPurchaseReceipts(organizationId: "org", branchId: "branch", filters: f); XCTFail("Invalid request accepted") }
+            catch { XCTAssertEqual(error as? APIError, .invalidURL) }
+        }
+        XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testForeignBranchDuplicatesMalformedValuesAndInconsistentCursorAreRejected() async {
+        for kind in ["branch", "duplicate", "date", "cursor", "value"] {
+            let api = ScopedPurchaseReadsTestClient(kind: "receipts"); var row = scopedPurchaseReadRow("receipts")
+            if kind == "branch" { row["branchId"] = "foreign" }
+            if kind == "date" { row["receivedAt"] = "2026-02-30T00:00:00Z" }
+            if kind == "value" { row["warehouseId"] = "" }
+            api.response = scopedPurchaseReadPage("receipts", rows: kind == "duplicate" ? [row, row] : [row])
+            if kind == "cursor" { api.response["hasMore"] = true }
+            let m = model(api); await m.resumeScopedRead(contextAvailable: true)
+            XCTAssertFalse(m.hasLoaded, kind); XCTAssertTrue(m.purchaseReceipts.isEmpty, kind); XCTAssertNotNil(m.errorMessage, kind)
+        }
+    }
+    func testDenialRevocationAndMissingTokenClearVisibleRowsAndCursor() async {
+        for error in [APIError.server(statusCode: 401, code: "ACCESS_TOKEN_INVALID", message: "Acceso restringido", requestId: nil),
+            APIError.server(statusCode: 403, code: "PROCUREMENT_LIST_SCOPE_DENIED", message: "Acceso restringido", requestId: nil), APIError.missingAccessToken] {
+            let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api)
+            await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded)
+            api.failure = error; await m.refresh()
+            XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.isAccessDenied); XCTAssertTrue(m.purchaseReceipts.isEmpty)
+            XCTAssertNil(m.nextCursor); XCTAssertNil(m.referenceWarning)
+        }
+    }
+    func testSuspensionClearsAndResumeRequiresFreshRead() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api)
+        await m.resumeScopedRead(contextAvailable: true); m.suspendScopedRead()
+        XCTAssertTrue(m.purchaseReceipts.isEmpty); await m.refresh(); XCTAssertEqual(api.requests.count, 1)
+        await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded); XCTAssertEqual(api.requests.count, 2)
+    }
+    func testLateResponseCannotRestoreAfterSuspensionOrFilterChange() async {
+        for suspend in [true, false] {
+            let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let barrier = ScopedPayablesBarrier(); api.barrier = barrier
+            let m = model(api); let task = Task { await m.resumeScopedRead(contextAvailable: true) }
+            await barrier.waitUntilStarted()
+            if suspend { m.suspendScopedRead() } else { m.statusFilter = .confirmed }
+            await barrier.release(); await task.value
+            XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.purchaseReceipts.isEmpty)
+        }
+    }
+    func testPaginationUsesCursorAndDropsItWhenFiltersChange() async throws {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts")
+        api.response = scopedPurchaseReadPage("receipts", rows: (0..<50).map { scopedPurchaseReadRow("receipts", id: "row_\($0)") })
+        api.response["hasMore"] = true; api.response["nextCursor"] = "next_cursor"
+        let m = model(api); await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasMore)
+        let last = try XCTUnwrap(m.purchaseReceipts.last)
+        api.response = scopedPurchaseReadPage("receipts", rows: [scopedPurchaseReadRow("receipts", id: "row_50")])
+        await m.loadNextPageIfNeeded(currentReceipt: last)
+        XCTAssertEqual(m.purchaseReceipts.count, 51); XCTAssertEqual(api.requests.last?.query["cursor"], "next_cursor")
+        m.statusFilter = .confirmed
+        XCTAssertTrue(m.purchaseReceipts.isEmpty); XCTAssertNil(m.nextCursor)
+    }
+    func testRepeatedPageIsRejectedInsteadOfHidingPaginationDrift() async throws {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts")
+        api.response = scopedPurchaseReadPage("receipts", rows: (0..<50).map { scopedPurchaseReadRow("receipts", id: "row_\($0)") })
+        api.response["hasMore"] = true; api.response["nextCursor"] = "next_cursor"
+        let m = model(api); await m.resumeScopedRead(contextAvailable: true)
+        let last = try XCTUnwrap(m.purchaseReceipts.last)
+        api.response = scopedPurchaseReadPage("receipts", rows: [scopedPurchaseReadRow("receipts", id: "row_49")])
+        await m.loadNextPageIfNeeded(currentReceipt: last)
+        XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.purchaseReceipts.isEmpty); XCTAssertNotNil(m.errorMessage)
+    }
+    func testResponseOutsideRequestedFilterIsRejected() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "receipts"); let m = model(api)
+        m.statusFilter = .cancelled; await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.purchaseReceipts.isEmpty)
+    }
+}
+
+func scopedPurchaseReadRow(_ kind: String, id: String = "record") -> [String: Any] {
+    var row: [String: Any] = ["id":id, "branchId":"branch", "supplierId":"supplier", "status":"DRAFT", "version":1,
+        "lines":[], "attachmentIds":[], "createdAt":"2026-10-26T12:00:00.123456Z", "createdBy":"user",
+        "updatedAt":"2026-10-26T12:00:00.123456Z", "updatedBy":"user"]
+    if kind == "receipts" {
+        row.merge(["receiptNumber":"RCV-1", "warehouseId":"warehouse", "purchaseOrderId":"order",
+            "receivedAt":"2026-10-26T23:59:59.123456Z", "inventoryMovementIds":[]]) { _, value in value }
+    } else {
+        row.merge(["documentType":"SUPPLIER_INVOICE", "documentNumber":"A-1", "documentNumberNormalized":"a1",
+            "documentDate":"2026-10-26", "dueDate":"2026-10-27", "currency":"USD", "purchaseOrderIds":[],
+            "purchaseReceiptIds":[], "accountingStatus":"NOT_PREPARED"]) { _, value in value }
+        for field in ["subtotal", "discountTotal", "taxTotal", "total", "payableAmount"] { row[field] = ["amount":"10.123456", "currency":"USD"] }
+    }
+    return row
+}
+func scopedPurchaseReadPage(_ kind: String, rows: [[String: Any]]? = nil) -> [String: Any] {
+    [kind == "receipts" ? "purchaseReceipts" : "supplierDocuments": rows ?? [scopedPurchaseReadRow(kind)], "nextCursor":NSNull(), "hasMore":false]
+}
+@MainActor
+final class ScopedPurchaseReadsTestClient: APIClient, @unchecked Sendable {
+    struct Read {
+        let method: HTTPMethod, path: String, query: [String:String], headers: [String:String], body: Data?, requiresAuth: Bool, retry: Bool
+    }
+    let kind: String
+    var response: [String: Any]
+    var failure: Error?
+    var barrier: ScopedPayablesBarrier?
+    var requests: [Read] = []
+    init(kind: String) { self.kind = kind; self.response = scopedPurchaseReadPage(kind) }
+    func send<Response: Decodable>(_ request: APIRequest<Response>) async throws -> Response {
+        requests.append(Read(method: request.method, path: request.path, query: Dictionary(uniqueKeysWithValues: request.queryItems.map { ($0.name, $0.value ?? "") }),
+            headers: request.headers, body: request.body, requiresAuth: request.requiresAuth, retry: request.allowsAutomaticRetry))
+        let path = kind == "receipts" ? BusinessProcurementRoutes.purchaseReceipts : BusinessProcurementRoutes.supplierDocuments
+        guard request.path == path, request.method == .get else { throw APIError.invalidURL }
+        if let barrier { await barrier.hold() }
+        if let failure { throw failure }
+        return try JSONDecoder.nexoDefault.decode(Response.self, from: JSONSerialization.data(withJSONObject: response))
     }
 }

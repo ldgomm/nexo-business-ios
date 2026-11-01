@@ -4,10 +4,10 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import SwiftUI
 
 struct BusinessHomeView: View {
+    @State private var tabSelection: BusinessTabSelection
     private let context: BusinessContextResponse
     private let operationalSelection: BusinessOperationalSelection
     private let container: AppContainer
@@ -25,6 +25,7 @@ struct BusinessHomeView: View {
         onChangeOperation: @escaping () -> Void = {},
         onLogout: @escaping () -> Void = {}
     ) {
+        self._tabSelection = State(initialValue: BusinessTabSelection(availableTabs: Self.availableTabs(for: context, branchId: operationalSelection.branchId, activityId: operationalSelection.activityId)))
         self.context = context
         self.operationalSelection = operationalSelection
         self.container = container
@@ -35,9 +36,13 @@ struct BusinessHomeView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: Binding(
+            get: { tabSelection.selectedTab },
+            set: { tabSelection.select($0) }
+        )) {
             if navigationComposition.showsSales {
                 sellTab
+                    .tag(BusinessTab.sales)
                     .tabItem {
                         Label("Vender", systemImage: "cart.badge.plus")
                     }
@@ -45,6 +50,7 @@ struct BusinessHomeView: View {
 
             if navigationComposition.showsToday {
                 todayTab
+                    .tag(BusinessTab.today)
                     .tabItem {
                         Label("Hoy", systemImage: "chart.bar.doc.horizontal")
                     }
@@ -52,6 +58,7 @@ struct BusinessHomeView: View {
 
             if navigationComposition.showsCash {
                 cashTab
+                    .tag(BusinessTab.cash)
                     .tabItem {
                         Label("Caja", systemImage: "banknote")
                     }
@@ -59,15 +66,22 @@ struct BusinessHomeView: View {
 
             if navigationComposition.showsHistory {
                 historyTab
+                    .tag(BusinessTab.history)
                     .tabItem {
                         Label("Historial", systemImage: "clock.arrow.circlepath")
                     }
             }
 
             businessTab
+                .tag(BusinessTab.business)
                 .tabItem {
                     Label("Negocio", systemImage: "building.2")
                 }
+        }
+        .onAppear { tabSelection.homeAppeared() }
+        .onDisappear { tabSelection.homeDisappeared() }
+        .onChange(of: Self.availableTabs(for: context, branchId: operationalSelection.branchId, activityId: operationalSelection.activityId)) { _, tabs in
+            tabSelection.updateAvailableTabs(tabs)
         }
     }
 
@@ -93,8 +107,13 @@ struct BusinessHomeView: View {
                     paymentsRepository: container.paymentsRepository,
                     salesHistoryRepository: container.salesHistoryRepository,
                     receivablesRepository: container.receivablesRepository,
-                    documentsRepository: container.documentsRepository
+                    documentsRepository: container.documentsRepository,
+                    isCashContextCurrent: { capabilityGate.canAccessSales },
+                    isCashSurfaceActive: { [selection = tabSelection] in selection.isActive(.sales) },
+                    isCatalogContextCurrent: { capabilityGate.canAccessSales },
+                    isCatalogSurfaceActive: { [selection = tabSelection] in selection.isActive(.sales) }
                 )
+                .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey] + permissions.sorted())
                 .toolbar {
                     commonToolbar
                 }
@@ -121,6 +140,7 @@ struct BusinessHomeView: View {
                         branchId: branchId,
                         revisions: revisions,
                         effectivePermissions: permissions,
+                        capabilities: context.capabilities,
                         pendingRepository: container.pendingOperationsRepository,
                         dailyReportRepository: container.dailyReportRepository,
                         cashRepository: container.cashRepository,
@@ -130,8 +150,11 @@ struct BusinessHomeView: View {
                     cashRepository: container.cashRepository,
                     paymentsRepository: container.paymentsRepository,
                     receivablesRepository: container.receivablesRepository,
-                    documentsRepository: container.documentsRepository
+                    documentsRepository: container.documentsRepository,
+                    isContextCurrent: { capabilityGate.canAccessToday },
+                    isSurfaceActive: { [selection = tabSelection] in selection.isActive(.today) }
                 )
+                .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey] + permissions.sorted())
                 .toolbar {
                     commonToolbar
                 }
@@ -158,9 +181,13 @@ struct BusinessHomeView: View {
                         branchId: branchId,
                         permissions: permissions,
                         cashCapabilities: context.capabilities.cash,
+                        scopedReadBranchId: context.hasVerifiedCashRead(for: branchId) ? branchId : nil,
                         cashRepository: container.cashRepository
-                    )
+                    ),
+                    isContextCurrent: { capabilityGate.canAccessCash },
+                    isSurfaceActive: { [selection = tabSelection] in selection.isActive(.cash) }
                 )
+                .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey, context.hasVerifiedCashRead(for: branchId) ? "scoped-cash" : "global-cash"] + permissions.sorted())
                 .toolbar {
                     commonToolbar
                 }
@@ -188,7 +215,9 @@ struct BusinessHomeView: View {
                         revisions: revisions,
                         effectivePermissions: permissions,
                         historyRepository: container.salesHistoryRepository,
-                        documentsRepository: container.documentsRepository
+                        documentsRepository: container.documentsRepository,
+                        scopedReadBranchId: context.hasVerifiedSalesRead(for: branchId) ? branchId : nil,
+                        isContextCurrent: { capabilityGate.canAccessHistory }
                     ),
                     salesRepository: container.salesRepository,
                     customersRepository: container.customersRepository,
@@ -201,6 +230,7 @@ struct BusinessHomeView: View {
                     receivablesRepository: container.receivablesRepository,
                     documentsRepository: container.documentsRepository
                 )
+                .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey, context.hasVerifiedSalesRead(for: branchId) ? "scoped-sales" : "global-sales"] + permissions.sorted())
                 .toolbar {
                     commonToolbar
                 }
@@ -223,6 +253,7 @@ struct BusinessHomeView: View {
             context: context,
             operationalSelection: operationalSelection,
             container: container,
+            isSurfaceActive: { [selection = tabSelection] in selection.isActive(.business) },
             onRefresh: onRefresh,
             onChangeOrganization: onChangeOrganization,
             onChangeOperation: onChangeOperation,
@@ -264,7 +295,7 @@ struct BusinessHomeView: View {
     }
 
     private var capabilityGate: BusinessCapabilityGate {
-        BusinessCapabilityGate(capabilities: context.capabilities)
+        BusinessCapabilityGate(capabilities: context.capabilities, verifiedSalesRead: context.hasVerifiedSalesRead(for: branchId), verifiedCashRead: context.hasVerifiedCashRead(for: branchId), verifiedReceivablesRead: context.hasVerifiedReceivablesRead(for: branchId), verifiedCatalogRead: context.hasVerifiedCatalogRead(branchId: branchId, activityId: activityId), verifiedDocumentsRead: context.hasVerifiedDocumentsRead(branchId: branchId, activityId: activityId))
     }
 
     private var navigationComposition: BusinessNavigationComposition {
@@ -272,6 +303,20 @@ struct BusinessHomeView: View {
             moduleGate: ModuleGate(activeModules: context.activeModules),
             capabilityGate: capabilityGate
         )
+    }
+
+    private static func availableTabs(for context: BusinessContextResponse, branchId: String, activityId: String) -> [BusinessTab] {
+        let composition = BusinessNavigationComposition(
+            moduleGate: ModuleGate(activeModules: context.activeModules),
+            capabilityGate: BusinessCapabilityGate(capabilities: context.capabilities, verifiedSalesRead: context.hasVerifiedSalesRead(for: branchId), verifiedCashRead: context.hasVerifiedCashRead(for: branchId), verifiedReceivablesRead: context.hasVerifiedReceivablesRead(for: branchId), verifiedCatalogRead: context.hasVerifiedCatalogRead(branchId: branchId, activityId: activityId), verifiedDocumentsRead: context.hasVerifiedDocumentsRead(branchId: branchId, activityId: activityId))
+        )
+        var tabs: [BusinessTab] = []
+        if composition.showsSales { tabs.append(.sales) }
+        if composition.showsToday { tabs.append(.today) }
+        if composition.showsCash { tabs.append(.cash) }
+        if composition.showsHistory { tabs.append(.history) }
+        tabs.append(.business)
+        return tabs
     }
 
     private var organizationId: String {

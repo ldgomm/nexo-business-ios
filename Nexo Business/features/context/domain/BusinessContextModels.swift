@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 2/6/26.
 //
-
 import Foundation
 
 struct BusinessUser: Decodable, Equatable, Sendable {
@@ -777,6 +776,156 @@ struct InventoryCapabilities: Decodable, Equatable, Sendable {
 }
 
 struct BusinessContextResponse: Decodable, Equatable, Sendable {
+    // Local navigation evidence only. Never decoded as a global permission or capability.
+    private(set) var verifiedSalesReadBranchId: String? = nil
+
+    func hasVerifiedSalesRead(for branchId: String) -> Bool {
+        verifiedSalesReadBranchId == branchId && activeBranchId == branchId &&
+        !branchId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1 &&
+        BusinessCapabilityRoutePolicy(resolution: resolvedCapabilityComposition).allows(.history)
+    }
+
+    func withVerifiedSalesRead(branchId: String) -> BusinessContextResponse {
+        var result = self
+        result.verifiedSalesReadBranchId = branchId
+        return result.hasVerifiedSalesRead(for: branchId) ? result : self
+    }
+
+    // Local navigation evidence only. Never decoded as a global permission or capability.
+    private(set) var verifiedCashReadBranchId: String? = nil
+
+    func hasVerifiedCashRead(for branchId: String) -> Bool {
+        verifiedCashReadBranchId == branchId && activeBranchId == branchId &&
+        !branchId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1 &&
+        BusinessCapabilityRoutePolicy(resolution: resolvedCapabilityComposition).allows(.cash)
+    }
+
+    func withVerifiedCashRead(branchId: String) -> BusinessContextResponse {
+        var result = self
+        result.verifiedCashReadBranchId = branchId
+        return result.hasVerifiedCashRead(for: branchId) ? result : self
+    }
+
+    // Local navigation evidence only. Never decoded as a global permission or capability.
+    private(set) var verifiedReceivablesReadBranchId: String? = nil
+
+    func hasVerifiedReceivablesRead(for branchId: String) -> Bool {
+        verifiedReceivablesReadBranchId == branchId && activeBranchId == branchId &&
+        !branchId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1 &&
+        BusinessCapabilityRoutePolicy(resolution: resolvedCapabilityComposition).allows(.receivables)
+    }
+
+    func withVerifiedReceivablesRead(branchId: String) -> BusinessContextResponse {
+        var result = self
+        result.verifiedReceivablesReadBranchId = branchId
+        return result.hasVerifiedReceivablesRead(for: branchId) ? result : self
+    }
+
+    // Local read evidence; never decoded or promoted to global command authority.
+    private(set) var verifiedCatalogReadBranchId: String? = nil
+    private(set) var verifiedCatalogReadActivityId: String? = nil
+
+    func hasVerifiedCatalogRead(branchId: String, activityId: String) -> Bool {
+        verifiedCatalogReadBranchId == branchId && verifiedCatalogReadActivityId == activityId &&
+        activeBranchId == branchId && activeActivityId == activityId &&
+        BusinessCatalogReadContract.identifier(branchId) && BusinessCatalogReadContract.identifier(activityId) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1 &&
+        activities.filter({ $0.id == activityId && $0.status.lowercased() == "active" }).count == 1 &&
+        BusinessCapabilityRoutePolicy(resolution: resolvedCapabilityComposition).allows(.catalog)
+    }
+
+    func withVerifiedCatalogRead(branchId: String, activityId: String) -> BusinessContextResponse {
+        var result = self
+        result.verifiedCatalogReadBranchId = branchId
+        result.verifiedCatalogReadActivityId = activityId
+        return result.hasVerifiedCatalogRead(branchId: branchId, activityId: activityId) ? result : self
+    }
+
+    // Local branch/activity read evidence; never decoded into effective permissions.
+    private(set) var verifiedDocumentsReadBranchId: String? = nil
+    private(set) var verifiedDocumentsReadActivityId: String? = nil
+
+    func hasVerifiedDocumentsRead(branchId: String, activityId: String) -> Bool {
+        verifiedDocumentsReadBranchId == branchId && verifiedDocumentsReadActivityId == activityId &&
+        activeBranchId == branchId && activeActivityId == activityId &&
+        BusinessDocumentsReadContract.identifier(branchId) && BusinessDocumentsReadContract.identifier(activityId) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1 &&
+        activities.filter({ $0.id == activityId && $0.status.lowercased() == "active" }).count == 1 &&
+        BusinessCapabilityRoutePolicy(resolution: resolvedCapabilityComposition).allows(.documents)
+    }
+
+    func withVerifiedDocumentsRead(branchId: String, activityId: String) -> BusinessContextResponse {
+        var result = self
+        result.verifiedDocumentsReadBranchId = branchId
+        result.verifiedDocumentsReadActivityId = activityId
+        return result.hasVerifiedDocumentsRead(branchId: branchId, activityId: activityId) ? result : self
+    }
+
+    // Local branch read evidence only; excluded from CodingKeys and effectivePermissions.
+    private(set) var verifiedPayablesReadBranchId: String? = nil
+
+    func hasVerifiedPayablesRead(for branchId: String) -> Bool {
+        verifiedPayablesReadBranchId == branchId && activeBranchId == branchId &&
+        BusinessPayablesReadContract.identifier(branchId) && activeModules.contains(.modulePurchases) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1
+    }
+
+    func withVerifiedPayablesRead(branchId: String) -> BusinessContextResponse {
+        var result = self; result.verifiedPayablesReadBranchId = branchId
+        return result.hasVerifiedPayablesRead(for: branchId) ? result : self
+    }
+
+    // Local branch read evidence; never decoded or added to effectivePermissions.
+    private(set) var verifiedPurchaseReceiptsReadBranchId: String? = nil
+    func hasVerifiedPurchaseReceiptsRead(for branchId: String) -> Bool {
+        verifiedPurchaseReceiptsReadBranchId == branchId && activeBranchId == branchId &&
+        BusinessPurchaseReadsContract.identifier(branchId) && activeModules.contains(.modulePurchases) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1
+    }
+    func withVerifiedPurchaseReceiptsRead(branchId: String) -> BusinessContextResponse {
+        var result = self; result.verifiedPurchaseReceiptsReadBranchId = branchId
+        return result.hasVerifiedPurchaseReceiptsRead(for: branchId) ? result : self
+    }
+
+    // Local branch read evidence; never decoded or added to effectivePermissions.
+    private(set) var verifiedSupplierDocumentsReadBranchId: String? = nil
+    func hasVerifiedSupplierDocumentsRead(for branchId: String) -> Bool {
+        verifiedSupplierDocumentsReadBranchId == branchId && activeBranchId == branchId &&
+        BusinessPurchaseReadsContract.identifier(branchId) && activeModules.contains(.modulePurchases) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1
+    }
+    func withVerifiedSupplierDocumentsRead(branchId: String) -> BusinessContextResponse {
+        var result = self; result.verifiedSupplierDocumentsReadBranchId = branchId
+        return result.hasVerifiedSupplierDocumentsRead(for: branchId) ? result : self
+    }
+
+    // Local branch read evidence; never decoded or added to effectivePermissions.
+    private(set) var verifiedPurchaseOrdersReadBranchId: String? = nil
+    func hasVerifiedPurchaseOrdersRead(for branchId: String) -> Bool {
+        verifiedPurchaseOrdersReadBranchId == branchId && activeBranchId == branchId &&
+        BusinessPurchaseReadsContract.identifier(branchId) && activeModules.contains(.modulePurchases) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1
+    }
+    func withVerifiedPurchaseOrdersRead(branchId: String) -> BusinessContextResponse {
+        var result = self; result.verifiedPurchaseOrdersReadBranchId = branchId
+        return result.hasVerifiedPurchaseOrdersRead(for: branchId) ? result : self
+    }
+
+    // Local branch read evidence; never decoded or added to effectivePermissions.
+    private(set) var verifiedSupplierPaymentsReadBranchId: String? = nil
+    func hasVerifiedSupplierPaymentsRead(for branchId: String) -> Bool {
+        verifiedSupplierPaymentsReadBranchId == branchId && activeBranchId == branchId &&
+        BusinessPurchaseReadsContract.identifier(branchId) && activeModules.contains(.modulePurchases) &&
+        branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1
+    }
+    func withVerifiedSupplierPaymentsRead(branchId: String) -> BusinessContextResponse {
+        var result = self; result.verifiedSupplierPaymentsReadBranchId = branchId
+        return result.hasVerifiedSupplierPaymentsRead(for: branchId) ? result : self
+    }
+
     let user: BusinessUser
     let organization: BusinessOrganization
     let branches: [BusinessBranch]
@@ -901,6 +1050,53 @@ struct BusinessContextResponse: Decodable, Equatable, Sendable {
                 effectivePermissions: effectivePermissions
             )
     }
+
+    // This is a navigation hint from a successful stock read, never a global grant.
+    func withVerifiedInventoryRead() -> BusinessContextResponse {
+        BusinessContextResponse(
+            user: user, organization: organization, branches: branches, activities: activities,
+            activeModules: activeModules, effectivePermissions: effectivePermissions,
+            foundationCapabilities: foundationCapabilities, capabilityComposition: capabilityComposition,
+            capabilities: BusinessCapabilities(
+                sales: capabilities.sales, cash: capabilities.cash, payments: capabilities.payments,
+                receivables: capabilities.receivables, documents: capabilities.documents,
+                reports: capabilities.reports, catalog: capabilities.catalog, customers: capabilities.customers,
+                inventory: InventoryCapabilities(
+                    canView: true, canViewMovements: capabilities.inventory.canViewMovements,
+                    canAdjust: capabilities.inventory.canAdjust
+                )
+            ),
+            verticals: verticals, revisions: revisions, readiness: readiness,
+            activeBranchId: activeBranchId, activeActivityId: activeActivityId,
+            moduleReadiness: moduleReadiness
+        )
+    }
+
+    // A successful read may expose Hoy, but never grants other reports or commands.
+    func withVerifiedTodayRead(branchId: String) -> BusinessContextResponse {
+        guard activeBranchId == branchId,
+              branches.filter({ $0.id == branchId && $0.status.lowercased() == "active" }).count == 1
+        else { return self }
+        return BusinessContextResponse(
+            user: user, organization: organization, branches: branches, activities: activities,
+            activeModules: activeModules, effectivePermissions: effectivePermissions,
+            foundationCapabilities: foundationCapabilities, capabilityComposition: capabilityComposition,
+            capabilities: BusinessCapabilities(
+                sales: capabilities.sales, cash: capabilities.cash, payments: capabilities.payments,
+                receivables: capabilities.receivables, documents: capabilities.documents,
+                reports: ReportCapabilities(
+                    canViewDashboard: capabilities.reports.canViewDashboard, canViewToday: true,
+                    canViewSales: capabilities.reports.canViewSales, canViewCash: capabilities.reports.canViewCash,
+                    canViewTax: capabilities.reports.canViewTax, canViewDocuments: capabilities.reports.canViewDocuments
+                ),
+                catalog: capabilities.catalog, customers: capabilities.customers, inventory: capabilities.inventory
+            ),
+            verticals: verticals, revisions: revisions, readiness: readiness,
+            activeBranchId: activeBranchId, activeActivityId: activeActivityId,
+            moduleReadiness: moduleReadiness
+        )
+    }
+
 
     private static func decodeModuleReadiness(
         from container: KeyedDecodingContainer<CodingKeys>

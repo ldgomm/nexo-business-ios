@@ -4,27 +4,30 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
 
 @MainActor
 @Observable
 class BusinessSupplierStatementViewModel {
-    private(set) var lines: [BusinessProcurementSupplierStatementLineResponse] = []
-    private(set) var openingBalance: BusinessProcurementMoneyResponse?
-    private(set) var closingBalance: BusinessProcurementMoneyResponse?
-    private(set) var statementCurrency: String?
-    private(set) var statementFrom: String?
-    private(set) var statementTo: String?
-    private(set) var statementAsOf: String?
-    private(set) var isLoading = false
-    private(set) var isExportingCSV = false
-    private(set) var downloadedCSVFile: BusinessProcurementDownloadedFile?
+    private var stored_lines: [BusinessProcurementSupplierStatementLineResponse] = []
+    private var stored_openingBalance: BusinessProcurementMoneyResponse?
+    private var stored_closingBalance: BusinessProcurementMoneyResponse?
+    private var stored_statementCurrency: String?
+    private var stored_statementFrom: String?
+    private var stored_statementTo: String?
+    private var stored_statementAsOf: String?
+    private var loading = false
+    private var readOperationGeneration: UInt64?
+    var isLoading: Bool { loading && readOperationGeneration == accessScope.generation }
+    private var exportingCSV = false
+    private var downloadOperationGeneration: UInt64?
+    var isExportingCSV: Bool { exportingCSV && downloadOperationGeneration == accessScope.generation }
+    private var stored_downloadedCSVFile: BusinessProcurementDownloadedFile?
     private(set) var lastFailureWasExport = false
-    private(set) var hasMore = false
-    private(set) var nextCursor: String?
-    private(set) var hasLoaded = false
+    private var stored_hasMore = false
+    private var stored_nextCursor: String?
+    private var stored_hasLoaded = false
 
     var currency: String {
         didSet { invalidateDownloadedCSVIfChanged(from: oldValue, to: currency) }
@@ -39,15 +42,49 @@ class BusinessSupplierStatementViewModel {
         didSet { invalidateDownloadedCSVIfChanged(from: oldValue, to: asOf) }
     }
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? {
+        get { isAccessDenied ? nil : message }
+        set { message = newValue }
+    }
 
     let organizationId: String
     let branchId: String?
     let supplierId: String
-    let supplierName: String?
+    private let initialSupplierName: String?
+    private let initialNameGeneration: UInt64
+    var supplierName: String? { hasLoaded && initialNameGeneration == accessScope.generation ? initialSupplierName : nil }
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
 
+    let accessScope: BusinessSupplierAccessScope
+    private var contextGeneration: UInt64
+    private var readGeneration: UInt64?
+    private var downloadGeneration: UInt64?
+    private var readRequest: UUID?
+    private var downloadRequest: UUID?
+    private var loadedFilters: BusinessProcurementSupplierStatementFilters?
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || contextGeneration != accessScope.generation }
+    var hasLoaded: Bool { stored_hasLoaded && !isAccessDenied && accessScope.accepts(readGeneration) }
+    var lines: [BusinessProcurementSupplierStatementLineResponse] { hasLoaded ? stored_lines : [] }
+    var openingBalance: BusinessProcurementMoneyResponse? { hasLoaded ? stored_openingBalance : nil }
+    var closingBalance: BusinessProcurementMoneyResponse? { hasLoaded ? stored_closingBalance : nil }
+    var statementCurrency: String? { hasLoaded ? stored_statementCurrency : nil }
+    var statementFrom: String? { hasLoaded ? stored_statementFrom : nil }
+    var statementTo: String? { hasLoaded ? stored_statementTo : nil }
+    var statementAsOf: String? { hasLoaded ? stored_statementAsOf : nil }
+    var hasMore: Bool { hasLoaded && stored_hasMore }
+    var nextCursor: String? { hasLoaded ? stored_nextCursor : nil }
+    var downloadedCSVFile: BusinessProcurementDownloadedFile? {
+        !isAccessDenied && accessScope.accepts(downloadGeneration) ? stored_downloadedCSVFile : nil
+    }
+    func conceal() {
+        readRequest = nil; readGeneration = nil; loadedFilters = nil
+        stored_lines = []; stored_openingBalance = nil; stored_closingBalance = nil
+        stored_statementCurrency = nil; stored_statementFrom = nil; stored_statementTo = nil; stored_statementAsOf = nil
+        stored_nextCursor = nil; stored_hasMore = false; stored_hasLoaded = false
+        loading = false; errorMessage = nil; infoMessage = nil; invalidateDownloadedCSV()
+    }
     private let defaultCurrency: String
 
     init(
@@ -58,15 +95,20 @@ class BusinessSupplierStatementViewModel {
         currency: String = "USD",
         activeModules: Set<ModuleCode>,
         effectivePermissions: Set<String>,
-        repository: BusinessProcurementRepository
+        repository: BusinessProcurementRepository,
+        accessScope: BusinessSupplierAccessScope? = nil
     ) {
+        let resolvedAccess = accessScope ?? BusinessSupplierAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess
+        self.contextGeneration = resolvedAccess.generation
+        self.initialNameGeneration = resolvedAccess.generation
         self.organizationId = organizationId
         self.branchId = branchId?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .supplierStatementNilIfEmpty
         self.supplierId = supplierId
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        self.supplierName = supplierName?
+        self.initialSupplierName = supplierName?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .supplierStatementNilIfEmpty
         let normalisedCurrency = currency
@@ -129,13 +171,13 @@ class BusinessSupplierStatementViewModel {
     func loadNextPageIfNeeded(
         currentLine: BusinessProcurementSupplierStatementLineResponse
     ) async {
-        guard currentLine.id == lines.last?.id else { return }
-        guard hasLoaded, hasMore, nextCursor != nil else { return }
+        guard hasLoaded, currentLine.id == lines.last?.id else { return }
+        guard stored_hasLoaded, stored_hasMore, stored_nextCursor != nil else { return }
         await load(reset: false)
     }
 
     func retryLastFailure() async {
-        if lastFailureWasExport {
+        if isAccessDenied { await refresh() } else if lastFailureWasExport {
             await exportCSV()
         } else {
             await refresh()
@@ -143,7 +185,7 @@ class BusinessSupplierStatementViewModel {
     }
 
     func exportCSV() async {
-        guard !isExportingCSV else { return }
+        guard !isExportingCSV, !isLoading, !Task.isCancelled else { return }
         lastFailureWasExport = true
         guard validateAccess() else { return }
         guard canExportCSV else {
@@ -151,13 +193,16 @@ class BusinessSupplierStatementViewModel {
             infoMessage = nil
             return
         }
+        guard !isAccessDenied else { errorMessage = BusinessReadAccessState.restrictedMessage; return }
         guard let filters = validatedFilters(cursor: nil) else { return }
 
-        isExportingCSV = true
-        downloadedCSVFile = nil
+        let operation = UUID(); let generation = accessScope.generation
+        downloadRequest = operation; downloadOperationGeneration = generation
+        exportingCSV = true
+        stored_downloadedCSVFile = nil
         errorMessage = nil
         infoMessage = nil
-        defer { isExportingCSV = false }
+        defer { if downloadRequest == operation { downloadRequest = nil; exportingCSV = false } }
 
         do {
             let file = try await repository.downloadSupplierStatementCSV(
@@ -165,34 +210,47 @@ class BusinessSupplierStatementViewModel {
                 supplierId: supplierId,
                 filters: filters
             )
+            guard downloadRequest == operation, generation == accessScope.generation, !isAccessDenied, !Task.isCancelled else { return }
             guard file.localURL.isFileURL,
                   file.sizeBytes > 0,
                   file.fileName.lowercased().hasSuffix(".csv") else {
                 errorMessage = "El servidor no devolvió un archivo CSV válido."
                 return
             }
-            downloadedCSVFile = file
+            stored_downloadedCSVFile = file; downloadGeneration = generation
             infoMessage = Self.exportReadyMessage
             lastFailureWasExport = false
-        } catch let error as APIError {
-            errorMessage = supplierStatementExportErrorMessage(error)
         } catch {
-            errorMessage = "No se pudo exportar el estado de cuenta. Inténtalo nuevamente."
+            guard downloadRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); lastFailureWasExport = true
+                errorMessage = (error as? APIError).map(supplierStatementExportErrorMessage) ?? BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(supplierStatementExportErrorMessage) ?? "No se pudo exportar el estado de cuenta. Inténtalo nuevamente."
+            }
         }
     }
 
     private func load(reset: Bool) async {
+        guard !Task.isCancelled else { return }
         lastFailureWasExport = false
+        if reset { conceal() }
+        else { guard hasLoaded, !isLoading else { return } }
         guard validateAccess() else { return }
-        guard !isLoading else { return }
-        guard let filters = validatedFilters(cursor: reset ? nil : nextCursor) else {
+        guard let filters = validatedFilters(cursor: reset ? nil : stored_nextCursor) else {
             return
         }
 
-        isLoading = true
+        if !reset {
+            var expected = filters; expected.cursor = nil
+            guard expected == loadedFilters else { return }
+        }
+        let operation = UUID(); let generation = accessScope.generation
+        readRequest = operation; readOperationGeneration = generation
+        loading = true
         errorMessage = nil
         infoMessage = nil
-        defer { isLoading = false }
+        defer { if readRequest == operation { readRequest = nil; loading = false } }
 
         do {
             let response = try await repository.getSupplierStatement(
@@ -200,32 +258,40 @@ class BusinessSupplierStatementViewModel {
                 supplierId: supplierId,
                 filters: filters
             )
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
             guard accepts(response, filters: filters) else {
                 errorMessage = "El servidor devolvió un estado de cuenta de otro contexto. No se mezclaron saldos ni movimientos."
                 return
             }
 
             if reset {
-                lines = response.lines
-                openingBalance = response.openingBalance
+                guard accessScope.acceptRead(generation) else { return }
+                readGeneration = generation; contextGeneration = generation; loadedFilters = filters
+                stored_lines = response.lines
+                stored_openingBalance = response.openingBalance
             } else {
+                guard hasLoaded else { return }
                 appendUnique(response.lines)
             }
-            closingBalance = response.closingBalance
-            statementCurrency = response.currency
-            statementFrom = response.from
-            statementTo = response.to
-            statementAsOf = response.asOf
-            nextCursor = response.nextCursor
-            hasMore = response.hasMore
-            hasLoaded = true
-            infoMessage = lines.isEmpty
+            stored_closingBalance = response.closingBalance
+            stored_statementCurrency = response.currency
+            stored_statementFrom = response.from
+            stored_statementTo = response.to
+            stored_statementAsOf = response.asOf
+            stored_nextCursor = response.nextCursor
+            stored_hasMore = response.hasMore
+            stored_hasLoaded = true
+            if reset {
+                loadedFilters = filters
+            }
+            infoMessage = stored_lines.isEmpty
                 ? "No encontramos movimientos para este proveedor y estos filtros."
                 : nil
-        } catch let error as APIError {
-            errorMessage = error.userMessage
         } catch {
-            errorMessage = error.localizedDescription
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) { errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar el estado de cuenta." }
         }
     }
 
@@ -240,7 +306,7 @@ class BusinessSupplierStatementViewModel {
             infoMessage = nil
             return false
         }
-        guard !supplierId.isEmpty else {
+        guard !supplierId.isEmpty, !organizationId.isEmpty, accessScope.organizationId == organizationId else {
             errorMessage = "Selecciona un proveedor válido antes de consultar su estado de cuenta."
             infoMessage = nil
             return false
@@ -316,8 +382,12 @@ class BusinessSupplierStatementViewModel {
         filters: BusinessProcurementSupplierStatementFilters
     ) -> Bool {
         guard response.supplierId == supplierId else { return false }
+        if filters.cursor != nil {
+            guard response.from == stored_statementFrom, response.to == stored_statementTo,
+                  response.asOf == stored_statementAsOf else { return false }
+        }
         guard response.currency.uppercased() == filters.currency else { return false }
-        if let branchId, response.branchId != branchId { return false }
+        guard response.branchId == filters.branchId else { return false }
         if let from = filters.from, response.from != from { return false }
         if let to = filters.to, response.to != to { return false }
         if let asOf = filters.asOf, response.asOf != asOf { return false }
@@ -337,9 +407,9 @@ class BusinessSupplierStatementViewModel {
     private func appendUnique(
         _ page: [BusinessProcurementSupplierStatementLineResponse]
     ) {
-        var knownIds = Set(lines.map(\.id))
+        var knownIds = Set(stored_lines.map(\.id))
         for line in page where knownIds.insert(line.id).inserted {
-            lines.append(line)
+            stored_lines.append(line)
         }
     }
 
@@ -348,11 +418,12 @@ class BusinessSupplierStatementViewModel {
         to newValue: String
     ) {
         guard oldValue != newValue else { return }
-        invalidateDownloadedCSV()
+        conceal()
     }
 
     private func invalidateDownloadedCSV() {
-        downloadedCSVFile = nil
+        downloadRequest = nil; downloadGeneration = nil; exportingCSV = false
+        stored_downloadedCSVFile = nil
         if infoMessage == Self.exportReadyMessage {
             infoMessage = nil
         }

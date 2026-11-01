@@ -1,36 +1,33 @@
-//
-//  CustomerCreateView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/5/26.
-//
-
 import SwiftUI
 
 struct CustomerCreateView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable private var viewModel: CustomerCreateViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewModel: CustomerCreateViewModel
     private let onCreated: (BusinessCustomer) -> Void
 
     init(
         viewModel: CustomerCreateViewModel,
         onCreated: @escaping (BusinessCustomer) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel)
         self.onCreated = onCreated
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                heroSection
-                identificationSection
-                dataSection
-
-                duplicateSection
-
-                messagesSection
-                actionSection
+                if viewModel.canPresentForm {
+                    heroSection
+                    identificationSection
+                    dataSection
+                    duplicateSection
+                    messagesSection
+                    actionSection
+                } else {
+                    ContentUnavailableView("Acceso restringido", systemImage: "lock.fill",
+                        description: Text(BusinessReadAccessState.restrictedMessage))
+                }
             }
             .padding(.horizontal, 11)
             .padding(.top, 11)
@@ -41,6 +38,13 @@ struct CustomerCreateView: View {
         .nexoKeyboardDismissable()
         .navigationTitle("Nuevo cliente")
         .navigationBarTitleDisplayMode(.large)
+        .onDisappear { viewModel.invalidateContext() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.clearSensitiveProjections() }
+        }
+        .onChange(of: viewModel.canPresentForm) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
     }
 
     private var heroSection: some View {
@@ -165,9 +169,12 @@ struct CustomerCreateView: View {
                     CustomerRowView(customer: duplicate.customer)
 
                     Button {
-                        if let customer = viewModel.useDuplicateCandidate() {
-                            onCreated(customer)
-                            dismiss()
+                        Task {
+                            NexoKeyboard.dismiss()
+                            if let customer = await viewModel.selectDuplicateCandidate(), viewModel.canPublish(customer) {
+                                onCreated(customer)
+                                dismiss()
+                            }
                         }
                     } label: {
                         CustomerExecutiveActionRow(
@@ -184,7 +191,7 @@ struct CustomerCreateView: View {
                     Button {
                         Task {
                             NexoKeyboard.dismiss()
-                            if let customer = await viewModel.saveIgnoringDuplicateWarning() {
+                            if let customer = await viewModel.saveIgnoringDuplicateWarning(), viewModel.canPublish(customer) {
                                 onCreated(customer)
                                 dismiss()
                             }
@@ -199,7 +206,7 @@ struct CustomerCreateView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .disabled(!viewModel.canSave)
+                    .disabled(!viewModel.canConfirmDuplicateCreation)
                 }
             }
         }
@@ -218,10 +225,10 @@ struct CustomerCreateView: View {
 
         if let message = viewModel.infoMessage {
             CustomerExecutiveNoticeCard(
-                title: "Cliente listo",
+                title: viewModel.createdCustomer == nil ? "Revisión del cliente" : "Cliente listo",
                 message: message,
-                systemImage: "checkmark.circle",
-                tint: .green
+                systemImage: viewModel.createdCustomer == nil ? "info.circle" : "checkmark.circle",
+                tint: viewModel.createdCustomer == nil ? .secondary : .green
             )
         }
     }
@@ -235,7 +242,7 @@ struct CustomerCreateView: View {
             Button {
                 Task {
                     NexoKeyboard.dismiss()
-                    if let customer = await viewModel.save() {
+                    if let customer = await viewModel.save(), viewModel.canPublish(customer) {
                         onCreated(customer)
                         dismiss()
                     }
@@ -320,7 +327,10 @@ private struct CustomerMultilineInputRow: View {
         CustomerCreateView(
             viewModel: CustomerCreateViewModel(
                 organizationId: PreviewData.businessContext.organization.id,
-                customersRepository: PreviewCustomersRepository()
+                customersRepository: PreviewCustomersRepository(),
+                effectivePermissions: PreviewData.businessContext.effectivePermissions,
+                isContextCurrent: { true },
+                onAccessDenied: { _ in }
             )
         )
     }

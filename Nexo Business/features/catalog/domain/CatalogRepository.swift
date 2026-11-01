@@ -55,3 +55,9 @@ extension CatalogRepository {
         throw APIError.transport("La adopción desde sugerencias no está disponible en este repositorio.")
     }
 }
+
+
+protocol CatalogScopedReadRepository: Sendable {
+    func searchScoped(organizationId: String, branchId: String, activityId: String, catalogRevision: String,
+        query: String, limit: Int) async throws -> CatalogSearchResponse
+}

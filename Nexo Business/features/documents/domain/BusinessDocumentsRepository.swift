@@ -8,6 +8,7 @@
 import Foundation
 
 protocol BusinessDocumentsRepository: Sendable {
+    @MainActor var commandOutcomeStore: SaleCommandOutcomeStore? { get }
     func list(
         organizationId: String,
         saleId: String
@@ -97,4 +98,21 @@ protocol BusinessDocumentsRepository: Sendable {
         idempotencyKey: IdempotencyKey,
         request: BusinessDocumentEmailResendRequest
     ) async throws -> BusinessDocumentEmailResendResponse
+}
+
+extension BusinessDocumentsRepository {
+    @MainActor var commandOutcomeStore: SaleCommandOutcomeStore? { nil }
+}
+
+// Metadata reads carry no command, download, retry or email authority.
+protocol BusinessDocumentsScopedReadRepository: Sendable {
+    func listScopedDocuments(organizationId: String, branchId: String, activityId: String,
+        saleId: String?, limit: Int) async throws -> BusinessScopedDocumentsResponse
+}
+
+protocol BusinessElectronicDocumentsScopedReadRepository: Sendable {
+    func listScopedElectronicDocuments(organizationId: String, branchId: String, activityId: String,
+        saleId: String?, limit: Int) async throws -> BusinessScopedElectronicDocumentsResponse
+    func scopedElectronicDocument(organizationId: String, branchId: String, activityId: String,
+        saleId: String?, documentId: String) async throws -> BusinessScopedElectronicDocumentDetail
 }

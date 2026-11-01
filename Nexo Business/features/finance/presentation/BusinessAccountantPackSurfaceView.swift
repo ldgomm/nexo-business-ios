@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 23/6/26.
 //
-
 import Combine
 import Foundation
 import SwiftUI
@@ -31,6 +30,7 @@ struct BusinessAccountantPackMoreTile: View {
 struct BusinessAccountantPackSurfaceView: View {
     let container: AppContainer
     @StateObject private var viewModel = BusinessAccountantPackViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -66,6 +66,10 @@ struct BusinessAccountantPackSurfaceView: View {
         .navigationTitle("Paquete contador")
         .navigationBarTitleDisplayMode(.large)
         .task { viewModel.configure(container: container) }
+        .onDisappear { viewModel.clearDownload() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { viewModel.clearDownload() }
+        }
     }
 
     private var hero: some View {
@@ -139,7 +143,7 @@ struct BusinessAccountantPackSurfaceView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let errorMessage = viewModel.errorMessage {
                 AccountantPackNotice(
-                    title: "No se pudo generar",
+                    title: viewModel.isAccessDenied ? "Acceso restringido" : "No se pudo generar",
                     message: errorMessage,
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange
@@ -256,7 +260,7 @@ struct BusinessAccountantPackSurfaceView: View {
                             Image(systemName: "arrow.down.doc.fill")
                         }
 
-                        Text(viewModel.isDownloading ? "Generando paquete…" : "Generar paquete ZIP")
+                        Text(viewModel.isDownloading ? "Generando paquete…" : (viewModel.isAccessDenied ? "Reintentar descarga" : "Generar paquete ZIP"))
                             .fontWeight(.semibold)
                     }
                     .frame(maxWidth: .infinity)
@@ -266,7 +270,7 @@ struct BusinessAccountantPackSurfaceView: View {
                 .disabled(viewModel.isDownloading || !viewModel.canDownload)
                 .accessibilityIdentifier("business.accountantPack.downloadButton")
 
-                if let localFileURL = viewModel.localFileURL {
+                if !viewModel.isAccessDenied, !viewModel.isDownloading, let localFileURL = viewModel.localFileURL {
                     ShareLink(item: localFileURL) {
                         Label("Compartir ZIP", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
@@ -575,51 +579,79 @@ private struct BusinessAccountantPackLimitRow: View {
 
 @MainActor
 class BusinessAccountantPackViewModel: ObservableObject {
-    @Published var year: Int
-    @Published var month: Int
-    @Published var branchId: String = "br_staging_matriz"
-    @Published var activityId: String = "act_staging_restaurant"
-    @Published private(set) var isDownloading = false
+    @Published var year: Int {
+        didSet { if oldValue != year { clearDownload() } }
+    }
+    @Published var month: Int {
+        didSet { if oldValue != month { clearDownload() } }
+    }
+    @Published var branchId: String = "br_staging_matriz" {
+        didSet { if oldValue != branchId { clearDownload() } }
+    }
+    @Published var activityId: String = "act_staging_restaurant" {
+        didSet { if oldValue != activityId { clearDownload() } }
+    }
     @Published private(set) var errorMessage: String?
     @Published private(set) var successMessage: String?
     @Published private(set) var localFileURL: URL?
+    @Published private var access = BusinessReadAccessState()
+    @Published private var activeRequest: UUID?
 
-    private var container: AppContainer?
+    private var repository: (any BusinessExportsRepository)?
+    private var selectionStore: (any BusinessSelectionStoring)?
+    private var tokenStore: (any AuthTokenStoring)?
 
-    init(calendar: Calendar = .current) {
+    init(
+        calendar: Calendar = .current,
+        repository: (any BusinessExportsRepository)? = nil,
+        selectionStore: (any BusinessSelectionStoring)? = nil,
+        tokenStore: (any AuthTokenStoring)? = nil
+    ) {
         let now = Date()
         year = calendar.component(.year, from: now)
         month = calendar.component(.month, from: now)
+        self.repository = repository
+        self.selectionStore = selectionStore
+        self.tokenStore = tokenStore
     }
 
+    var isDownloading: Bool { activeRequest != nil }
+    var isAccessDenied: Bool { access.isDenied }
     var yearOptions: [Int] {
         let current = Calendar.current.component(.year, from: Date())
         return Array((current - 2)...(current + 1)).reversed()
     }
 
     var canDownload: Bool {
-        container != nil
-        && (1...12).contains(month)
+        repository != nil && selectionStore != nil && tokenStore != nil
+        && (1...9999).contains(year) && (1...12).contains(month)
         && !branchId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && !activityId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && !isDownloading
     }
 
     let expectedFiles = [
-        "manifest.json",
-        "resumen_precontable.json",
-        "cierre_mensual.json",
-        "cierres_diarios.json",
-        "alertas.json",
-        "ventas.csv",
-        "pagos.csv",
-        "caja.csv",
-        "documentos_electronicos.csv",
-        "cuentas_por_cobrar.csv",
+        "manifest.json", "resumen_precontable.json", "cierre_mensual.json",
+        "cierres_diarios.json", "alertas.json", "ventas.csv", "pagos.csv",
+        "caja.csv", "documentos_electronicos.csv", "cuentas_por_cobrar.csv",
         "README_CONTADOR.md",
     ]
 
     func configure(container: AppContainer) {
-        self.container = container
+        configure(repository: container.exportsRepository,
+                  selectionStore: container.selectionStore,
+                  tokenStore: container.tokenStore)
+    }
+
+    func configure(
+        repository: any BusinessExportsRepository,
+        selectionStore: any BusinessSelectionStoring,
+        tokenStore: any AuthTokenStoring
+    ) {
+        clearDownload()
+        self.repository = repository
+        self.selectionStore = selectionStore
+        self.tokenStore = tokenStore
     }
 
     func monthTitle(_ value: Int) -> String {
@@ -628,55 +660,92 @@ class BusinessAccountantPackViewModel: ObservableObject {
         return formatter.monthSymbols[max(0, min(11, value - 1))].capitalized
     }
 
+    /// A later response cannot republish a file after changing or leaving this selection.
+    func clearDownload() {
+        activeRequest = nil
+        localFileURL = nil
+        successMessage = nil
+        errorMessage = isAccessDenied ? BusinessReadAccessState.restrictedMessage : nil
+    }
+
+    @discardableResult
+    func recordAccessFailure(_ error: Error) -> Bool {
+        guard BusinessReadAccessState.isDenial(error) else { return false }
+        access.deny()
+        clearDownload()
+        return true
+    }
+
     func download() async {
-        guard let container else {
-            errorMessage = "No se pudo preparar el cliente de descarga."
+        guard !isDownloading else { return }
+        guard canDownload, let repository, let selectionStore, let tokenStore else {
+            clearDownload()
+            if !isAccessDenied { errorMessage = "Revisa el período, la sucursal y la actividad antes de descargar." }
+            return
+        }
+        // Capture inputs before the first suspension. UUID also distinguishes a change and return.
+        let requestId = UUID()
+        let generation = access.generation
+        let requestedYear = year
+        let requestedMonth = month
+        let requestedBranch = branchId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedActivity = activityId.trimmingCharacters(in: .whitespacesAndNewlines)
+        clearDownload()
+        activeRequest = requestId
+        defer { if activeRequest == requestId { activeRequest = nil } }
+
+        let snapshot = await selectionStore.snapshot()
+        guard isCurrent(requestId, generation) else { return }
+        let token = await tokenStore.accessToken()
+        guard isCurrent(requestId, generation) else { return }
+        guard let organizationId = snapshot.organizationId?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !organizationId.isEmpty,
+              let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            recordAccessFailure(APIError.missingAccessToken)
+            return
+        }
+        let readySnapshot = await selectionStore.snapshot()
+        guard isCurrent(requestId, generation) else { return }
+        guard readySnapshot == snapshot else {
+            recordAccessFailure(APIError.missingAccessToken)
             return
         }
 
-        isDownloading = true
-        errorMessage = nil
-        successMessage = nil
-
         do {
-            let fileURL = try await downloadPack(container: container)
-            localFileURL = fileURL
-            successMessage = "ZIP descargado: \(fileURL.lastPathComponent)"
+            let file = try await repository.downloadAccountantPackDraftZip(
+                organizationId: organizationId,
+                branchId: requestedBranch,
+                activityId: requestedActivity,
+                year: requestedYear,
+                month: requestedMonth
+            )
+            guard isCurrent(requestId, generation) else { return }
+            let currentSnapshot = await selectionStore.snapshot()
+            guard isCurrent(requestId, generation) else { return }
+            let currentToken = await tokenStore.accessToken()
+            guard isCurrent(requestId, generation) else { return }
+            guard currentSnapshot == snapshot, currentToken == token else {
+                recordAccessFailure(APIError.missingAccessToken)
+                return
+            }
+            guard file.localURL.isFileURL else {
+                throw APIError.transport("La descarga no devolvió un archivo local válido.")
+            }
+            guard access.acceptRead(generation) else { return }
+            localFileURL = file.localURL
+            successMessage = "ZIP descargado: \(file.localURL.lastPathComponent)"
+            errorMessage = nil
         } catch {
-            errorMessage = "No se pudo descargar el ZIP: \(error.localizedDescription)"
+            guard isCurrent(requestId, generation) else { return }
+            if recordAccessFailure(error) { return }
+            // Failed recovery keeps concealment, including ordinary network/decoding failures.
+            errorMessage = isAccessDenied
+                ? BusinessReadAccessState.restrictedMessage
+                : "No se pudo descargar el ZIP: \(error.localizedDescription)"
         }
-
-        isDownloading = false
     }
 
-    private func downloadPack(container: AppContainer) async throws -> URL {
-        let snapshot = await container.selectionStore.snapshot()
-        guard let organizationId = snapshot.organizationId?.trimmingCharacters(in: .whitespacesAndNewlines), !organizationId.isEmpty else {
-            throw BusinessAccountantPackDownloadError.message("No hay organización seleccionada para descargar el paquete.")
-        }
-
-        let trimmedBranchId = branchId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedActivityId = activityId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveBranchId = trimmedBranchId.isEmpty ? snapshot.branchId : trimmedBranchId
-        let effectiveActivityId = trimmedActivityId.isEmpty ? snapshot.activityId : trimmedActivityId
-
-        let downloadedFile = try await container.exportsRepository.downloadAccountantPackDraftZip(
-            organizationId: organizationId,
-            branchId: effectiveBranchId,
-            activityId: effectiveActivityId,
-            year: year,
-            month: month
-        )
-        return downloadedFile.localURL
-    }
-}
-
-private enum BusinessAccountantPackDownloadError: LocalizedError {
-    case message(String)
-
-    var errorDescription: String? {
-        switch self {
-        case let .message(value): return value
-        }
+    private func isCurrent(_ requestId: UUID, _ generation: UInt64) -> Bool {
+        activeRequest == requestId && access.isCurrent(generation) && !Task.isCancelled
     }
 }

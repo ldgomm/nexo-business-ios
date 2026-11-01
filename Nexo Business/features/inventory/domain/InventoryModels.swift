@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 29/5/26.
 //
-
 import Foundation
 
 enum InventoryItemStockStatus: String, Codable, CaseIterable, Identifiable, Sendable, Hashable {
@@ -146,6 +145,7 @@ struct InventoryQuantity: Codable, Equatable, Sendable {
 }
 
 struct InventoryItem: Decodable, Equatable, Identifiable, Sendable {
+    let fieldAccess: Set<String>?
     let id: String
     let branchId: String?
     let catalogItemId: String
@@ -195,8 +195,10 @@ struct InventoryItem: Decodable, Equatable, Identifiable, Sendable {
         lastCost: String? = nil,
         referenceValue: String? = nil,
         price: MoneyAmount? = nil,
-        updatedAt: Date? = nil
+        updatedAt: Date? = nil,
+        fieldAccess: Set<String>? = nil
     ) {
+        self.fieldAccess = fieldAccess
         self.id = id
         self.branchId = branchId
         self.catalogItemId = catalogItemId
@@ -224,6 +226,7 @@ struct InventoryItem: Decodable, Equatable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case fieldAccess
         case id
         case mongoId = "_id"
         case inventoryItemId
@@ -281,65 +284,73 @@ struct InventoryItem: Decodable, Equatable, Identifiable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        fieldAccess = container.contains(.fieldAccess)
+            ? (try container.decodeIfPresent(Set<String>.self, forKey: .fieldAccess) ?? [])
+            : nil
+        let identityAllowed = fieldAccess?.contains("stock.identity") ?? true
+        let quantityAllowed = fieldAccess?.contains("stock.quantity") ?? true
+        let costAllowed = fieldAccess?.contains("stock.cost") ?? true
 
         id = try container.decodeFirstString(for: [.id, .mongoId, .inventoryItemId, .itemId])
         branchId = try container.decodeIfPresent(String.self, forKey: .branchId)
         catalogItemId = try container.decodeFirstStringIfPresent(for: [.catalogItemId, .itemId]) ?? id
-        name = try container.decodeFirstStringIfPresent(for: [.name, .localName, .displayName, .sku, .barcode])
-            ?? catalogItemId
-        sku = try container.decodeIfPresent(String.self, forKey: .sku)
-        barcode = try container.decodeIfPresent(String.self, forKey: .barcode)
-        status = try container.decodeIfPresent(String.self, forKey: .status) ?? "active"
-        stockStatus = try container.decodeFirstStringIfPresent(for: [.stockStatus, .stockState, .status])
-        trackStock = try container.decodeFirstBoolIfPresent(for: [.trackStock, .tracksInventory, .tracksStock, .isTracked]) ?? true
-        hasStockProfile = try container.decodeIfPresent(Bool.self, forKey: .hasStockProfile) ?? true
+        name = identityAllowed
+            ? (try container.decodeFirstStringIfPresent(for: [.name, .localName, .displayName, .sku, .barcode]) ?? catalogItemId)
+            : "Identidad restringida"
+        sku = identityAllowed ? (try container.decodeIfPresent(String.self, forKey: .sku)) : nil
+        barcode = identityAllowed ? (try container.decodeIfPresent(String.self, forKey: .barcode)) : nil
+        status = quantityAllowed ? (try container.decodeIfPresent(String.self, forKey: .status) ?? (fieldAccess == nil ? "active" : "")) : ""
+        stockStatus = quantityAllowed ? (try container.decodeFirstStringIfPresent(for: [.stockStatus, .stockState, .status])) : nil
+        trackStock = identityAllowed ? (try container.decodeFirstBoolIfPresent(for: [.trackStock, .tracksInventory, .tracksStock, .isTracked]) ?? true) : true
+        hasStockProfile = identityAllowed ? (try container.decodeIfPresent(Bool.self, forKey: .hasStockProfile) ?? true) : true
         warehouseId = try container.decodeIfPresent(String.self, forKey: .warehouseId)
-        allowNegativeStock = try container.decodeIfPresent(Bool.self, forKey: .allowNegativeStock)
-        blockSaleWhenInsufficientStock = try container.decodeIfPresent(Bool.self, forKey: .blockSaleWhenInsufficientStock)
-        averageCost = try container.decodeFirstStringIfPresent(for: [.averageCost])
-        lastCost = try container.decodeFirstStringIfPresent(for: [.lastCost])
-        referenceValue = try container.decodeFirstStringIfPresent(for: [.referenceValue])
-        price = try container.decodeFirstMoneyIfPresent(for: [.price, .basePrice])
-        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+        allowNegativeStock = identityAllowed ? (try container.decodeIfPresent(Bool.self, forKey: .allowNegativeStock)) : nil
+        blockSaleWhenInsufficientStock = identityAllowed ? (try container.decodeIfPresent(Bool.self, forKey: .blockSaleWhenInsufficientStock)) : nil
+        averageCost = costAllowed ? (try container.decodeFirstStringIfPresent(for: [.averageCost])) : nil
+        lastCost = costAllowed ? (try container.decodeFirstStringIfPresent(for: [.lastCost])) : nil
+        referenceValue = quantityAllowed && costAllowed ? (try container.decodeFirstStringIfPresent(for: [.referenceValue])) : nil
+        price = identityAllowed && costAllowed ? (try container.decodeFirstMoneyIfPresent(for: [.price, .basePrice])) : nil
+        updatedAt = quantityAllowed ? (try container.decodeIfPresent(Date.self, forKey: .updatedAt)) : nil
 
         let unitCode = try container.decodeFirstStringIfPresent(for: [.unitCode, .stockUnit])
         let unitName = try container.decodeIfPresent(String.self, forKey: .unitName)
 
-        onHand = try container.decodeFirstQuantityIfPresent(
+        onHand = quantityAllowed ? (try container.decodeFirstQuantityIfPresent(
             for: [.onHand, .onHandQuantity, .quantityOnHand],
             unitCode: unitCode,
             unitName: unitName
-        )
+        )) : nil
 
-        available = try container.decodeFirstQuantityIfPresent(
+        available = quantityAllowed ? (try container.decodeFirstQuantityIfPresent(
             for: [.available, .availableQuantity, .quantityAvailable, .availableStock, .quantity],
             unitCode: unitCode,
             unitName: unitName
-        ) ?? InventoryQuantity(quantity: "0", unitCode: unitCode, unitName: unitName)
+        ) ?? InventoryQuantity(quantity: fieldAccess == nil ? "0" : "", unitCode: unitCode, unitName: unitName))
+            : InventoryQuantity(quantity: "")
 
-        reserved = try container.decodeFirstQuantityIfPresent(
+        reserved = quantityAllowed ? (try container.decodeFirstQuantityIfPresent(
             for: [.reserved, .reservedQuantity, .quantityReserved],
             unitCode: unitCode,
             unitName: unitName
-        )
+        )) : nil
 
-        damaged = try container.decodeFirstQuantityIfPresent(
+        damaged = quantityAllowed ? (try container.decodeFirstQuantityIfPresent(
             for: [.damaged, .damagedQuantity, .quantityDamaged],
             unitCode: unitCode,
             unitName: unitName
-        )
+        )) : nil
 
-        inTransit = try container.decodeFirstQuantityIfPresent(
+        inTransit = quantityAllowed ? (try container.decodeFirstQuantityIfPresent(
             for: [.inTransit, .inTransitQuantity, .quantityInTransit],
             unitCode: unitCode,
             unitName: unitName
-        )
+        )) : nil
 
-        lowStockThreshold = try container.decodeFirstQuantityIfPresent(
+        lowStockThreshold = quantityAllowed ? (try container.decodeFirstQuantityIfPresent(
             for: [.lowStockThreshold, .threshold, .stockMin, .minimumStock, .reorderPoint],
             unitCode: unitCode,
             unitName: unitName
-        )
+        )) : nil
     }
 }
 
@@ -475,7 +486,34 @@ struct InventoryStockLookupResponse: Decodable, Equatable, Sendable {
 }
 
 extension InventoryItem {
+    var canReadIdentity: Bool { fieldAccess?.contains("stock.identity") ?? true }
+    var canReadQuantity: Bool { fieldAccess?.contains("stock.quantity") ?? true }
+    var canReadCost: Bool { fieldAccess?.contains("stock.cost") ?? true }
+    var hasRestrictedFields: Bool { !canReadIdentity || !canReadQuantity || !canReadCost }
+    var availableDisplayText: String {
+        guard canReadQuantity else { return "Restringido" }
+        return available.quantity.isEmpty ? "Sin dato" : available.displayText
+    }
+
+    func matchesVisibleFilter(query: String, stockStatus: InventoryItemStockStatus) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !term.isEmpty {
+            guard canReadIdentity,
+                  [name, sku ?? "", barcode ?? ""].contains(where: { $0.localizedStandardContains(term) })
+            else { return false }
+        }
+        guard stockStatus != .all else { return true }
+        guard canReadQuantity, !available.quantity.isEmpty else { return false }
+        switch stockStatus {
+        case .all: return true
+        case .active: return InventoryStatusPresentation.displayName(self) == "Disponible"
+        case .lowStock: return InventoryStatusPresentation.displayName(self) == "Stock bajo"
+        case .outOfStock: return InventoryStatusPresentation.displayName(self) == "Sin stock"
+        }
+    }
+
     var displayName: String {
+        guard canReadIdentity else { return "Identidad restringida" }
         let candidate = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty, !candidate.looksLikeInventoryTechnicalIdentifier else {
             return "Producto sin nombre"
@@ -490,7 +528,8 @@ extension InventoryItem {
     }
 
     func withCatalogIdentity(name: String, sku: String?, barcode: String?) -> InventoryItem {
-        InventoryItem(
+        guard canReadIdentity else { return self }
+        return InventoryItem(
             id: id,
             branchId: branchId,
             catalogItemId: catalogItemId,
@@ -514,7 +553,8 @@ extension InventoryItem {
             lastCost: lastCost,
             referenceValue: referenceValue,
             price: price,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            fieldAccess: fieldAccess
         )
     }
 }

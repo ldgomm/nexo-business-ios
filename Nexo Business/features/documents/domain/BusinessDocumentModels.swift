@@ -1373,3 +1373,313 @@ private extension String {
         isEmpty ? nil : self
     }
 }
+
+
+// A separate metadata contract keeps scoped reads independent from electronic-document commands.
+enum BusinessDocumentsReadContract {
+    static func identifier(_ value: String) -> Bool {
+        !value.isEmpty && value.utf16.count <= 128 && !value.unicodeScalars.contains {
+            CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+        }
+    }
+
+    static func request(organizationId: String, branchId: String, activityId: String, saleId: String?, limit: Int) -> Bool {
+        identifier(organizationId) && identifier(branchId) && identifier(activityId) &&
+            (saleId.map(identifier) ?? true) && (1...250).contains(limit)
+    }
+
+    static func timestamp(_ value: String) -> Date? {
+        guard value.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$"#,
+            options: .regularExpression) != nil else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+}
+
+private struct ScopedDocumentWireKey: CodingKey {
+    let stringValue: String
+    let intValue: Int? = nil
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+
+struct BusinessScopedDocument: Decodable, Equatable, Identifiable, Sendable {
+    let id, saleId, organizationId, branchId, activityId, type, status: String
+    let number, accessKey: String?
+    let createdAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case id, saleId, organizationId, branchId, activityId, type, status, number, accessKey, createdAt
+    }
+    init(from decoder: Decoder) throws {
+        let keys = try decoder.container(keyedBy: ScopedDocumentWireKey.self)
+        guard Set(keys.allKeys.map(\.stringValue)) == Set([
+            "id", "saleId", "organizationId", "branchId", "activityId", "type", "status", "number", "accessKey", "createdAt"
+        ]) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid document metadata shape"))
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        saleId = try c.decode(String.self, forKey: .saleId)
+        organizationId = try c.decode(String.self, forKey: .organizationId)
+        branchId = try c.decode(String.self, forKey: .branchId)
+        activityId = try c.decode(String.self, forKey: .activityId)
+        type = try c.decode(String.self, forKey: .type)
+        status = try c.decode(String.self, forKey: .status)
+        number = try c.decodeIfPresent(String.self, forKey: .number)
+        accessKey = try c.decodeIfPresent(String.self, forKey: .accessKey)
+        let rawDate = try c.decode(String.self, forKey: .createdAt)
+        guard [id, saleId, organizationId, branchId, activityId, type, status].allSatisfy(BusinessDocumentsReadContract.identifier),
+            let date = BusinessDocumentsReadContract.timestamp(rawDate) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid document identity or date"))
+        }
+        createdAt = date
+    }
+
+    var displayNumber: String {
+        let value = number?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? typeTitle : value
+    }
+    var typeTitle: String {
+        switch type.lowercased() {
+        case "internal_ticket": return "Ticket interno"
+        case "physical_sale_note", "sale_note": return "Nota de venta"
+        case "electronic_invoice", "invoice": return "Factura electrónica"
+        case "credit_note", "electronic_credit_note": return "Nota de crédito"
+        default: return "Comprobante"
+        }
+    }
+    var statusTitle: String {
+        switch status.lowercased() {
+        case "issued": return "Emitido"
+        case "generated": return "Generado"
+        case "registered": return "Registrado"
+        case "authorized": return "Autorizado"
+        case "draft": return "Borrador"
+        case "pending", "pending_authorization", "pending_reception": return "Pendiente"
+        case "rejected": return "Rechazado"
+        case "cancelled", "canceled", "voided": return "Anulado"
+        case "failed": return "Fallido"
+        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+struct BusinessScopedDocumentsResponse: Decodable, Equatable, Sendable {
+    let documents: [BusinessScopedDocument]
+    let total: Int
+    let hasMore: Bool
+    private enum CodingKeys: String, CodingKey { case documents, total, hasMore }
+    init(from decoder: Decoder) throws {
+        let keys = try decoder.container(keyedBy: ScopedDocumentWireKey.self)
+        guard Set(keys.allKeys.map(\.stringValue)) == ["documents", "total", "hasMore"] else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid documents page"))
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        documents = try c.decode([BusinessScopedDocument].self, forKey: .documents)
+        total = try c.decode(Int.self, forKey: .total)
+        hasMore = try c.decode(Bool.self, forKey: .hasMore)
+        guard total >= documents.count, total >= 0, documents.count <= 250,
+            Set(documents.map(\.id)).count == documents.count, hasMore == (total > documents.count) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid documents pagination"))
+        }
+    }
+    func matches(organizationId: String, branchId: String, activityId: String, saleId: String?, limit: Int) -> Bool {
+        BusinessDocumentsReadContract.request(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            saleId: saleId, limit: limit) && documents.count == min(total, limit) && documents.allSatisfy {
+                $0.organizationId == organizationId && $0.branchId == branchId && $0.activityId == activityId &&
+                    (saleId == nil || $0.saleId == saleId)
+            }
+    }
+}
+
+// These DTOs describe lifecycle reads only; command and artifact DTOs remain separate.
+private enum ScopedElectronicWire {
+    static func key(_ name: String) -> ScopedDocumentWireKey { ScopedDocumentWireKey(stringValue: name)! }
+    static func invalid(_ path: [CodingKey]) -> DecodingError {
+        .dataCorrupted(.init(codingPath: path, debugDescription: "Invalid scoped electronic document"))
+    }
+    static func keys(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ expected: Set<String>) throws {
+        guard Set(c.allKeys.map(\.stringValue)) == expected else { throw invalid(c.codingPath) }
+    }
+    static func text(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ name: String) throws -> String {
+        try c.decode(String.self, forKey: key(name))
+    }
+    static func optionalText(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ name: String) throws -> String? {
+        guard c.contains(key(name)) else { throw invalid(c.codingPath) }
+        return try c.decodeIfPresent(String.self, forKey: key(name))
+    }
+    static func nulls(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ names: [String]) throws {
+        for name in names {
+            guard c.contains(key(name)), try c.decodeNil(forKey: key(name)) else { throw invalid(c.codingPath) }
+        }
+    }
+    static func emptyArrays(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ names: [String]) throws {
+        for name in names {
+            guard try c.decode([String].self, forKey: key(name)).isEmpty else { throw invalid(c.codingPath) }
+        }
+    }
+    static func amount(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ name: String) throws -> Decimal {
+        let value: Decimal
+        if let raw = try? c.decode(String.self, forKey: key(name)) {
+            guard raw.range(of: #"^[0-9]{1,32}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil,
+                let parsed = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { throw invalid(c.codingPath) }
+            value = parsed
+        } else { value = try c.decode(Decimal.self, forKey: key(name)) }
+        guard !value.isNaN, value >= 0 else { throw invalid(c.codingPath) }
+        return value
+    }
+    static func date(_ c: KeyedDecodingContainer<ScopedDocumentWireKey>, _ name: String) throws -> Date {
+        guard let result = BusinessDocumentsReadContract.timestamp(try text(c, name)) else { throw invalid(c.codingPath) }
+        return result
+    }
+}
+
+struct BusinessScopedElectronicDocument: Decodable, Equatable, Identifiable, Sendable {
+    let id, organizationId, branchId, activityId, saleId: String
+    let documentType, displayNumber, accessKey: String
+    let authorizationNumber: String?
+    let customerName, customerIdentification, currency, status, environment: String
+    let total: Decimal
+    let issueDate, updatedAt: Date
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ScopedDocumentWireKey.self)
+        try ScopedElectronicWire.keys(c, ["id", "documentId", "organizationId", "branchId", "activityId", "saleId",
+            "documentType", "type", "displayNumber", "number", "accessKey", "claveAcceso", "authorizationNumber", "numeroAutorizacion",
+            "customerName", "customer", "customerIdentification", "customerEmail", "total", "grandTotal", "currency", "status", "sriStatus",
+            "environment", "issueDate", "issuedAt", "authorizedAt", "updatedAt", "hasRide", "hasXml", "emailSentAt", "lastErrorMessage",
+            "emailStatus", "availableActions", "lastErrorSummary", "retrySummary", "operationalFlags"])
+        id = try ScopedElectronicWire.text(c, "id"); organizationId = try ScopedElectronicWire.text(c, "organizationId")
+        branchId = try ScopedElectronicWire.text(c, "branchId"); activityId = try ScopedElectronicWire.text(c, "activityId")
+        saleId = try ScopedElectronicWire.text(c, "saleId"); documentType = try ScopedElectronicWire.text(c, "documentType")
+        displayNumber = try ScopedElectronicWire.text(c, "displayNumber"); accessKey = try ScopedElectronicWire.text(c, "accessKey")
+        authorizationNumber = try ScopedElectronicWire.optionalText(c, "authorizationNumber")
+        customerName = try ScopedElectronicWire.text(c, "customerName"); customerIdentification = try ScopedElectronicWire.text(c, "customerIdentification")
+        currency = try ScopedElectronicWire.text(c, "currency"); status = try ScopedElectronicWire.text(c, "status")
+        environment = try ScopedElectronicWire.text(c, "environment"); total = try ScopedElectronicWire.amount(c, "total")
+        issueDate = try ScopedElectronicWire.date(c, "issueDate"); updatedAt = try ScopedElectronicWire.date(c, "updatedAt")
+        guard [id, organizationId, branchId, activityId, saleId, documentType, status].allSatisfy(BusinessDocumentsReadContract.identifier),
+            displayNumber.range(of: #"^[0-9]{3}-[0-9]{3}-[0-9]{9}$"#, options: .regularExpression) != nil,
+            accessKey.range(of: #"^[0-9]{49}$"#, options: .regularExpression) != nil,
+            authorizationNumber.map({ $0.range(of: #"^[0-9]{49}$"#, options: .regularExpression) != nil }) ?? true,
+            !customerName.isEmpty, customerName.utf16.count <= 300,
+            !customerIdentification.isEmpty, customerIdentification.utf16.count <= 64,
+            currency.range(of: #"^[A-Z]{3}$"#, options: .regularExpression) != nil, ["test", "production"].contains(environment)
+        else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        for (alias, value) in [("documentId", id), ("type", documentType), ("number", displayNumber), ("claveAcceso", accessKey),
+            ("customer", customerName), ("sriStatus", status)] {
+            guard try ScopedElectronicWire.text(c, alias) == value else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        }
+        guard try ScopedElectronicWire.optionalText(c, "numeroAutorizacion") == authorizationNumber,
+            try ScopedElectronicWire.amount(c, "grandTotal") == total, try ScopedElectronicWire.date(c, "issuedAt") == issueDate,
+            try c.decode(Bool.self, forKey: ScopedElectronicWire.key("hasRide")) == false,
+            try c.decode(Bool.self, forKey: ScopedElectronicWire.key("hasXml")) == false else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        try ScopedElectronicWire.nulls(c, ["customerEmail", "authorizedAt", "emailSentAt", "lastErrorMessage", "emailStatus", "lastErrorSummary", "retrySummary"])
+        try ScopedElectronicWire.emptyArrays(c, ["availableActions", "operationalFlags"])
+    }
+
+    func matches(organizationId: String, branchId: String, activityId: String, saleId: String?) -> Bool {
+        self.organizationId == organizationId && self.branchId == branchId && self.activityId == activityId &&
+            (saleId == nil || self.saleId == saleId)
+    }
+    var formattedTotal: String { NSDecimalNumber(decimal: total).stringValue + " " + currency }
+    var typeTitle: String {
+        switch documentType {
+        case "electronic_invoice": return "Factura electrónica"
+        case "purchase_liquidation": return "Liquidación de compra"
+        case "credit_note": return "Nota de crédito"
+        case "debit_note": return "Nota de débito"
+        case "remission_guide": return "Guía de remisión"
+        case "withholding": return "Retención"
+        default: return "Documento electrónico"
+        }
+    }
+    var statusTitle: String {
+        switch status {
+        case "draft": return "Borrador"
+        case "authorized": return "Autorizado"
+        case "delivered": return "Entregado"
+        case "canceled": return "Anulado"
+        case "cancellation_requested": return "Anulación solicitada"
+        case "not_authorized", "returned_by_sri": return "Rechazado"
+        case "error", "xsd_invalid", "signature_failed", "delivery_failed": return "Requiere revisión"
+        default: return "En proceso"
+        }
+    }
+}
+
+struct BusinessScopedElectronicDocumentsResponse: Decodable, Equatable, Sendable {
+    let documents: [BusinessScopedElectronicDocument]
+    let total: Int
+    let hasMore: Bool
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ScopedDocumentWireKey.self)
+        try ScopedElectronicWire.keys(c, ["documents", "total", "hasMore"])
+        documents = try c.decode([BusinessScopedElectronicDocument].self, forKey: ScopedElectronicWire.key("documents"))
+        total = try c.decode(Int.self, forKey: ScopedElectronicWire.key("total"))
+        hasMore = try c.decode(Bool.self, forKey: ScopedElectronicWire.key("hasMore"))
+        guard total >= 0, total >= documents.count, documents.count <= 250,
+            Set(documents.map(\.id)).count == documents.count, hasMore == (total > documents.count) else {
+            throw ScopedElectronicWire.invalid(decoder.codingPath)
+        }
+    }
+    func matches(organizationId: String, branchId: String, activityId: String, saleId: String?, limit: Int) -> Bool {
+        BusinessDocumentsReadContract.request(organizationId: organizationId, branchId: branchId, activityId: activityId, saleId: saleId, limit: limit) &&
+            documents.count == min(total, limit) && documents.allSatisfy {
+                $0.matches(organizationId: organizationId, branchId: branchId, activityId: activityId, saleId: saleId)
+            }
+    }
+}
+
+struct BusinessScopedElectronicDocumentDetail: Decodable, Equatable, Identifiable, Sendable {
+    let summary: BusinessScopedElectronicDocument
+    var id: String { summary.id }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: ScopedDocumentWireKey.self)
+        try ScopedElectronicWire.keys(root, ["document"])
+        let c = try root.nestedContainer(keyedBy: ScopedDocumentWireKey.self, forKey: ScopedElectronicWire.key("document"))
+        try ScopedElectronicWire.keys(c, ["id", "documentId", "summary", "organizationId", "branchId", "activityId", "saleId", "documentType",
+            "displayNumber", "accessKey", "authorizationNumber", "customerName", "customerIdentification", "customerEmail", "total", "currency",
+            "status", "sriStatus", "environment", "issueDate", "authorizedAt", "updatedAt", "sri", "artifacts", "email", "timeline", "errors", "warnings"])
+        summary = try c.decode(BusinessScopedElectronicDocument.self, forKey: ScopedElectronicWire.key("summary"))
+        for (name, value) in [("id", summary.id), ("documentId", summary.id), ("organizationId", summary.organizationId),
+            ("branchId", summary.branchId), ("activityId", summary.activityId), ("saleId", summary.saleId), ("documentType", summary.documentType),
+            ("displayNumber", summary.displayNumber), ("accessKey", summary.accessKey), ("customerName", summary.customerName),
+            ("customerIdentification", summary.customerIdentification), ("currency", summary.currency), ("status", summary.status),
+            ("sriStatus", summary.status), ("environment", summary.environment)] {
+            guard try ScopedElectronicWire.text(c, name) == value else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        }
+        guard try ScopedElectronicWire.amount(c, "total") == summary.total,
+            try ScopedElectronicWire.optionalText(c, "authorizationNumber") == summary.authorizationNumber,
+            try ScopedElectronicWire.date(c, "issueDate") == summary.issueDate, try ScopedElectronicWire.date(c, "updatedAt") == summary.updatedAt else {
+            throw ScopedElectronicWire.invalid(decoder.codingPath)
+        }
+        try ScopedElectronicWire.nulls(c, ["customerEmail", "authorizedAt"])
+        try ScopedElectronicWire.emptyArrays(c, ["timeline", "errors", "warnings"])
+        let artifacts = try c.nestedContainer(keyedBy: ScopedDocumentWireKey.self, forKey: ScopedElectronicWire.key("artifacts"))
+        try ScopedElectronicWire.keys(artifacts, ["ride", "signedXml", "authorizedXml", "xml"])
+        try ScopedElectronicWire.nulls(artifacts, ["ride", "signedXml", "authorizedXml", "xml"])
+        let email = try c.nestedContainer(keyedBy: ScopedDocumentWireKey.self, forKey: ScopedElectronicWire.key("email"))
+        try ScopedElectronicWire.keys(email, ["recipient", "status", "sentAt", "lastError", "attempts"])
+        try ScopedElectronicWire.nulls(email, ["recipient", "status", "sentAt", "lastError"])
+        guard try email.decode(Int.self, forKey: ScopedElectronicWire.key("attempts")) == 0 else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        let sri = try c.nestedContainer(keyedBy: ScopedDocumentWireKey.self, forKey: ScopedElectronicWire.key("sri"))
+        try ScopedElectronicWire.keys(sri, ["environment", "receptionStatus", "authorizationStatus", "authorizationNumber", "accessKey", "receivedAt",
+            "authorizedAt", "lastCheckedAt", "retryCount", "nextRetryAt"])
+        try ScopedElectronicWire.nulls(sri, ["receptionStatus", "receivedAt", "authorizedAt", "nextRetryAt"])
+        guard try ScopedElectronicWire.text(sri, "environment") == summary.environment,
+            try ScopedElectronicWire.text(sri, "authorizationStatus") == summary.status,
+            try ScopedElectronicWire.optionalText(sri, "authorizationNumber") == summary.authorizationNumber,
+            try ScopedElectronicWire.text(sri, "accessKey") == summary.accessKey,
+            try sri.decode(Int.self, forKey: ScopedElectronicWire.key("retryCount")) == 0 else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        if let value = try ScopedElectronicWire.optionalText(sri, "lastCheckedAt") {
+            guard BusinessDocumentsReadContract.timestamp(value) == summary.updatedAt else { throw ScopedElectronicWire.invalid(decoder.codingPath) }
+        }
+    }
+    func matches(organizationId: String, branchId: String, activityId: String, saleId: String?, documentId: String) -> Bool {
+        BusinessDocumentsReadContract.identifier(documentId) && id == documentId &&
+            summary.matches(organizationId: organizationId, branchId: branchId, activityId: activityId, saleId: saleId)
+    }
+}

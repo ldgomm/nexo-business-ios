@@ -137,9 +137,17 @@ struct BusinessDailyReport: Decodable, Equatable, Sendable {
         documentSummary = try container.decodeIfPresent(BusinessDailyDocumentSummary.self, forKey: .documentSummary)
         alerts = try container.decodeIfPresent([BusinessDailyAlert].self, forKey: .alerts) ?? []
 
-        businessDate = try container.decodeIfPresent(String.self, forKey: .businessDate)
-            ?? container.decodeIfPresent(String.self, forKey: .date)
-            ?? ""
+        
+if container.contains(.businessDate) {
+    businessDate = try container.decode(String.self, forKey: .businessDate)
+} else {
+    businessDate = try container.decode(String.self, forKey: .date)
+}
+guard !businessDate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    throw DecodingError.dataCorruptedError(forKey: .businessDate, in: container,
+        debugDescription: "The daily report has no business date.")
+}
+
         branchId = try container.decodeIfPresent(String.self, forKey: .branchId)
         salesCount = try container.decodeIfPresent(Int.self, forKey: .salesCount) ?? salesSummary?.count
         cancelledSalesCount = try container.decodeIfPresent(Int.self, forKey: .cancelledSalesCount) ?? salesSummary?.cancelledCount
@@ -219,8 +227,23 @@ struct BusinessDailyProductSummary: Decodable, Equatable, Sendable {
         self.outOfStockCount = outOfStockCount
         self.movementCount = movementCount
     }
-}
 
+    private enum CodingKeys: String, CodingKey {
+        case topItems, topProducts, lowStockCount, outOfStockCount, movementCount
+    }
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.topItems) {
+            topProducts = try container.decode([BusinessDailyTopProduct].self, forKey: .topItems)
+        } else {
+            topProducts = try container.decode([BusinessDailyTopProduct].self, forKey: .topProducts)
+        }
+        lowStockCount = try container.decodeIfPresent(Int.self, forKey: .lowStockCount)
+        outOfStockCount = try container.decodeIfPresent(Int.self, forKey: .outOfStockCount)
+        movementCount = try container.decodeIfPresent(Int.self, forKey: .movementCount)
+    }
+
+}
 struct BusinessDailyTopProduct: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -231,12 +254,15 @@ struct BusinessDailyTopProduct: Decodable, Equatable, Identifiable, Sendable {
         case id
         case productId
         case itemId
+        case catalogItemId
         case name
         case productName
         case quantity
         case soldQuantity
         case total
         case salesTotal
+        case lineTotal
+        case netTotal
     }
 
     init(from decoder: Decoder) throws {
@@ -244,6 +270,7 @@ struct BusinessDailyTopProduct: Decodable, Equatable, Identifiable, Sendable {
         id = try container.decodeIfPresent(String.self, forKey: .id)
             ?? container.decodeIfPresent(String.self, forKey: .productId)
             ?? container.decodeIfPresent(String.self, forKey: .itemId)
+            ?? container.decodeIfPresent(String.self, forKey: .catalogItemId)
             ?? UUID().uuidString
         name = try container.decodeIfPresent(String.self, forKey: .name)
             ?? container.decodeIfPresent(String.self, forKey: .productName)
@@ -261,6 +288,8 @@ struct BusinessDailyTopProduct: Decodable, Equatable, Identifiable, Sendable {
         }
         total = try container.decodeIfPresent(MoneyAmount.self, forKey: .total)
             ?? container.decodeIfPresent(MoneyAmount.self, forKey: .salesTotal)
+            ?? container.decodeIfPresent(MoneyAmount.self, forKey: .lineTotal)
+            ?? container.decodeIfPresent(MoneyAmount.self, forKey: .netTotal)
     }
 }
 
@@ -314,35 +343,25 @@ struct BusinessDailyAlert: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+
 struct BusinessDailyReportResponse: Decodable, Equatable, Sendable {
     let report: BusinessDailyReport
-
     init(report: BusinessDailyReport) {
         self.report = report
     }
-
     private enum CodingKeys: String, CodingKey {
-        case report
-        case dailyReport
-        case data
+        case report, dailyReport, data
     }
-
     init(from decoder: Decoder) throws {
-        if let container = try? decoder.container(keyedBy: CodingKeys.self) {
-            if let report = try? container.decode(BusinessDailyReport.self, forKey: .report) {
-                self.report = report
-                return
-            }
-            if let report = try? container.decode(BusinessDailyReport.self, forKey: .dailyReport) {
-                self.report = report
-                return
-            }
-            if let report = try? container.decode(BusinessDailyReport.self, forKey: .data) {
-                self.report = report
-                return
-            }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.report) {
+            self.report = try container.decode(BusinessDailyReport.self, forKey: .report)
+        } else if container.contains(.dailyReport) {
+            self.report = try container.decode(BusinessDailyReport.self, forKey: .dailyReport)
+        } else if container.contains(.data) {
+            self.report = try container.decode(BusinessDailyReport.self, forKey: .data)
+        } else {
+            self.report = try BusinessDailyReport(from: decoder)
         }
-
-        self.report = try BusinessDailyReport(from: decoder)
     }
 }

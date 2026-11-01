@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 21/6/26.
 //
-
 import SwiftUI
 
 enum BusinessPayrollSurfaceDestination: String, CaseIterable, Equatable {
@@ -48,7 +47,7 @@ enum BusinessPayrollSurfaceDestination: String, CaseIterable, Equatable {
 }
 
 struct BusinessPayrollReviewSurfaceView: View {
-    @ObservedObject private var model: PayrollReviewViewModel
+    @State private var model: PayrollReviewViewModel
     private let accessContext: BusinessPayrollReviewAccessContext
     private let destination: BusinessPayrollSurfaceDestination
 
@@ -57,7 +56,7 @@ struct BusinessPayrollReviewSurfaceView: View {
         accessContext: BusinessPayrollReviewAccessContext,
         destination: BusinessPayrollSurfaceDestination
     ) {
-        self.model = model
+        _model = State(initialValue: model)
         self.accessContext = accessContext
         self.destination = destination
     }
@@ -70,15 +69,19 @@ struct BusinessPayrollReviewSurfaceView: View {
             case .failed(let message):
                 failureView(message)
             case .loaded(let runs):
-                loadedView(runs)
+                if destination == .payrollReview && model.canPresent(destination: destination, context: accessContext) {
+                    payrollReviewView(runs)
+                } else { failureView("Actualiza para comprobar tu acceso a esta pantalla.") }
+            case .payslips(let payslips):
+                if destination == .myPayslip && model.canPresent(destination: destination, context: accessContext) {
+                    payslipView(payslips)
+                } else { failureView("Actualiza para comprobar tu acceso a esta pantalla.") }
             }
         }
         .navigationTitle(destination.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if case .idle = model.state {
-                await model.load()
-            }
+        .task(id: requestIdentity) {
+            await model.load(destination: destination, context: accessContext)
         }
         .onDisappear { model.clearSensitiveProjections() }
     }
@@ -94,20 +97,21 @@ struct BusinessPayrollReviewSurfaceView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button("Reintentar") {
-                Task { await model.load() }
+                Task { await model.load(destination: destination, context: accessContext) }
             }
         }
         .padding()
     }
 
-    @ViewBuilder
-    private func loadedView(_ runs: [BusinessPayrollReviewSnapshot]) -> some View {
-        switch destination {
-        case .payrollReview:
-            payrollReviewView(runs)
-        case .myPayslip:
-            payslipView(ownPayslips(in: runs))
-        }
+    private struct RequestIdentity: Hashable {
+        let destination: String
+        let employeeId: String?
+        let capabilities: Set<String>
+        let permissions: Set<String>
+    }
+    private var requestIdentity: RequestIdentity {
+        .init(destination: destination.rawValue, employeeId: accessContext.employeeId,
+            capabilities: accessContext.activeCapabilities, permissions: accessContext.allowedPermissions)
     }
 
     @ViewBuilder
@@ -158,11 +162,6 @@ struct BusinessPayrollReviewSurfaceView: View {
                 }
             }
         }
-    }
-
-    private func ownPayslips(in runs: [BusinessPayrollReviewSnapshot]) -> [BusinessPayslipProjection] {
-        guard let employeeId = accessContext.employeeId else { return [] }
-        return runs.flatMap(\.payslips).filter { $0.employeeId == employeeId }
     }
 
     private var emptyView: some View {

@@ -26,7 +26,7 @@ enum BusinessProductsRoutes {
     }
 }
 
-class ProductsAPIRepository: ProductsRepository, @unchecked Sendable {
+class ProductsAPIRepository: ProductsRepository, ProductsScopedReadRepository, @unchecked Sendable {
     private let apiClient: APIClient
     private let revisionRegistry: BusinessRevisionRegistry
 
@@ -76,6 +76,27 @@ class ProductsAPIRepository: ProductsRepository, @unchecked Sendable {
             )
         )
         await observe(response.catalogRevision, organizationId: organizationId, branchId: branchId, activityId: activityId)
+        return response
+    }
+
+    func listScopedProducts(organizationId: String, branchId: String, activityId: String, catalogRevision: String,
+        query: String, status: String?, limit: Int) async throws -> BusinessProductsResponse {
+        try Task.checkCancellation()
+        guard BusinessCatalogReadContract.request(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: status, limit: limit) else { throw APIError.invalidURL }
+        var scopedHeaders = headers(organizationId: organizationId, branchId: branchId, activityId: activityId, catalogRevision: catalogRevision)
+        scopedHeaders["Cache-Control"] = "no-cache"
+        let response: BusinessProductsResponse = try await apiClient.send(APIRequest(method: .get,
+            path: BusinessProductsRoutes.products, queryItems: [URLQueryItem(name: "branchId", value: branchId),
+                URLQueryItem(name: "activityId", value: activityId), URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "status", value: status ?? "all"), URLQueryItem(name: "limit", value: String(limit))],
+            headers: scopedHeaders, allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard response.isBoundCatalogRead(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: status, limit: limit) else {
+            throw APIError.decodingFailed("La respuesta no corresponde al catálogo solicitado.")
+        }
+        // Discovery must not mutate the revision registry or any cached command context.
         return response
     }
 

@@ -4,18 +4,21 @@
 //
 //  Created by José Ruiz on 16/6/26.
 //
-
 import SwiftUI
 
 struct BusinessDocumentsView: View {
-    @Bindable private var viewModel: BusinessDocumentsViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewModel: BusinessDocumentsViewModel
     private let onSaleUpdated: (BusinessSale) -> Void
+    @State private var detailViewModel: BusinessElectronicDocumentDetailViewModel?
+    @State private var detailContext: BusinessDocumentsViewModel.ElectronicDetailContext?
+    @State private var showsDetail = false
 
     init(
         viewModel: BusinessDocumentsViewModel,
         onSaleUpdated: @escaping (BusinessSale) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel.makeNativeDocumentModel())
         self.onSaleUpdated = onSaleUpdated
     }
 
@@ -23,10 +26,25 @@ struct BusinessDocumentsView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 messagesSection
-                saleHero
-                electronicInvoiceSection
-                documentsSection
-                actionsSection
+                if viewModel.hasPendingDocumentCommand {
+                    ProgressView("Esperando el resultado del comprobante…")
+                } else if viewModel.isLoading {
+                    ProgressView("Consultando venta y comprobantes…")
+                } else if viewModel.isAccessDenied {
+                    ContentUnavailableView(
+                        "Acceso restringido",
+                        systemImage: "lock.fill",
+                        description: Text(BusinessReadAccessState.restrictedMessage)
+                    )
+                } else if !viewModel.hasAuthorizedRead {
+                    ContentUnavailableView("Comprobantes por verificar", systemImage: "arrow.clockwise",
+                        description: Text(viewModel.documentReadMessage))
+                } else {
+                    saleHero
+                    electronicInvoiceSection
+                    documentsSection
+                    actionsSection
+                }
             }
             .padding(.horizontal, 11)
             .padding(.top, 11)
@@ -47,24 +65,57 @@ struct BusinessDocumentsView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .disabled(viewModel.isLoading)
+                .disabled(viewModel.isBusy)
             }
         }
-        .task {
-            if viewModel.shouldLoadOnAppear {
-                await viewModel.load()
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            showsDetail = false
+            detailViewModel = nil
+            detailContext = nil
+            NexoKeyboard.dismiss()
+        }
+        .navigationDestination(isPresented: $showsDetail) {
+            if let detailViewModel, let context = detailContext, viewModel.electronicDetailContextIsCurrent(context) {
+                BusinessElectronicDocumentDetailView(viewModel: detailViewModel)
             }
+        }
+        .task { await viewModel.resume() }
+        .onDisappear { if !showsDetail { viewModel.suspend() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await viewModel.resume() } }
+            else { viewModel.suspend() }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onChange(of: viewModel.hasAuthorizedRead) { _, current in
+            guard !current else { return }
+            if let context = detailContext, viewModel.electronicDetailContextIsCurrent(context) { return }
+            showsDetail = false
+            detailViewModel = nil
+            detailContext = nil
+            NexoKeyboard.dismiss()
+        }
+        .onChange(of: showsDetail) { previous, current in
+            guard previous && !current else { return }
+            let context = detailContext
+            detailContext = nil
+            detailViewModel = nil
+            if let context { Task { await viewModel.finishElectronicDetail(context) } }
         }
     }
 
+    @ViewBuilder
     private var saleHero: some View {
-        BusinessDocumentsHeroCard(
-            saleNumber: viewModel.sale.displayNumber,
-            saleStatus: SaleStatusPresentation.title(for: viewModel.sale.status),
-            paymentStatus: PaymentStatusPresentation.displayName(viewModel.sale.paymentStatus),
-            invoiceStatus: viewModel.electronicInvoiceStatusText,
-            total: money(viewModel.sale.totals.grandTotal)
-        )
+        if let sale = viewModel.sale {
+            BusinessDocumentsHeroCard(
+                saleNumber: sale.displayNumber,
+                saleStatus: SaleStatusPresentation.title(for: sale.status),
+                paymentStatus: PaymentStatusPresentation.displayName(sale.paymentStatus),
+                invoiceStatus: viewModel.electronicInvoiceStatusText,
+                total: money(sale.totals.grandTotal)
+            )
+        }
     }
 
     private var electronicInvoiceSection: some View {
@@ -74,7 +125,7 @@ struct BusinessDocumentsView: View {
                     BusinessDocumentsIconBadge(
                         systemImage: BusinessDocumentStatusPresentation.systemImage(
                             viewModel.latestElectronicInvoice?.effectiveStatus
-                            ?? viewModel.sale.effectiveDocumentStatus
+                            ?? viewModel.sale?.effectiveDocumentStatus
                             ?? "not_required"
                         ),
                         tint: invoiceTint
@@ -98,13 +149,8 @@ struct BusinessDocumentsView: View {
                 }
 
                 if let document = viewModel.latestElectronicInvoice {
-                    NavigationLink {
-                        BusinessElectronicDocumentDetailView(
-                            viewModel: viewModel.makeElectronicDocumentDetailViewModel(
-                                for: document,
-                                onDocumentMutated: { await viewModel.load() }
-                            )
-                        )
+                    Button {
+                        presentDetail(document)
                     } label: {
                         BusinessDocumentsInlineNavigationLabel(
                             title: "Ver detalle del comprobante",
@@ -125,9 +171,12 @@ struct BusinessDocumentsView: View {
                         isDisabled: !viewModel.canIssueElectronicInvoice
                     ) {
                         NexoKeyboard.dismiss()
+                        let generation = viewModel.accessGeneration
                         Task {
+                            guard viewModel.canPresentResult(from: generation) else { return }
                             await viewModel.issueElectronicInvoice()
-                            onSaleUpdated(viewModel.sale)
+                            guard viewModel.canPresentResult(from: generation), let sale = viewModel.sale else { return }
+                            onSaleUpdated(sale)
                         }
                     }
                 }
@@ -141,7 +190,7 @@ struct BusinessDocumentsView: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                        if let detail = viewModel.sale.electronicInvoiceReadiness.detailedMessage {
+                        if let detail = viewModel.sale?.electronicInvoiceReadiness.detailedMessage {
                             Text(detail)
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
@@ -160,6 +209,12 @@ struct BusinessDocumentsView: View {
         BusinessDocumentsCard(title: "Historial de comprobantes", subtitle: historySubtitle) {
             if viewModel.isLoading && viewModel.documents.isEmpty {
                 BusinessDocumentsLoadingRow(title: "Cargando comprobantes…")
+            } else if viewModel.documents.isEmpty && !viewModel.hasVerifiedDocumentList {
+                BusinessDocumentsEmptyState(
+                    title: "Comprobantes por verificar",
+                    message: "Actualiza para comprobar los documentos de esta venta.",
+                    systemImage: "arrow.clockwise"
+                )
             } else if viewModel.documents.isEmpty {
                 BusinessDocumentsEmptyState(
                     title: "Sin comprobantes registrados",
@@ -170,13 +225,8 @@ struct BusinessDocumentsView: View {
                 VStack(spacing: 10) {
                     ForEach(viewModel.documents) { document in
                         if document.isElectronicInvoiceForBusinessUI {
-                            NavigationLink {
-                                BusinessElectronicDocumentDetailView(
-                                    viewModel: viewModel.makeElectronicDocumentDetailViewModel(
-                                for: document,
-                                onDocumentMutated: { await viewModel.load() }
-                            )
-                                )
+                            Button {
+                                presentDetail(document)
                             } label: {
                                 BusinessDocumentsHistoryRow(document: document)
                             }
@@ -199,6 +249,7 @@ struct BusinessDocumentsView: View {
             ) {
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("Nota opcional", text: $viewModel.note, axis: .vertical)
+                        .disabled(viewModel.isBusy)
                         .textInputAutocapitalization(.sentences)
                         .lineLimit(1...3)
                         .padding(12)
@@ -213,12 +264,17 @@ struct BusinessDocumentsView: View {
                         isDisabled: !viewModel.canGenerateInternalTicket
                     ) {
                         NexoKeyboard.dismiss()
-                        Task { await viewModel.generateInternalTicket() }
+                        let generation = viewModel.accessGeneration
+                        Task {
+                            guard viewModel.canPresentResult(from: generation) else { return }
+                            await viewModel.generateInternalTicket()
+                        }
                     }
 
                     Divider()
 
                     TextField("Número de nota física", text: $viewModel.physicalSaleNoteNumber)
+                        .disabled(viewModel.isBusy)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .padding(12)
@@ -233,7 +289,11 @@ struct BusinessDocumentsView: View {
                         isDisabled: !viewModel.canRegisterPhysicalSaleNote
                     ) {
                         NexoKeyboard.dismiss()
-                        Task { await viewModel.registerPhysicalSaleNote() }
+                        let generation = viewModel.accessGeneration
+                        Task {
+                            guard viewModel.canPresentResult(from: generation) else { return }
+                            await viewModel.registerPhysicalSaleNote()
+                        }
                     }
                 }
             }
@@ -260,6 +320,7 @@ struct BusinessDocumentsView: View {
     }
 
     private var historySubtitle: String {
+        guard viewModel.hasVerifiedDocumentList else { return "Consulta pendiente de verificar." }
         if viewModel.documents.isEmpty {
             return "Aún no hay documentos asociados a esta venta."
         }
@@ -268,7 +329,7 @@ struct BusinessDocumentsView: View {
     }
 
     private var invoiceTint: Color {
-        guard let status = viewModel.latestElectronicInvoice?.effectiveStatus ?? viewModel.sale.effectiveDocumentStatus else {
+        guard let status = viewModel.latestElectronicInvoice?.effectiveStatus ?? viewModel.sale?.effectiveDocumentStatus else {
             return .secondary
         }
 
@@ -285,6 +346,18 @@ struct BusinessDocumentsView: View {
         }
 
         return .accentColor
+    }
+
+    private func presentDetail(_ document: BusinessDocument) {
+        guard !viewModel.isBusy, !viewModel.isAccessDenied else { return }
+        guard let model = viewModel.makeElectronicDocumentDetailViewModel(
+            for: document,
+            onDocumentMutated: { await viewModel.load() }
+        ) else { return }
+        guard let context = viewModel.activeElectronicDetailContext else { return }
+        detailContext = context
+        detailViewModel = model
+        showsDetail = true
     }
 
     private func money(_ value: MoneyAmount) -> String {

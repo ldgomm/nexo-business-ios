@@ -8,6 +8,7 @@
 import Foundation
 
 enum BusinessDocumentsRoutes {
+    static let scopedDocuments = "/api/v1/business/documents"
     static let electronicDocuments = "/api/v1/business/electronic-documents"
 
     static func listQueryItems(saleId: String, limit: Int = 25) -> [URLQueryItem] {
@@ -70,16 +71,78 @@ enum BusinessDocumentsRoutes {
     }
 }
 
-class BusinessDocumentsAPIRepository: BusinessDocumentsRepository, BusinessDocumentFileDownloadingRepository, @unchecked Sendable {
+class BusinessDocumentsAPIRepository: BusinessDocumentsRepository, BusinessDocumentsScopedReadRepository, BusinessElectronicDocumentsScopedReadRepository, BusinessDocumentFileDownloadingRepository, @unchecked Sendable {
     private let apiClient: APIClient
     private let temporaryFileStore: BusinessDocumentTemporaryFileStore
+    @MainActor let commandOutcomeStore: SaleCommandOutcomeStore?
 
     init(
         apiClient: APIClient,
-        temporaryFileStore: BusinessDocumentTemporaryFileStore = BusinessDocumentTemporaryFileStore()
+        temporaryFileStore: BusinessDocumentTemporaryFileStore = BusinessDocumentTemporaryFileStore(),
+        commandOutcomeStore: SaleCommandOutcomeStore? = nil
     ) {
         self.apiClient = apiClient
         self.temporaryFileStore = temporaryFileStore
+        self.commandOutcomeStore = commandOutcomeStore
+    }
+
+    func listScopedElectronicDocuments(organizationId: String, branchId: String, activityId: String,
+        saleId: String? = nil, limit: Int = 250) async throws -> BusinessScopedElectronicDocumentsResponse {
+        try Task.checkCancellation()
+        guard BusinessDocumentsReadContract.request(organizationId: organizationId, branchId: branchId,
+            activityId: activityId, saleId: saleId, limit: limit) else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "activityId", value: activityId),
+            URLQueryItem(name: "limit", value: String(limit))]
+        if let saleId { query.append(URLQueryItem(name: "saleId", value: saleId)) }
+        let response: BusinessScopedElectronicDocumentsResponse = try await apiClient.send(APIRequest(method: .get,
+            path: BusinessDocumentsRoutes.electronicDocuments, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId,
+                BusinessHeaders.activityId: activityId, "Cache-Control": "no-cache"], allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard response.matches(organizationId: organizationId, branchId: branchId, activityId: activityId, saleId: saleId, limit: limit) else {
+            throw APIError.decodingFailed("La respuesta no corresponde a los documentos solicitados.")
+        }
+        return response
+    }
+
+    func scopedElectronicDocument(organizationId: String, branchId: String, activityId: String,
+        saleId: String? = nil, documentId: String) async throws -> BusinessScopedElectronicDocumentDetail {
+        try Task.checkCancellation()
+        guard BusinessDocumentsReadContract.request(organizationId: organizationId, branchId: branchId,
+            activityId: activityId, saleId: saleId, limit: 1), BusinessDocumentsReadContract.identifier(documentId),
+            documentId.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-").contains($0) })
+            else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "activityId", value: activityId)]
+        if let saleId { query.append(URLQueryItem(name: "saleId", value: saleId)) }
+        let response: BusinessScopedElectronicDocumentDetail = try await apiClient.send(APIRequest(method: .get,
+            path: BusinessDocumentsRoutes.electronicDocumentDetail(documentId: documentId), queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId,
+                BusinessHeaders.activityId: activityId, "Cache-Control": "no-cache"], allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard response.matches(organizationId: organizationId, branchId: branchId, activityId: activityId, saleId: saleId, documentId: documentId) else {
+            throw APIError.decodingFailed("La respuesta no corresponde al documento solicitado.")
+        }
+        return response
+    }
+
+    func listScopedDocuments(organizationId: String, branchId: String, activityId: String,
+        saleId: String? = nil, limit: Int = 250) async throws -> BusinessScopedDocumentsResponse {
+        try Task.checkCancellation()
+        guard BusinessDocumentsReadContract.request(organizationId: organizationId, branchId: branchId,
+            activityId: activityId, saleId: saleId, limit: limit) else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId),
+            URLQueryItem(name: "activityId", value: activityId), URLQueryItem(name: "limit", value: String(limit))]
+        if let saleId { query.append(URLQueryItem(name: "saleId", value: saleId)) }
+        let response: BusinessScopedDocumentsResponse = try await apiClient.send(APIRequest(method: .get,
+            path: BusinessDocumentsRoutes.scopedDocuments, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId,
+                BusinessHeaders.activityId: activityId, "Cache-Control": "no-cache"], allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard response.matches(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            saleId: saleId, limit: limit) else {
+            throw APIError.decodingFailed("La respuesta no corresponde a los comprobantes solicitados.")
+        }
+        return response
     }
 
     func list(

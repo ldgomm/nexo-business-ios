@@ -21,10 +21,12 @@ enum BusinessCashRoutes {
     }
 }
 
-class CashAPIRepository: CashRepository, @unchecked Sendable {
+class CashAPIRepository: CashRepository, CashHistoryReadRepository, @unchecked Sendable {
     private let apiClient: APIClient
+    @MainActor let commandOutcomeStore: SaleCommandOutcomeStore?
     
-    init(apiClient: APIClient) {
+    init(apiClient: APIClient, commandOutcomeStore: SaleCommandOutcomeStore? = nil) {
+        self.commandOutcomeStore = commandOutcomeStore
         self.apiClient = apiClient
     }
     

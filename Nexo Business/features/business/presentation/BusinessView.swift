@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 2/6/26.
 //
-
 import SwiftUI
 import Foundation
 import Observation
@@ -19,12 +18,14 @@ struct BusinessView: View {
     private let onLogout: () -> Void
 
     @State private var isLogoutConfirmationPresented = false
-    @State private var supportNotificationsViewModel: BusinessSupportNotificationsViewModel
+    private let surfaceIsActive: () -> Bool
+    private var businessSurfaceIsActive: Bool { surfaceIsActive() }
 
     init(
         context: BusinessContextResponse,
         operationalSelection: BusinessOperationalSelection,
         container: AppContainer,
+        isSurfaceActive: @escaping () -> Bool,
         onRefresh: @escaping () -> Void = {},
         onChangeOrganization: @escaping () -> Void = {},
         onChangeOperation: @escaping () -> Void = {},
@@ -33,17 +34,12 @@ struct BusinessView: View {
         self.context = context
         self.operationalSelection = operationalSelection
         self.container = container
+        self.surfaceIsActive = isSurfaceActive
         self.onRefresh = onRefresh
         self.onChangeOrganization = onChangeOrganization
         self.onChangeOperation = onChangeOperation
         self.onLogout = onLogout
-        self._supportNotificationsViewModel = State(
-            wrappedValue: BusinessSupportNotificationsViewModel(
-                repository: container.supportNotificationsRepository,
-                organizationId: context.organization.id,
-                branchId: operationalSelection.branchId
-            )
-        )
+
     }
 
     var body: some View {
@@ -57,7 +53,7 @@ struct BusinessView: View {
                     if hasCommercialContribution {
                         toolsCard
                     }
-                    if procurementAccessPolicy.canEnterProcurement {
+                    if procurementAccessPolicy.canEnterProcurement || context.hasVerifiedPayablesRead(for: branchId) || context.hasVerifiedPurchaseReceiptsRead(for: branchId) || context.hasVerifiedSupplierDocumentsRead(for: branchId) || context.hasVerifiedPurchaseOrdersRead(for: branchId) || context.hasVerifiedSupplierPaymentsRead(for: branchId) {
                         procurementCard
                     }
                     if BusinessWorkforcePayrollContextResolver.hasVisibleDestination(context) {
@@ -117,31 +113,10 @@ struct BusinessView: View {
     }
 
     private var supportNotificationsCard: some View {
-        NavigationLink {
-            BusinessSupportEntryPointsView(
-                notificationUnreadCount: supportNotificationsViewModel.unreadCount,
-                latestNotificationTitle: supportNotificationsViewModel.latestTitle,
-                latestNotificationSummary: supportNotificationsViewModel.latestSummary,
-                onRefreshNotifications: {
-                    Task {
-                        await supportNotificationsViewModel.refresh()
-                    }
-                }
-            )
-            .task {
-                await supportNotificationsViewModel.refreshIfNeeded()
-            }
-        } label: {
-            BusinessSupportHomeRow(
-                unreadCount: supportNotificationsViewModel.unreadCount,
-                latestTitle: supportNotificationsViewModel.latestTitle,
-                latestSummary: supportNotificationsViewModel.latestSummary
-            )
-        }
-        .buttonStyle(.plain)
-        .task {
-            await supportNotificationsViewModel.refreshIfNeeded()
-        }
+        BusinessSupportNotificationsEntry(
+            repository: container.supportNotificationsRepository,
+            context: BusinessSupportNotificationContext(context: context, selection: operationalSelection)
+        )
     }
 
     @ViewBuilder
@@ -188,7 +163,8 @@ struct BusinessView: View {
                                 revisions: revisions,
                                 effectivePermissions: permissions,
                                 historyRepository: container.salesHistoryRepository,
-                                documentsRepository: container.documentsRepository
+                                documentsRepository: container.documentsRepository,
+                                isContextCurrent: { navigationComposition.showsHistory }
                             ),
                             salesRepository: container.salesRepository,
                             customersRepository: container.customersRepository,
@@ -201,6 +177,7 @@ struct BusinessView: View {
                             receivablesRepository: container.receivablesRepository,
                             documentsRepository: container.documentsRepository
                         )
+                        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Historial",
@@ -220,7 +197,8 @@ struct BusinessView: View {
                                 branchId: branchId,
                                 revisions: revisions,
                                 effectivePermissions: permissions,
-                                pendingRepository: container.pendingOperationsRepository
+                                pendingRepository: container.pendingOperationsRepository,
+                                isContextCurrent: { navigationComposition.showsHistory }
                             ),
                             salesRepository: container.salesRepository,
                             customersRepository: container.customersRepository,
@@ -233,6 +211,7 @@ struct BusinessView: View {
                             receivablesRepository: container.receivablesRepository,
                             documentsRepository: container.documentsRepository
                         )
+                        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Ventas pendientes",
@@ -291,6 +270,7 @@ struct BusinessView: View {
                             receivablesRepository: container.receivablesRepository,
                             documentsRepository: container.documentsRepository
                         )
+                        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Clientes",
@@ -302,7 +282,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if navigationComposition.showsCatalog {
+                if navigationComposition.showsCatalog && capabilityRoutePolicy.allows(.catalog) {
                     NavigationLink {
                         ProductsListView(
                             viewModel: ProductsListViewModel(
@@ -313,9 +293,14 @@ struct BusinessView: View {
                                 repository: container.productsRepository,
                                 inventoryRepository: container.inventoryRepository,
                                 exportsRepository: container.exportsRepository,
-                                effectivePermissions: permissions
+                                effectivePermissions: permissions,
+                                scopedReadBranchId: context.hasVerifiedCatalogRead(branchId: branchId, activityId: activityId) ? branchId : nil,
+                                isContextCurrent: { navigationComposition.showsCatalog && capabilityRoutePolicy.allows(.catalog) },
+                                isSurfaceActive: { businessSurfaceIsActive }
                             )
                         )
+                        .id([organizationId, branchId, activityId, revisions.catalogRevision, context.capabilityCompositionCacheKey,
+                             context.hasVerifiedCatalogRead(branchId: branchId, activityId: activityId) ? "scoped-catalog" : "global-catalog"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Productos",
@@ -330,6 +315,7 @@ struct BusinessView: View {
                 if navigationComposition.showsSales {
                     NavigationLink {
                         makeBusinessProformasView()
+                        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Proformas",
@@ -348,6 +334,7 @@ struct BusinessView: View {
                                 organizationId: organizationId,
                                 branchId: branchId,
                                 effectivePermissions: permissions,
+                                scopedReadBranchId: context.hasVerifiedReceivablesRead(for: branchId) ? branchId : nil,
                                 receivablesRepository: container.receivablesRepository,
                                 customersRepository: container.customersRepository
                             ),
@@ -357,8 +344,13 @@ struct BusinessView: View {
                             salesHistoryRepository: container.salesHistoryRepository,
                             salesRepository: container.salesRepository,
                             paymentsRepository: container.paymentsRepository,
-                            documentsRepository: container.documentsRepository
+                            documentsRepository: container.documentsRepository,
+                            customersRepository: container.customersRepository,
+                            isContextCurrent: { navigationComposition.showsReceivables },
+                            isSurfaceActive: { businessSurfaceIsActive }
                         )
+                        .id([organizationId, branchId, activityId, context.capabilityCompositionCacheKey,
+                             context.hasVerifiedReceivablesRead(for: branchId) ? "scoped-receivables" : "global-receivables"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Por cobrar",
@@ -443,7 +435,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView) {
+                if procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView) || context.hasVerifiedPurchaseOrdersRead(for: branchId) {
                     NavigationLink {
                         BusinessPurchaseOrdersView(
                             viewModel: BusinessPurchaseOrdersViewModel(
@@ -451,14 +443,18 @@ struct BusinessView: View {
                                 branchId: branchId,
                                 activeModules: context.activeModules,
                                 effectivePermissions: permissions,
-                                repository: container.procurementRepository
+                                repository: container.procurementRepository,
+                                scopedReadBranchId: context.hasVerifiedPurchaseOrdersRead(for: branchId) ? branchId : nil
                             ),
                             activeModules: context.activeModules,
                             effectivePermissions: permissions,
                             activityId: activityId,
                             catalogRevision: context.revisions.catalogRevision,
-                            catalogRepository: container.catalogRepository
+                            catalogRepository: container.catalogRepository,
+                            readAvailable: procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView) || context.hasVerifiedPurchaseOrdersRead(for: branchId),
+                            isContextCurrent: { procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView) || context.hasVerifiedPurchaseOrdersRead(for: branchId) }
                         )
+                        .id([organizationId, branchId, context.hasVerifiedPurchaseOrdersRead(for: branchId) ? "scoped-orders" : "global-orders"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Órdenes de compra",
@@ -470,7 +466,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView) {
+                if procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView) || context.hasVerifiedPurchaseReceiptsRead(for: branchId) {
                     NavigationLink {
                         BusinessPurchaseReceiptsView(
                             viewModel: BusinessPurchaseReceiptsViewModel(
@@ -478,11 +474,15 @@ struct BusinessView: View {
                                 branchId: branchId,
                                 activeModules: context.activeModules,
                                 effectivePermissions: permissions,
-                                repository: container.procurementRepository
+                                repository: container.procurementRepository,
+                                scopedReadBranchId: context.hasVerifiedPurchaseReceiptsRead(for: branchId) ? branchId : nil
                             ),
                             activeModules: context.activeModules,
-                            effectivePermissions: permissions
+                            effectivePermissions: permissions,
+                            readAvailable: procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView) || context.hasVerifiedPurchaseReceiptsRead(for: branchId),
+                            isContextCurrent: { procurementAccessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView) || context.hasVerifiedPurchaseReceiptsRead(for: branchId) }
                         )
+                        .id([organizationId, branchId, context.hasVerifiedPurchaseReceiptsRead(for: branchId) ? "scoped-receipts" : "global-receipts"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Recepciones de compra",
@@ -494,7 +494,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if procurementAccessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView) {
+                if procurementAccessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView) || context.hasVerifiedSupplierDocumentsRead(for: branchId) {
                     NavigationLink {
                         BusinessSupplierDocumentsView(
                             viewModel: BusinessSupplierDocumentsViewModel(
@@ -502,11 +502,15 @@ struct BusinessView: View {
                                 branchId: branchId,
                                 activeModules: context.activeModules,
                                 effectivePermissions: permissions,
-                                repository: container.procurementRepository
+                                repository: container.procurementRepository,
+                                scopedReadBranchId: context.hasVerifiedSupplierDocumentsRead(for: branchId) ? branchId : nil
                             ),
                             activeModules: context.activeModules,
-                            effectivePermissions: permissions
+                            effectivePermissions: permissions,
+                            readAvailable: procurementAccessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView) || context.hasVerifiedSupplierDocumentsRead(for: branchId),
+                            isContextCurrent: { procurementAccessPolicy.allows(BusinessProcurementPermission.supplierDocumentsView) || context.hasVerifiedSupplierDocumentsRead(for: branchId) }
                         )
+                        .id([organizationId, branchId, context.hasVerifiedSupplierDocumentsRead(for: branchId) ? "scoped-supplier-documents" : "global-supplier-documents"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Documentos de proveedor",
@@ -518,7 +522,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if procurementAccessPolicy.allows(BusinessProcurementPermission.payablesView) {
+                if procurementAccessPolicy.allows(BusinessProcurementPermission.payablesView) || context.hasVerifiedPayablesRead(for: branchId) {
                     NavigationLink {
                         BusinessPayablesView(
                             viewModel: BusinessPayablesViewModel(
@@ -526,11 +530,15 @@ struct BusinessView: View {
                                 branchId: branchId,
                                 activeModules: context.activeModules,
                                 effectivePermissions: permissions,
-                                repository: container.procurementRepository
+                                repository: container.procurementRepository,
+                                scopedReadBranchId: context.hasVerifiedPayablesRead(for: branchId) ? branchId : nil
                             ),
                             activeModules: context.activeModules,
-                            effectivePermissions: permissions
+                            effectivePermissions: permissions,
+                            readAvailable: procurementAccessPolicy.allows(BusinessProcurementPermission.payablesView) || context.hasVerifiedPayablesRead(for: branchId),
+                            isContextCurrent: { procurementAccessPolicy.allows(BusinessProcurementPermission.payablesView) || context.hasVerifiedPayablesRead(for: branchId) }
                         )
+                        .id([organizationId, branchId, context.hasVerifiedPayablesRead(for: branchId) ? "scoped-payables" : "global-payables"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Cuentas por pagar",
@@ -542,7 +550,7 @@ struct BusinessView: View {
                     .buttonStyle(.plain)
                 }
 
-                if procurementAccessPolicy.allows(BusinessProcurementPermission.supplierPaymentsView) {
+                if procurementAccessPolicy.allows(BusinessProcurementPermission.supplierPaymentsView) || context.hasVerifiedSupplierPaymentsRead(for: branchId) {
                     NavigationLink {
                         BusinessSupplierPaymentsView(
                             viewModel: BusinessSupplierPaymentsViewModel(
@@ -550,11 +558,15 @@ struct BusinessView: View {
                                 branchId: branchId,
                                 activeModules: context.activeModules,
                                 effectivePermissions: permissions,
-                                repository: container.procurementRepository
+                                repository: container.procurementRepository,
+                                scopedReadBranchId: context.hasVerifiedSupplierPaymentsRead(for: branchId) ? branchId : nil
                             ),
                             activeModules: context.activeModules,
-                            effectivePermissions: permissions
+                            effectivePermissions: permissions,
+                            readAvailable: procurementAccessPolicy.allows(BusinessProcurementPermission.supplierPaymentsView) || context.hasVerifiedSupplierPaymentsRead(for: branchId),
+                            isContextCurrent: { procurementAccessPolicy.allows(BusinessProcurementPermission.supplierPaymentsView) || context.hasVerifiedSupplierPaymentsRead(for: branchId) }
                         )
+                        .id([organizationId, branchId, context.hasVerifiedSupplierPaymentsRead(for: branchId) ? "scoped-payments" : "global-payments"] + permissions.sorted())
                     } label: {
                         BusinessToolTile(
                             title: "Pagos a proveedores",
@@ -692,6 +704,22 @@ struct BusinessView: View {
             subtitle: "Comprobantes, exportación operativa y paquete mensual para contador."
         ) {
             LazyVGrid(columns: toolColumns, spacing: 12) {
+                if canAccessScopedDocuments,
+                   let repository = container.documentsRepository as? any BusinessDocumentsScopedReadRepository {
+                    NavigationLink {
+                        BusinessScopedDocumentsView(organizationId: organizationId, branchId: branchId, activityId: activityId,
+                            branchName: selectedBranchName, activityName: selectedActivityName, repository: repository,
+                            readAvailable: canAccessScopedDocuments, isContextCurrent: { canAccessScopedDocuments },
+                            isSurfaceActive: { businessSurfaceIsActive })
+                        .id([organizationId, branchId, activityId, context.capabilityCompositionCacheKey,
+                             context.hasVerifiedDocumentsRead(branchId: branchId, activityId: activityId) ? "scoped-documents" : "global-documents"] + permissions.sorted())
+                    } label: {
+                        BusinessToolTile(title: "Comprobantes de sucursal", subtitle: selectedBranchName,
+                            systemImage: "doc.text", tint: .teal)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 if canAccessElectronicDocumentVault {
                     NavigationLink {
                         BusinessElectronicDocumentsListView(
@@ -870,7 +898,7 @@ struct BusinessView: View {
         }
     }
 
-    private func makeSaleCartView() -> SaleCartView {
+    private func makeSaleCartView() -> some View {
         SaleCartView(
             viewModel: SaleCartViewModel(
                 organizationId: organizationId,
@@ -890,11 +918,16 @@ struct BusinessView: View {
             paymentsRepository: container.paymentsRepository,
             salesHistoryRepository: container.salesHistoryRepository,
             receivablesRepository: container.receivablesRepository,
-            documentsRepository: container.documentsRepository
+            documentsRepository: container.documentsRepository,
+            isCashContextCurrent: { navigationComposition.showsSales },
+            isCashSurfaceActive: { businessSurfaceIsActive },
+            isCatalogContextCurrent: { navigationComposition.showsSales },
+            isCatalogSurfaceActive: { businessSurfaceIsActive }
         )
+        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey] + permissions.sorted())
     }
 
-    private func makeDailyClosureView() -> DailyClosureView {
+    private func makeDailyClosureView() -> some View {
         DailyClosureView(
             viewModel: DailyClosureViewModel(
                 organizationId: organizationId,
@@ -911,11 +944,14 @@ struct BusinessView: View {
             cashRepository: container.cashRepository,
             paymentsRepository: container.paymentsRepository,
             receivablesRepository: container.receivablesRepository,
-            documentsRepository: container.documentsRepository
+            documentsRepository: container.documentsRepository,
+            isContextCurrent: { navigationComposition.showsToday },
+            isSurfaceActive: { businessSurfaceIsActive }
         )
+        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey] + permissions.sorted())
     }
 
-    private func makeCashDashboardView(refreshOnAppear: Bool = false) -> CashDashboardView {
+    private func makeCashDashboardView(refreshOnAppear: Bool = false) -> some View {
         CashDashboardView(
             viewModel: CashDashboardViewModel(
                 organizationId: organizationId,
@@ -924,8 +960,11 @@ struct BusinessView: View {
                 cashCapabilities: context.capabilities.cash,
                 cashRepository: container.cashRepository
             ),
-            refreshOnAppear: refreshOnAppear
+            refreshOnAppear: refreshOnAppear,
+            isContextCurrent: { navigationComposition.showsCash },
+            isSurfaceActive: { businessSurfaceIsActive }
         )
+        .id([organizationId, branchId, activityId, revisions.catalogRevision, revisions.taxConfigurationRevision, context.capabilityCompositionCacheKey] + permissions.sorted())
     }
 
     private func makeInventoryDashboardView() -> InventoryDashboardView {
@@ -937,7 +976,8 @@ struct BusinessView: View {
                 catalogRevision: revisions.catalogRevision,
                 effectivePermissions: permissions,
                 inventoryRepository: container.inventoryRepository,
-                exportsRepository: container.exportsRepository
+                exportsRepository: container.exportsRepository,
+                verifiedReadAccess: context.capabilities.inventory.canView
             )
         )
     }
@@ -962,7 +1002,8 @@ struct BusinessView: View {
                 activityId: activityId,
                 revisions: revisions,
                 effectivePermissions: permissions,
-                repository: container.proformasRepository
+                repository: container.proformasRepository,
+                isContextCurrent: { navigationComposition.showsSales }
             ),
             proformasRepository: container.proformasRepository,
             productsRepository: container.productsRepository,
@@ -1070,7 +1111,7 @@ struct BusinessView: View {
     }
 
     private var capabilityGate: BusinessCapabilityGate {
-        BusinessCapabilityGate(capabilities: context.capabilities)
+        BusinessCapabilityGate(capabilities: context.capabilities, verifiedReceivablesRead: context.hasVerifiedReceivablesRead(for: branchId), verifiedCatalogRead: context.hasVerifiedCatalogRead(branchId: branchId, activityId: activityId), verifiedDocumentsRead: context.hasVerifiedDocumentsRead(branchId: branchId, activityId: activityId))
     }
 
     private var moduleGate: ModuleGate {
@@ -1104,8 +1145,13 @@ struct BusinessView: View {
             || canAccessTeamManagement
     }
 
+    private var canAccessScopedDocuments: Bool {
+        navigationComposition.showsDocuments && capabilityRoutePolicy.allows(.documents) &&
+        (context.capabilities.documents.canView || context.hasVerifiedDocumentsRead(branchId: branchId, activityId: activityId))
+    }
+
     private var hasReportingContribution: Bool {
-        canAccessElectronicDocumentVault || canAccessOperationalExports
+        canAccessScopedDocuments || canAccessElectronicDocumentVault || canAccessOperationalExports
     }
 
     private var financeControlAccessPolicy: BusinessFinanceControlAccessPolicy {
@@ -1608,7 +1654,11 @@ private struct BusinessTechnicalStatusView: View {
 }
 
 private struct UnpaidSalesListView: View {
-    @Bindable private var viewModel: UnpaidSalesListViewModel
+    @State private var viewModel: UnpaidSalesListViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var surfaceIsVisible = false
+    @State private var preparedDetail: SaleDetailViewModel?
+    @State private var preparedGeneration: UInt64?
     private let salesRepository: SalesRepository
     private let customersRepository: CustomersRepository
     private let catalogRepository: CatalogRepository?
@@ -1633,7 +1683,7 @@ private struct UnpaidSalesListView: View {
         receivablesRepository: ReceivablesRepository,
         documentsRepository: BusinessDocumentsRepository
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel.makeNativeUnpaidModel())
         self.salesRepository = salesRepository
         self.customersRepository = customersRepository
         self.catalogRepository = catalogRepository
@@ -1659,8 +1709,20 @@ private struct UnpaidSalesListView: View {
             }
 
             Section("Ventas pendientes") {
-                if viewModel.isLoading && viewModel.sales.isEmpty {
+                if viewModel.isAccessDenied {
+                    ContentUnavailableView(
+                        "Acceso restringido",
+                        systemImage: "lock.fill",
+                        description: Text(BusinessReadAccessState.restrictedMessage)
+                    )
+                } else if viewModel.isLoading && viewModel.sales.isEmpty {
                     ProgressView("Cargando ventas pendientes…")
+                } else if !viewModel.hasAuthorizedRead {
+                    ContentUnavailableView(
+                        "Ventas pendientes sin verificar",
+                        systemImage: "arrow.clockwise",
+                        description: Text("Actualiza para consultar las ventas pendientes de esta sucursal.")
+                    )
                 } else if viewModel.sales.isEmpty {
                     ContentUnavailableView(
                         "Sin ventas pendientes",
@@ -1669,22 +1731,10 @@ private struct UnpaidSalesListView: View {
                     )
                 } else {
                     ForEach(viewModel.sales) { sale in
-                        NavigationLink {
-                            SaleDetailView(
-                                viewModel: viewModel.makeSaleDetailViewModel(
-                                    for: sale,
-                                    salesRepository: salesRepository
-                                ),
-                                customersRepository: customersRepository,
-                                catalogRepository: catalogRepository,
-                                contextRepository: contextRepository,
-                                verticalContext: verticalContext,
-                                salesHistoryRepository: salesHistoryRepository,
-                                cashRepository: cashRepository,
-                                paymentsRepository: paymentsRepository,
-                                receivablesRepository: receivablesRepository,
-                                documentsRepository: documentsRepository
-                            )
+                        Button {
+                            guard viewModel.select(sale) else { return }
+                            preparedGeneration = viewModel.accessGeneration
+                            preparedDetail = viewModel.makeSelectedUnpaidDetailViewModel(salesRepository: salesRepository)
                         } label: {
                             UnpaidSaleRow(sale: sale)
                         }
@@ -1720,11 +1770,68 @@ private struct UnpaidSalesListView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .disabled(viewModel.isLoading)
+                .disabled(!viewModel.canRefresh)
             }
         }
-        .task { await viewModel.loadIfNeeded() }
+        .navigationDestination(isPresented: selectionPresented) {
+            if let detail = preparedDetail, let generation = preparedGeneration,
+               viewModel.canPresentSelection(generation: generation) {
+                SaleDetailView(
+                    viewModel: detail,
+                    customersRepository: customersRepository,
+                    catalogRepository: catalogRepository,
+                    contextRepository: contextRepository,
+                    verticalContext: verticalContext,
+                    salesHistoryRepository: salesHistoryRepository,
+                    cashRepository: cashRepository,
+                    paymentsRepository: paymentsRepository,
+                    receivablesRepository: receivablesRepository,
+                    documentsRepository: documentsRepository
+                )
+                .id(generation)
+            }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            preparedDetail = nil
+            preparedGeneration = nil
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend() }
+            else { resumeVisibleSurface() }
+        }
+        .onAppear { surfaceIsVisible = true }
+        .onDisappear {
+            surfaceIsVisible = false
+            if !viewModel.hasSelection { viewModel.suspend() }
+        }
+        .task {
+            guard scenePhase == .active else { viewModel.suspend(); return }
+            await viewModel.resume()
+        }
         .refreshable { await viewModel.refresh() }
+    }
+
+    private var selectionPresented: Binding<Bool> {
+        Binding(
+            get: { viewModel.hasSelection && preparedDetail != nil },
+            set: { presented in
+                guard !presented else { return }
+                let needsRead = viewModel.finishSelection()
+                preparedDetail = nil
+                preparedGeneration = nil
+                if needsRead { resumeVisibleSurface() }
+            }
+        )
+    }
+
+    private func resumeVisibleSurface() {
+        Task {
+            guard surfaceIsVisible, scenePhase == .active else { return }
+            await viewModel.resume()
+        }
     }
 }
 

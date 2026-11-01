@@ -4,33 +4,43 @@
 //
 //  Created by José Ruiz on 29/5/26.
 //
-
 import SwiftUI
 
 struct InventoryItemDetailView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable private var viewModel: InventoryItemDetailViewModel
     @State private var selectedMovement: InventoryMovement?
+    private let onAccessRemoved: () -> Void
     private let onItemUpdated: (InventoryItem) -> Void
 
     init(
         viewModel: InventoryItemDetailViewModel,
-        onItemUpdated: @escaping (InventoryItem) -> Void = { _ in }
+        onItemUpdated: @escaping (InventoryItem) -> Void = { _ in },
+        onAccessRemoved: @escaping () -> Void = {}
     ) {
         self.viewModel = viewModel
+        self.onAccessRemoved = onAccessRemoved
         self.onItemUpdated = onItemUpdated
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                itemSection
+                if viewModel.isItemVisible {
+                    itemSection
+                    if viewModel.canShowAdjustment {
+                        adjustmentSection.inventoryItemDetailSurface()
+                    }
+                    if viewModel.canExportOperationalKardex {
+                        advancedOperationsSection.inventoryItemDetailSurface()
+                    }
+                    if viewModel.canViewMovements {
+                        movementsSection.inventoryItemDetailSurface()
+                    }
+                } else if viewModel.isRefreshingStock {
+                    ProgressView("Verificando acceso…")
+                }
                 messagesSection
-                adjustmentSection
-                    .inventoryItemDetailSurface()
-                advancedOperationsSection
-                    .inventoryItemDetailSurface()
-                movementsSection
-                    .inventoryItemDetailSurface()
             }
             .padding(.horizontal, 11)
             .padding(.top, 11)
@@ -44,30 +54,38 @@ struct InventoryItemDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     NexoKeyboard.dismiss()
-                    Task { await viewModel.loadMovements() }
+                    Task { await viewModel.refreshStock() }
                 } label: {
-                    if viewModel.isLoadingMovements {
+                    if viewModel.isRefreshingStock {
                         ProgressView()
                             .controlSize(.small)
                     } else {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .disabled(viewModel.isLoadingMovements)
-                .accessibilityLabel("Actualizar movimientos")
+                .disabled(viewModel.isRefreshingStock)
+                .accessibilityLabel("Actualizar inventario")
             }
         }
-        .task {
-            await viewModel.loadMovements()
+        .task { await viewModel.refreshStock() }
+        .onDisappear { selectedMovement = nil; viewModel.conceal() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await viewModel.refreshStock() } }
+            else if phase == .background { selectedMovement = nil; viewModel.conceal() }
+        }
+        .onChange(of: viewModel.isItemVisible) { _, visible in
+            if !visible { selectedMovement = nil }
+        }
+        .onChange(of: viewModel.isAccessDenied) { _, denied in
+            if denied { selectedMovement = nil; onAccessRemoved() }
         }
         .onChange(of: viewModel.item) { _, newItem in
-            onItemUpdated(newItem)
+            if viewModel.isItemVisible && !viewModel.isAccessDenied { onItemUpdated(newItem) }
         }
         .sheet(item: $selectedMovement) { movement in
-            InventoryMovementDetailSheet(
-                movement: movement,
-                item: viewModel.item
-            )
+            if viewModel.isItemVisible && viewModel.canViewMovements {
+                InventoryMovementDetailSheet(movement: movement, item: viewModel.item)
+            }
         }
     }
 
@@ -112,11 +130,13 @@ struct InventoryItemDetailView: View {
                     tint: stockTint
                 )
 
-                InventoryItemDetailPill(
-                    title: viewModel.item.trackStock ? "Controla stock" : "Sin control stock",
-                    systemImage: viewModel.item.trackStock ? "checkmark.seal" : "info.circle",
-                    tint: viewModel.item.trackStock ? .accentColor : .secondary
-                )
+                if viewModel.item.canReadIdentity {
+                    InventoryItemDetailPill(
+                        title: viewModel.item.trackStock ? "Controla stock" : "Sin control stock",
+                        systemImage: viewModel.item.trackStock ? "checkmark.seal" : "info.circle",
+                        tint: viewModel.item.trackStock ? .accentColor : .secondary
+                    )
+                }
             }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -130,7 +150,7 @@ struct InventoryItemDetailView: View {
 
                 InventoryItemDetailMetricCard(
                     title: "Disponible",
-                    value: viewModel.item.available.displayText,
+                    value: viewModel.item.availableDisplayText,
                     systemImage: "checkmark.seal"
                 )
 
@@ -181,11 +201,23 @@ struct InventoryItemDetailView: View {
                 }
             }
 
-            InventoryItemDetailFactRow(
-                title: "Fuente",
-                value: "Stock confirmado por backend",
-                systemImage: "server.rack"
-            )
+            if viewModel.item.fieldAccess != nil {
+                VStack(alignment: .leading, spacing: 10) {
+                    if viewModel.item.canReadCost {
+                        InventoryItemDetailFactRow(title: "Coste promedio", value: viewModel.item.averageCost.map(InventoryPresentationFormatter.number) ?? "Sin dato", systemImage: "banknote")
+                        InventoryItemDetailFactRow(title: "Último coste", value: viewModel.item.lastCost.map(InventoryPresentationFormatter.number) ?? "Sin dato", systemImage: "banknote")
+                        if viewModel.item.canReadQuantity, let value = viewModel.item.referenceValue {
+                            InventoryItemDetailFactRow(title: "Valor de referencia", value: InventoryPresentationFormatter.number(value), systemImage: "sum")
+                        }
+                    } else {
+                        Label("Costes restringidos", systemImage: "lock").foregroundStyle(.secondary)
+                    }
+                    if viewModel.item.hasRestrictedFields {
+                        Text("Se muestran los datos autorizados para tu cuenta.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
 
             if let updatedAt = viewModel.item.updatedAt {
                 InventoryItemDetailFactRow(
@@ -402,7 +434,7 @@ struct InventoryItemDetailView: View {
                     .buttonStyle(.bordered)
                     .disabled(viewModel.isExportingKardex)
 
-                    if let file = viewModel.downloadedKardexFile {
+                    if !viewModel.isExportingKardex, let file = viewModel.downloadedKardexFile {
                         ShareLink(item: file.localURL) {
                             Label("Compartir \(file.fileName)", systemImage: "square.and.arrow.up.fill")
                                 .font(.subheadline.weight(.semibold))
@@ -439,6 +471,7 @@ struct InventoryItemDetailView: View {
     }
 
     private var stockTint: Color {
+        if !viewModel.item.canReadQuantity || viewModel.item.available.quantity.isEmpty { return .secondary }
         let normalized = InventoryStatusPresentation.displayName(viewModel.item).lowercased()
         if normalized.contains("sin") || normalized.contains("agot") || normalized.contains("out") {
             return .red

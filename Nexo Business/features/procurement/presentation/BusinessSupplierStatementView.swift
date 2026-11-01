@@ -4,25 +4,33 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessSupplierStatementView: View {
-    @Bindable private var viewModel: BusinessSupplierStatementViewModel
+    @State private var viewModel: BusinessSupplierStatementViewModel
 
     init(viewModel: BusinessSupplierStatementViewModel) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
     }
 
     var body: some View {
         List {
-            summarySection
+            if viewModel.isAccessDenied {
+                Section {
+                    Label(BusinessReadAccessState.restrictedMessage, systemImage: "lock.fill")
+                    Button("Volver a consultar") { Task { await viewModel.refresh() } }
+                        .disabled(viewModel.isLoading || !viewModel.canView)
+                }
+            } else { summarySection }
             filtersSection
             messagesSection
-            balancesSection
-            exportSection
-            movementsSection
+            if !viewModel.isAccessDenied {
+                balancesSection
+                exportSection
+                movementsSection
+            }
         }
+        .onDisappear { viewModel.conceal() }
         .listStyle(.insetGrouped)
         .navigationTitle("Estado de cuenta")
         .navigationBarTitleDisplayMode(.large)
@@ -138,7 +146,7 @@ struct BusinessSupplierStatementView: View {
                     }
 
                     Button(
-                        viewModel.lastFailureWasExport
+                        viewModel.lastFailureWasExport && !viewModel.isAccessDenied
                             ? "Reintentar exportación"
                             : "Reintentar"
                     ) {
@@ -148,7 +156,7 @@ struct BusinessSupplierStatementView: View {
                         viewModel.isLoading ||
                         viewModel.isExportingCSV ||
                         (
-                            viewModel.lastFailureWasExport
+                            viewModel.lastFailureWasExport && !viewModel.isAccessDenied
                                 ? !viewModel.canExportCSV
                                 : !viewModel.canView
                         )

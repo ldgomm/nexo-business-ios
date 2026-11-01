@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 16/7/26.
 //
-
 import Foundation
 import XCTest
 @testable import Nexo_Business
@@ -197,37 +196,51 @@ class BusinessPurchaseReceiptFormViewModelTests: XCTestCase {
         XCTAssertTrue(client.capturedRequests.isEmpty)
     }
 
-    func testReplacingReceiptRemovesServerStateThatLeavesTheActiveFilter() throws {
-        let draft = try Self.decodeReceiptEnvelope(
-            Self.receiptEnvelopeJSON(status: "DRAFT", version: 7)
-        ).data
-        let confirmed = try Self.decodeReceiptEnvelope(
-            Self.receiptEnvelopeJSON(status: "CONFIRMED", version: 8)
-        ).data
-        let client = PurchaseReceiptMutationAPIClient(outcomes: [])
+    func testReplacingReceiptRemovesServerStateThatLeavesTheActiveFilter() async throws {
+        let draftJSON = Self.receiptEnvelopeJSON(status: "DRAFT", version: 7)
+        let confirmedJSON = Self.receiptEnvelopeJSON(status: "CONFIRMED", version: 8)
+        let draft = try Self.decodeReceiptEnvelope(draftJSON).data
+        let confirmed = try Self.decodeReceiptEnvelope(confirmedJSON).data
+        func page(_ envelope: String) throws -> String {
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(envelope.utf8)) as? [String: Any])
+            let row = try XCTUnwrap(object["data"] as? [String: Any])
+            let data = try JSONSerialization.data(withJSONObject: ["purchaseReceipts": [row], "hasMore": false])
+            return try XCTUnwrap(String(data: data, encoding: .utf8))
+        }
+        let client = PurchaseReceiptMutationAPIClient(outcomes: [
+            .response(try page(draftJSON)),
+            .response("{\"purchaseReceipts\":[],\"hasMore\":false}"),
+            .response(try page(confirmedJSON))
+        ])
         let viewModel = BusinessPurchaseReceiptsViewModel(
-            organizationId: "org_1",
-            activeModules: [.modulePurchases],
+            organizationId: "org_1", activeModules: [.modulePurchases],
             effectivePermissions: [BusinessProcurementPermission.purchaseReceiptsView],
             repository: BusinessProcurementAPIRepository(apiClient: client)
         )
         viewModel.statusFilter = .draft
-
         viewModel.replace(draft)
+        XCTAssertTrue(viewModel.purchaseReceipts.isEmpty)
+        XCTAssertFalse(viewModel.hasLoaded)
+        XCTAssertTrue(client.capturedRequests.isEmpty)
+        await viewModel.refresh()
         XCTAssertEqual(viewModel.purchaseReceipts.map(\.id), ["rcpt_1"])
-
         viewModel.replace(confirmed)
         XCTAssertTrue(viewModel.purchaseReceipts.isEmpty)
-        XCTAssertEqual(
-            viewModel.infoMessage,
-            "No encontramos recepciones de compra con estos filtros."
-        )
-
+        XCTAssertFalse(viewModel.hasLoaded)
+        await viewModel.refresh()
+        XCTAssertTrue(viewModel.hasLoaded)
+        XCTAssertTrue(viewModel.purchaseReceipts.isEmpty)
+        XCTAssertEqual(viewModel.infoMessage, "No encontramos recepciones de compra con estos filtros.")
         viewModel.statusFilter = .all
         viewModel.replace(confirmed)
+        XCTAssertTrue(viewModel.purchaseReceipts.isEmpty)
+        await viewModel.refresh()
         XCTAssertEqual(viewModel.purchaseReceipts.first?.receipt.status, .confirmed)
         XCTAssertNil(viewModel.infoMessage)
-        XCTAssertTrue(client.capturedRequests.isEmpty)
+        XCTAssertEqual(client.capturedRequests.count, 3)
+        XCTAssertEqual(client.capturedRequests[0].queryItems.first(where: { $0.name == "status" })?.value, "DRAFT")
+        XCTAssertEqual(client.capturedRequests[1].queryItems.first(where: { $0.name == "status" })?.value, "DRAFT")
+        XCTAssertNil(client.capturedRequests[2].queryItems.first(where: { $0.name == "status" })?.value)
     }
 
     func testCreateMapsReceiptEventAndReusesIdempotencyKeyOnRetry() async throws {
@@ -416,10 +429,10 @@ class BusinessPurchaseReceiptFormViewModelTests: XCTestCase {
             client: client
         )
         detailViewModel.recordEditedReceipt(try XCTUnwrap(updated))
-        XCTAssertEqual(
-            detailViewModel.infoMessage,
-            "Recepción actualizada correctamente."
-        )
+        // An update acknowledgement cannot grant this detail a missing read permission.
+        XCTAssertNil(detailViewModel.infoMessage)
+        XCTAssertFalse(detailViewModel.hasLoaded)
+        XCTAssertTrue(detailViewModel.purchaseReceipt.lines.isEmpty)
     }
 
     func testEditVersionConflictRequiresClosingAndRefreshingDetail() async throws {
@@ -900,6 +913,7 @@ private struct CapturedPurchaseReceiptMutationRequest {
     let path: String
     let headers: [String: String]
     let body: Data?
+    let queryItems: [URLQueryItem]
 
     func jsonObject() throws -> [String: Any] {
         let body = try XCTUnwrap(body)
@@ -926,7 +940,8 @@ private class PurchaseReceiptMutationAPIClient: APIClient, @unchecked Sendable {
                 method: request.method,
                 path: request.path,
                 headers: request.headers,
-                body: request.body
+                body: request.body,
+                queryItems: request.queryItems
             )
         )
         guard !outcomes.isEmpty else {

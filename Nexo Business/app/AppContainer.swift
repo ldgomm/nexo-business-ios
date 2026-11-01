@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import Foundation
 
 class AppContainer: @unchecked Sendable {
@@ -124,6 +123,7 @@ class AppContainer: @unchecked Sendable {
             cache: capabilityCompositionCache
         )
 
+        let saleCommandOutcomes = SaleCommandOutcomeStore.live(namespace: config.environment.baseURL.absoluteString)
         return AppContainer(
             tokenStore: tokenStore,
             selectionStore: selectionStore,
@@ -137,11 +137,12 @@ class AppContainer: @unchecked Sendable {
             contextRepository: contextRepository,
             catalogRepository: CatalogAPIRepository(apiClient: apiClient),
             productsRepository: ProductsAPIRepository(apiClient: apiClient),
-            salesRepository: SalesAPIRepository(apiClient: apiClient),
-            cashRepository: CashAPIRepository(apiClient: apiClient),
+            salesRepository: SalesAPIRepository(apiClient: apiClient,
+                commandOutcomeStore: saleCommandOutcomes),
+            cashRepository: CashAPIRepository(apiClient: apiClient, commandOutcomeStore: saleCommandOutcomes),
             paymentsRepository: PaymentsAPIRepository(apiClient: apiClient),
-            receivablesRepository: ReceivablesAPIRepository(apiClient: apiClient),
-            documentsRepository: BusinessDocumentsAPIRepository(apiClient: apiClient),
+            receivablesRepository: ReceivablesAPIRepository(apiClient: apiClient, commandOutcomeStore: saleCommandOutcomes),
+            documentsRepository: BusinessDocumentsAPIRepository(apiClient: apiClient, commandOutcomeStore: saleCommandOutcomes),
             pendingOperationsRepository: PendingOperationsAPIRepository(apiClient: apiClient),
             dailyReportRepository: BusinessDailyReportAPIRepository(apiClient: apiClient),
             exportsRepository: BusinessExportsAPIRepository(apiClient: apiClient),
@@ -149,7 +150,7 @@ class AppContainer: @unchecked Sendable {
             customersRepository: CustomersAPIRepository(apiClient: apiClient),
             inventoryRepository: InventoryAPIRepository(apiClient: apiClient),
             teamRepository: BusinessTeamAPIRepository(apiClient: apiClient),
-            proformasRepository: BusinessProformasAPIRepository(apiClient: apiClient),
+            proformasRepository: BusinessProformasAPIRepository(apiClient: apiClient, commandOutcomeStore: saleCommandOutcomes),
             supportNotificationsRepository: BusinessSupportNotificationsAPIRepository(apiClient: apiClient),
             procurementRepository: BusinessProcurementAPIRepository(apiClient: apiClient),
             financeControlRepository: BusinessFinanceControlAPIRepository(apiClient: apiClient),
@@ -228,11 +229,12 @@ struct BusinessReportsComposition {
         drillDown: ReportDrillDownViewModel,
         export: ReportExportViewModel
     ) {
-        (
-            BusinessReportsViewModel(repository: repository),
-            DailyFinanceViewModel(repository: repository),
-            ReportDrillDownViewModel(repository: repository),
-            ReportExportViewModel(repository: repository)
+        let boundary = BusinessReportReadBoundary()
+        return (
+            BusinessReportsViewModel(repository: repository, accessBoundary: boundary),
+            DailyFinanceViewModel(repository: repository, accessBoundary: boundary),
+            ReportDrillDownViewModel(repository: repository, accessBoundary: boundary),
+            ReportExportViewModel(repository: repository, accessBoundary: boundary)
         )
     }
 }

@@ -1,37 +1,32 @@
-//
-//  MyLeaveViewModel.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 21/6/26.
-//
-
-import Combine
 import Foundation
+import Observation
 
-final class MyLeaveViewModel: ObservableObject {
-    @Published private(set) var snapshot: BusinessWorkforceSnapshot?
-    @Published private(set) var failureMessage: String?
-    private let repository: any BusinessWorkforceRepository
-
-    init(repository: any BusinessWorkforceRepository) { self.repository = repository }
-
-    func load(employeeId: String) async {
-        do { snapshot = try await repository.loadSnapshot(employeeId: employeeId); failureMessage = nil }
-        catch { failureMessage = String(describing: error) }
+@MainActor
+@Observable
+final class MyLeaveViewModel {
+    private let store: BusinessWorkforceSnapshotStore
+    var accessScope: BusinessWorkforceAccessScope { store.accessScope }
+    var isAccessDenied: Bool { store.isAccessDenied }
+    var hasAuthorizedRead: Bool { store.hasAuthorizedRead }
+    var authorizationID: UUID? { store.authorizationID }
+    func clearSensitiveProjections() { store.clearSensitiveProjections() }
+    init(repository: any BusinessWorkforceRepository, organizationId: String? = nil,
+         accessContext: BusinessWorkforceAccessContext? = nil, accessScope: BusinessWorkforceAccessScope? = nil) {
+        store = BusinessWorkforceSnapshotStore(repository: repository, organizationId: organizationId,
+            accessContext: accessContext, accessScope: accessScope)
     }
-
-    func submit(_ intent: BusinessLeaveRequestIntent, identity: BusinessWorkforceCommandIdentity) async {
-        do { snapshot = try await repository.submitLeaveRequest(intent, identity: identity).snapshot; failureMessage = nil }
-        catch { failureMessage = String(describing: error) }
+    var snapshot: BusinessWorkforceSnapshot? { store.snapshot }
+    var failureMessage: String? { store.failureMessage }
+    func load(employeeId: String, destination: BusinessWorkforceDestination = .myLeave) async {
+        await store.load(employeeId: employeeId, destination: destination)
     }
-
-    func decide(_ intent: BusinessLeaveDecisionIntent, identity: BusinessWorkforceCommandIdentity) async {
-        do { snapshot = try await repository.decideLeaveRequest(intent, identity: identity).snapshot; failureMessage = nil }
-        catch { failureMessage = String(describing: error) }
+    func submit(_ intent: BusinessLeaveRequestIntent, identity: BusinessWorkforceCommandIdentity, authorizationID: UUID? = nil) async {
+        await store.send(.request(intent), identity: identity, authorizationID: authorizationID)
     }
-
-    func cancel(id: String, identity: BusinessWorkforceCommandIdentity) async {
-        do { snapshot = try await repository.cancelLeaveRequest(id: id, identity: identity).snapshot; failureMessage = nil }
-        catch { failureMessage = String(describing: error) }
+    func decide(_ intent: BusinessLeaveDecisionIntent, identity: BusinessWorkforceCommandIdentity, authorizationID: UUID? = nil) async {
+        await store.send(.decision(intent), identity: identity, authorizationID: authorizationID)
+    }
+    func cancel(id: String, identity: BusinessWorkforceCommandIdentity, authorizationID: UUID? = nil) async {
+        await store.send(.cancellation(id), identity: identity, authorizationID: authorizationID)
     }
 }

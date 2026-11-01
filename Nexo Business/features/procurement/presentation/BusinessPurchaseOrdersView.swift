@@ -4,12 +4,14 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessPurchaseOrdersView: View {
     @Bindable private var viewModel: BusinessPurchaseOrdersViewModel
     @State private var isPresentingCreateForm = false
+    @Environment(\.scenePhase) private var scenePhase
+    private let readAvailable: Bool
+    private let isContextCurrent: () -> Bool
     private let activeModules: Set<ModuleCode>
     private let effectivePermissions: Set<String>
     private let activityId: String
@@ -22,8 +24,11 @@ struct BusinessPurchaseOrdersView: View {
         effectivePermissions: Set<String>,
         activityId: String,
         catalogRevision: String,
-        catalogRepository: CatalogRepository
+        catalogRepository: CatalogRepository,
+        readAvailable: Bool = true,
+        isContextCurrent: @escaping () -> Bool = { true }
     ) {
+        self.readAvailable = readAvailable; self.isContextCurrent = isContextCurrent
         self.viewModel = viewModel
         self.activeModules = activeModules
         self.effectivePermissions = effectivePermissions
@@ -34,10 +39,14 @@ struct BusinessPurchaseOrdersView: View {
 
     var body: some View {
         List {
-            summarySection
-            filtersSection
-            messagesSection
-            ordersSection
+            if viewModel.isScopedRead && (!readAvailable || !isContextCurrent() || scenePhase != .active) {
+                ContentUnavailableView("Consulta no disponible", systemImage: "lock.fill")
+            } else {
+                summarySection
+                filtersSection
+                messagesSection
+                ordersSection
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Órdenes de compra")
@@ -45,7 +54,7 @@ struct BusinessPurchaseOrdersView: View {
         .searchable(
             text: $viewModel.query,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Número de orden o proveedor"
+            prompt: "Número de orden"
         )
         .onSubmit(of: .search) {
             Task { await viewModel.search() }
@@ -78,18 +87,32 @@ struct BusinessPurchaseOrdersView: View {
         }
         .sheet(isPresented: $isPresentingCreateForm) {
             NavigationStack {
-                BusinessPurchaseOrderFormView(
-                    viewModel: makeFormViewModel(purchaseOrder: nil),
-                    onSaved: viewModel.replace
-                )
+                if viewModel.canCreate {
+                    BusinessPurchaseOrderFormView(
+                        viewModel: makeFormViewModel(purchaseOrder: nil),
+                        onSaved: handleOrderChanged
+                    )
+                } else {
+                    ContentUnavailableView("Acceso restringido", systemImage: "lock.fill")
+                }
             }
         }
         .refreshable {
             await viewModel.refresh()
         }
-        .task {
-            await viewModel.loadIfNeeded()
+        .task(id: [readAvailable, isContextCurrent(), scenePhase == .active]) {
+            if viewModel.isScopedRead {
+                await viewModel.resumeScopedRead(contextAvailable: readAvailable && isContextCurrent() && scenePhase == .active)
+            } else { await viewModel.loadIfNeeded() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspendScopedRead() }
+        }
+        .onChange(of: isContextCurrent()) { _, current in
+            if !current { viewModel.suspendScopedRead() }
+        }
+        .onDisappear { viewModel.suspendScopedRead() }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in isPresentingCreateForm = false }
     }
 
     private var summarySection: some View {
@@ -201,7 +224,10 @@ struct BusinessPurchaseOrdersView: View {
     @ViewBuilder
     private var ordersSection: some View {
         Section("Resultados") {
-            if viewModel.isLoading && viewModel.purchaseOrders.isEmpty {
+            if viewModel.isAccessDenied {
+                ContentUnavailableView("Acceso restringido", systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage))
+            } else if viewModel.isLoading && viewModel.purchaseOrders.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Cargando órdenes de compra…")
@@ -215,22 +241,29 @@ struct BusinessPurchaseOrdersView: View {
                 )
             } else {
                 ForEach(viewModel.purchaseOrders) { order in
-                    NavigationLink {
-                        BusinessPurchaseOrderDetailView(
-                            viewModel: BusinessPurchaseOrderDetailViewModel(
-                                organizationId: viewModel.organizationId,
-                                activeModules: activeModules,
-                                effectivePermissions: effectivePermissions,
-                                purchaseOrder: order,
-                                repository: viewModel.repository
-                            ),
-                            activityId: activityId,
-                            catalogRevision: catalogRevision,
-                            catalogRepository: catalogRepository,
-                            onOrderChanged: viewModel.replace
-                        )
-                    } label: {
-                        BusinessPurchaseOrderRow(order: order)
+                    Group {
+                        if viewModel.canOpenDetail {
+                            NavigationLink {
+                                BusinessPurchaseOrderDetailView(
+                                    viewModel: BusinessPurchaseOrderDetailViewModel(
+                                        organizationId: viewModel.organizationId,
+                                        activeModules: activeModules,
+                                        effectivePermissions: effectivePermissions,
+                                        purchaseOrder: order,
+                                        repository: viewModel.repository,
+                                        accessScope: viewModel.accessScope
+                                    ),
+                                    activityId: activityId,
+                                    catalogRevision: catalogRevision,
+                                    catalogRepository: catalogRepository,
+                                    onOrderChanged: handleOrderChanged
+                                )
+                            } label: {
+                                BusinessPurchaseOrderRow(order: order)
+                            }
+                        } else {
+                            BusinessPurchaseOrderRow(order: order)
+                        }
                     }
                     .onAppear {
                         Task {
@@ -251,6 +284,12 @@ struct BusinessPurchaseOrdersView: View {
         }
     }
 
+    private func handleOrderChanged(_ order: BusinessProcurementPurchaseOrderResponse) {
+        guard viewModel.hasLoaded else { return }
+        viewModel.replace(order)
+        Task { await viewModel.refresh() }
+    }
+
     private func makeFormViewModel(
         purchaseOrder: BusinessProcurementPurchaseOrderResponse?
     ) -> BusinessPurchaseOrderFormViewModel {
@@ -263,7 +302,8 @@ struct BusinessPurchaseOrdersView: View {
             effectivePermissions: effectivePermissions,
             purchaseOrder: purchaseOrder,
             repository: viewModel.repository,
-            catalogRepository: catalogRepository
+            catalogRepository: catalogRepository,
+            accessScope: viewModel.accessScope
         )
     }
 }
@@ -294,11 +334,18 @@ struct BusinessPurchaseOrderDetailView: View {
 
     var body: some View {
         List {
-            identitySection
-            fulfillmentSection
-            totalsSection
-            datesSection
-            evidenceSection
+            if viewModel.authorizedPurchaseOrder != nil {
+                identitySection
+                fulfillmentSection
+                totalsSection
+                datesSection
+                evidenceSection
+            } else if viewModel.isLoading {
+                ProgressView("Cargando orden…")
+            } else {
+                ContentUnavailableView("Orden no disponible", systemImage: "lock.fill",
+                    description: Text("Actualiza para comprobar tu acceso a esta orden."))
+            }
 
             if let infoMessage = viewModel.infoMessage {
                 Section {
@@ -395,14 +442,17 @@ struct BusinessPurchaseOrderDetailView: View {
         }
         .sheet(isPresented: $isPresentingEditForm) {
             NavigationStack {
-                BusinessPurchaseOrderFormView(
-                    viewModel: makeEditFormViewModel(),
-                    onSaved: handleOrderChanged
-                )
+                if viewModel.hasLoaded, viewModel.canEdit {
+                    BusinessPurchaseOrderFormView(
+                        viewModel: makeEditFormViewModel(),
+                        onSaved: handleOrderChanged
+                    )
+                } else { ContentUnavailableView("Acceso restringido", systemImage: "lock.fill") }
             }
         }
         .sheet(isPresented: $isPresentingReceiptForm) {
             NavigationStack {
+                if viewModel.hasLoaded, viewModel.canReceive {
                 BusinessPurchaseReceiptFormView(
                     viewModel: BusinessPurchaseReceiptFormViewModel(
                         organizationId: viewModel.organizationId,
@@ -410,10 +460,12 @@ struct BusinessPurchaseOrderDetailView: View {
                         activeModules: viewModel.accessPolicy.activeModules,
                         effectivePermissions: viewModel.accessPolicy.effectivePermissions,
                         purchaseOrder: viewModel.purchaseOrder,
-                        repository: viewModel.repository
+                        repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                     ),
                     onSaved: viewModel.recordCreatedReceipt
                 )
+                } else { ContentUnavailableView("Acceso restringido", systemImage: "lock.fill") }
             }
         }
         .sheet(item: $actionToConfirm) { action in
@@ -431,6 +483,9 @@ struct BusinessPurchaseOrderDetailView: View {
         .task {
             await loadDetailIfNeeded()
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            isPresentingEditForm = false; isPresentingReceiptForm = false; actionToConfirm = nil
+        }
     }
 
     private func makeEditFormViewModel() -> BusinessPurchaseOrderFormViewModel {
@@ -443,13 +498,16 @@ struct BusinessPurchaseOrderDetailView: View {
             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
             purchaseOrder: viewModel.purchaseOrder,
             repository: viewModel.repository,
-            catalogRepository: catalogRepository
+            catalogRepository: catalogRepository,
+            accessScope: viewModel.accessScope
         )
     }
 
     private func handleOrderChanged(_ order: BusinessProcurementPurchaseOrderResponse) {
-        viewModel.replace(order)
+        guard viewModel.hasLoaded else { return }
         onOrderChanged(order)
+        viewModel.replace(order)
+        Task { await viewModel.refresh() }
     }
 
     private func loadDetailIfNeeded() async {
@@ -537,6 +595,7 @@ struct BusinessPurchaseOrderDetailView: View {
 
             if viewModel.canViewLinkedReceipts {
                 NavigationLink {
+                    if viewModel.hasLoaded {
                     BusinessPurchaseReceiptsView(
                         viewModel: BusinessPurchaseReceiptsViewModel(
                             organizationId: viewModel.organizationId,
@@ -545,11 +604,13 @@ struct BusinessPurchaseOrderDetailView: View {
                             purchaseOrderId: viewModel.purchaseOrder.id,
                             activeModules: viewModel.accessPolicy.activeModules,
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                         ),
                         activeModules: viewModel.accessPolicy.activeModules,
                         effectivePermissions: viewModel.accessPolicy.effectivePermissions
                     )
+                    } else { ContentUnavailableView("Acceso restringido", systemImage: "lock.fill") }
                 } label: {
                     Label("Ver recepciones de esta orden", systemImage: "shippingbox")
                 }
@@ -633,6 +694,10 @@ struct BusinessPurchaseOrderDetailView: View {
                (!viewModel.purchaseOrder.attachmentIds.isEmpty
                 || viewModel.accessPolicy.allows(BusinessProcurementPermission.attachmentsUpload)) {
                 NavigationLink {
+                    if viewModel.hasLoaded {
+                    let originGeneration = viewModel.accessScope.generation
+                    let originId = viewModel.purchaseOrder.id
+                    let originVersion = viewModel.purchaseOrder.version
                     BusinessProcurementAttachmentsView(
                         viewModel: BusinessProcurementAttachmentsViewModel(
                             organizationId: viewModel.organizationId,
@@ -643,12 +708,23 @@ struct BusinessPurchaseOrderDetailView: View {
                             attachmentIds: viewModel.purchaseOrder.attachmentIds,
                             activeModules: viewModel.accessPolicy.activeModules,
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                            expectedBranchId: viewModel.purchaseOrder.branchId,
+                            expectedSupplierId: viewModel.purchaseOrder.supplierId,
+                            originIsAuthorized: {
+                                viewModel.hasLoaded && viewModel.accessScope.generation == originGeneration
+                                    && viewModel.purchaseOrder.id == originId && viewModel.purchaseOrder.version == originVersion
+                            },
+                            onAccessDenied: {
+                                viewModel.accessScope.deny()
+                                viewModel.conceal()
+                            }
                         )
                     )
                     .onDisappear {
-                        Task { await refreshDetail() }
+                        if viewModel.hasLoaded { Task { await refreshDetail() } }
                     }
+                    } else { ContentUnavailableView("Acceso restringido", systemImage: "lock.fill") }
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
@@ -683,9 +759,17 @@ private struct BusinessPurchaseOrderActionView: View {
     @Bindable var viewModel: BusinessPurchaseOrderDetailViewModel
     let onCompleted: (BusinessProcurementPurchaseOrderResponse) -> Void
     @State private var reason = ""
+    private let accessGeneration: UInt64
+    private var hasCurrentAccess: Bool { viewModel.hasLoaded && accessGeneration == viewModel.accessScope.generation }
+    init(action: BusinessPurchaseOrderAction, viewModel: BusinessPurchaseOrderDetailViewModel,
+         onCompleted: @escaping (BusinessProcurementPurchaseOrderResponse) -> Void) {
+        self.action = action; self.viewModel = viewModel; self.onCompleted = onCompleted
+        self.accessGeneration = viewModel.accessScope.generation
+    }
 
     var body: some View {
         Form {
+            if hasCurrentAccess {
             Section {
                 Text(action.confirmationMessage(orderNumber: viewModel.purchaseOrder.orderNumber))
                     .fixedSize(horizontal: false, vertical: true)
@@ -698,6 +782,9 @@ private struct BusinessPurchaseOrderActionView: View {
                 }
             }
 
+            } else {
+                ContentUnavailableView("Acceso restringido", systemImage: "lock.fill")
+            }
             if let errorMessage = viewModel.errorMessage {
                 Section {
                     Label {
@@ -710,6 +797,7 @@ private struct BusinessPurchaseOrderActionView: View {
                 }
             }
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in reason = ""; dismiss() }
         .navigationTitle(action.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isPerformingAction)
@@ -722,7 +810,7 @@ private struct BusinessPurchaseOrderActionView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button(role: action == .cancel ? .destructive : nil) {
                     Task {
-                        if let order = await viewModel.perform(action: action, reason: reason) {
+                        if let order = await viewModel.perform(action: action, reason: reason), hasCurrentAccess {
                             onCompleted(order)
                             dismiss()
                         }
@@ -736,7 +824,7 @@ private struct BusinessPurchaseOrderActionView: View {
                     }
                 }
                 .disabled(
-                    viewModel.isPerformingAction ||
+                    !hasCurrentAccess || viewModel.isPerformingAction ||
                     (action.requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 )
             }

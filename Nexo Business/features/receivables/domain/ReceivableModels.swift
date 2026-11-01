@@ -216,6 +216,8 @@ struct ReceivableCustomerSnapshot: Decodable, Equatable, Sendable {
 
 struct ReceivableRecord: Decodable, Equatable, Identifiable, Sendable {
     let id: String
+    let organizationId: String?
+    let balanceDue: MoneyAmount?
     let saleId: String
     let customerId: String?
     let customerName: String?
@@ -244,9 +246,13 @@ struct ReceivableRecord: Decodable, Equatable, Identifiable, Sendable {
         paidAmount: MoneyAmount? = nil,
         remainingAmount: MoneyAmount? = nil,
         dueDate: Date? = nil,
-        createdAt: Date? = nil
+        createdAt: Date? = nil,
+        organizationId: String? = nil,
+        balanceDue: MoneyAmount? = nil
     ) {
         self.id = id
+        self.organizationId = organizationId
+        self.balanceDue = balanceDue
         self.saleId = saleId
         self.customerId = customerId
         self.customerName = customerName
@@ -264,6 +270,8 @@ struct ReceivableRecord: Decodable, Equatable, Identifiable, Sendable {
     
     private enum CodingKeys: String, CodingKey {
         case id
+        case organizationId
+        case balanceDue
         case saleId
         case customerId
         case customerName
@@ -284,6 +292,8 @@ struct ReceivableRecord: Decodable, Equatable, Identifiable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
+        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
+        balanceDue = try container.decodeIfPresent(MoneyAmount.self, forKey: .balanceDue)
         saleId = try container.decodeIfPresent(String.self, forKey: .saleId) ?? ""
         customerSnapshot = try container.decodeIfPresent(ReceivableCustomerSnapshot.self, forKey: .customerSnapshot)
             ?? container.decodeIfPresent(ReceivableCustomerSnapshot.self, forKey: .customer)
@@ -291,7 +301,7 @@ struct ReceivableRecord: Decodable, Equatable, Identifiable, Sendable {
             ?? customerSnapshot?.id
         customerName = try container.decodeIfPresent(String.self, forKey: .customerName)
         branchId = try container.decodeIfPresent(String.self, forKey: .branchId)
-        status = try container.decodeIfPresent(String.self, forKey: .status) ?? "open"
+        status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
         originalAmount = try container.decodeIfPresent(MoneyAmount.self, forKey: .originalAmount)
         paidAmount = try container.decodeIfPresent(MoneyAmount.self, forKey: .paidAmount)
         remainingAmount = try container.decodeIfPresent(MoneyAmount.self, forKey: .remainingAmount)
@@ -408,11 +418,10 @@ struct ReceivablesListResponse: Decodable, Equatable, Sendable {
         }
 
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.receivables = try container.decodeIfPresent([ReceivableRecord].self, forKey: .receivables)
-        ?? container.decodeIfPresent([ReceivableRecord].self, forKey: .items)
-        ?? container.decodeIfPresent([ReceivableRecord].self, forKey: .results)
-        ?? container.decodeIfPresent([ReceivableRecord].self, forKey: .data)
-        ?? []
+        guard let key = [CodingKeys.receivables, .items, .results, .data].first(where: { container.contains($0) }) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing receivables envelope"))
+        }
+        self.receivables = try container.decode([ReceivableRecord].self, forKey: key)
         self.total = try container.decodeIfPresent(Int.self, forKey: .total)
         self.hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore)
         self.nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
@@ -473,7 +482,9 @@ extension ReceivableRecord {
             paidAmount: paidAmount,
             remainingAmount: remainingAmount,
             dueDate: dueDate,
-            createdAt: createdAt
+            createdAt: createdAt,
+            organizationId: organizationId,
+            balanceDue: balanceDue
         )
     }
 
@@ -524,5 +535,75 @@ extension ReceivableRecord {
 private extension String {
     var nilIfBlank: String? {
         isEmpty ? nil : self
+    }
+}
+
+// Strict validation for branch-bound GETs. Command response compatibility is retained above.
+enum ReceivablesReadContract {
+    static let allStatuses: Set<String> = ["open", "partially_collected", "settled", "overdue", "written_off", "canceled"]
+    static func identifier(_ value: String) -> Bool {
+        value.range(of: #"^[A-Za-z0-9_.:-]{1,128}$"#, options: .regularExpression) != nil
+    }
+    static func statuses(_ value: String?) -> Set<String>? {
+        guard let value else { return allStatuses }
+        guard !value.isEmpty, value.count <= 256 else { return nil }
+        if value.lowercased() == "all" { return allStatuses }
+        var result = Set<String>()
+        for item in value.lowercased().split(separator: ",", omittingEmptySubsequences: false) {
+            switch item {
+            case "open", "pending": result.insert("open")
+            case "partially_collected", "partially_paid", "partial": result.insert("partially_collected")
+            case "settled", "paid", "collected", "closed": result.insert("settled")
+            case "overdue": result.insert("overdue")
+            case "written_off": result.insert("written_off")
+            case "canceled", "cancelled", "voided": result.insert("canceled")
+            default: return nil
+            }
+        }
+        return result
+    }
+    static func decimal(_ money: MoneyAmount) -> Decimal? {
+        guard money.currency.range(of: #"^[A-Z]{3}$"#, options: .regularExpression) != nil,
+              money.amount.range(of: #"^[0-9]{1,24}(\.[0-9]{1,12})?$"#, options: .regularExpression) != nil,
+              let value = Decimal(string: money.amount, locale: Locale(identifier: "en_US_POSIX")),
+              !value.isNaN else { return nil }
+        return value
+    }
+}
+extension ReceivableRecord {
+    func isBoundReceivablesRead(organizationId: String, branchId: String) -> Bool {
+        guard self.organizationId == organizationId, self.branchId == branchId,
+              ReceivablesReadContract.identifier(id), ReceivablesReadContract.identifier(saleId),
+              let customerId, ReceivablesReadContract.identifier(customerId),
+              customerSnapshot?.id == nil || customerSnapshot?.id == customerId,
+              ReceivablesReadContract.allStatuses.contains(status), let createdAt, createdAt.timeIntervalSince1970.isFinite,
+              dueDate == nil || dueDate!.timeIntervalSince1970.isFinite,
+              let originalAmount, let paidAmount, let remainingAmount,
+              let original = ReceivablesReadContract.decimal(originalAmount),
+              let paid = ReceivablesReadContract.decimal(paidAmount),
+              let remaining = ReceivablesReadContract.decimal(remainingAmount),
+              paid <= original, paid + remaining == original else { return false }
+        let values = [amount, balance, balanceDue, originalAmount, paidAmount, remainingAmount].compactMap { $0 }
+        guard values.allSatisfy({ $0.currency == originalAmount.currency && ReceivablesReadContract.decimal($0) != nil }),
+              ReceivablesReadContract.decimal(amount) == original,
+              ReceivablesReadContract.decimal(effectiveBalance) == remaining else { return false }
+        if let balanceDue, ReceivablesReadContract.decimal(balanceDue) != remaining { return false }
+        return true
+    }
+}
+extension ReceivablesListResponse {
+    func isBoundReceivablesRead(organizationId: String, branchId: String,
+                               customerId: String? = nil, status: String? = nil, limit: Int) -> Bool {
+        guard (1...250).contains(limit), ReceivablesReadContract.identifier(organizationId),
+              ReceivablesReadContract.identifier(branchId),
+              customerId == nil || ReceivablesReadContract.identifier(customerId!),
+              let statuses = ReceivablesReadContract.statuses(status),
+              let total, total >= 0, let hasMore, nextCursor == nil,
+              receivables.count == min(total, limit), hasMore == (total > receivables.count),
+              Set(receivables.map(\.id)).count == receivables.count else { return false }
+        return receivables.allSatisfy {
+            $0.isBoundReceivablesRead(organizationId: organizationId, branchId: branchId)
+                && (customerId == nil || $0.customerId == customerId) && statuses.contains($0.status)
+        }
     }
 }

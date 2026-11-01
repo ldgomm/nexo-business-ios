@@ -4,12 +4,18 @@
 //
 //  Created by José Ruiz on 6/9/26.
 //
-
 import SwiftUI
 
 struct BusinessReportsSurfaceView: View {
     let context: BusinessReportSecurityContext
     let businessDate: String
+    @State private var refreshIdentity: UUID?
+    @Environment(\.scenePhase) private var scenePhase
+
+    nonisolated private struct ReadIdentity: Equatable, Sendable {
+        let context: BusinessReportSecurityContext
+        let businessDate: String
+    }
 
     @ObservedObject private var reportsViewModel: BusinessReportsViewModel
     @ObservedObject private var dailyFinanceViewModel: DailyFinanceViewModel
@@ -28,47 +34,69 @@ struct BusinessReportsSurfaceView: View {
 
     var body: some View {
         List {
-            Section("Reports") {
-                catalogueContent
-            }
-            Section("Daily finance") {
-                dailyFinanceContent
+            if reportsViewModel.isAccessDenied || dailyFinanceViewModel.isAccessDenied {
+                Text(BusinessReportReadBoundary.restricted.message)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("business.reports.restricted")
+            } else {
+                Section("Reportes") { catalogueContent }
+                Section("Finanzas diarias") { dailyFinanceContent }
             }
         }
-        .navigationTitle("Reports")
+        .navigationTitle("Reportes")
         .toolbar {
-            Button("Refresh") {
-                Task {
-                    await reportsViewModel.load(context: context)
-                    await dailyFinanceViewModel.load(businessDate: businessDate, context: context)
-                }
-            }
+            Button("Actualizar") { Task { await refresh() } }
+                .disabled(reportsViewModel.isLoading || dailyFinanceViewModel.isLoading)
         }
-        .task {
-            await reportsViewModel.load(context: context)
-            await dailyFinanceViewModel.load(businessDate: businessDate, context: context)
+        .task(id: ReadIdentity(context: context, businessDate: businessDate)) { await refresh() }
+        .onDisappear { conceal() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { conceal() }
+            else if phase == .active { Task { await refresh() } }
         }
+    }
+
+    private func refresh() async {
+        let identity = UUID()
+        refreshIdentity = identity
+        dailyFinanceViewModel.useAccessBoundary(reportsViewModel.accessBoundary)
+        // Withdraw the old date before waiting for the catalogue request.
+        dailyFinanceViewModel.conceal()
+        await reportsViewModel.load(context: context)
+        guard !Task.isCancelled, refreshIdentity == identity,
+              reportsViewModel.accessBoundary.matches(context), !reportsViewModel.isAccessDenied else { return }
+        await dailyFinanceViewModel.load(businessDate: businessDate, context: context)
+    }
+
+    private func conceal() {
+        refreshIdentity = nil
+        reportsViewModel.conceal()
+        dailyFinanceViewModel.conceal()
     }
 
     @ViewBuilder
     private var catalogueContent: some View {
-        switch reportsViewModel.state {
-        case .idle:
-            Text("Not loaded")
-        case .loading:
-            ProgressView()
-        case .empty:
-            Text("No authorised reports")
-        case .loaded(let catalogue):
-            catalogueRows(catalogue)
-        case .stale(let catalogue, let reason):
-            Text("Stale: \(reason)").foregroundStyle(.orange)
-            catalogueRows(catalogue)
-        case .partial(let catalogue, let missing):
-            Text("Partial: \(missing.joined(separator: ", "))").foregroundStyle(.orange)
-            catalogueRows(catalogue)
-        case .failed(let failure):
-            Text(failure.message).foregroundStyle(.red)
+        if !reportsViewModel.accessBoundary.matches(context) {
+            Text("Sin cargar")
+        } else {
+            switch reportsViewModel.state {
+            case .idle:
+                Text("Sin cargar")
+            case .loading:
+                ProgressView()
+            case .empty:
+                Text("No hay reportes autorizados")
+            case .loaded(let catalogue):
+                catalogueRows(catalogue)
+            case .stale(let catalogue, let reason):
+                Text("Pendiente de actualizar: \(reason)").foregroundStyle(.orange)
+                catalogueRows(catalogue)
+            case .partial(let catalogue, let missing):
+                Text("Información parcial: \(missing.joined(separator: ", "))").foregroundStyle(.orange)
+                catalogueRows(catalogue)
+            case .failed(let failure):
+                Text(failure.message).foregroundStyle(.red)
+            }
         }
     }
 
@@ -86,29 +114,35 @@ struct BusinessReportsSurfaceView: View {
 
     @ViewBuilder
     private var dailyFinanceContent: some View {
-        switch dailyFinanceViewModel.state {
-        case .idle:
-            Text("Not loaded")
-        case .loading:
-            ProgressView()
-        case .empty:
-            Text("No daily finance snapshot")
-        case .loaded(let snapshot):
-            snapshotRows(snapshot)
-        case .stale(let snapshot, let reason):
-            Text("Stale: \(reason)").foregroundStyle(.orange)
-            snapshotRows(snapshot)
-        case .partial(let snapshot, let missing):
-            Text("Partial: \(missing.joined(separator: ", "))").foregroundStyle(.orange)
-            snapshotRows(snapshot)
-        case .failed(let failure):
-            Text(failure.message).foregroundStyle(.red)
+        if !dailyFinanceViewModel.accessBoundary.matches(context)
+            || (dailyFinanceViewModel.currentSnapshot != nil
+                && dailyFinanceViewModel.currentSnapshot?.parameters["business_date"] != businessDate.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            Text("Sin cargar")
+        } else {
+            switch dailyFinanceViewModel.state {
+            case .idle:
+                Text("Sin cargar")
+            case .loading:
+                ProgressView()
+            case .empty:
+                Text("No hay un informe financiero para esta fecha")
+            case .loaded(let snapshot):
+                snapshotRows(snapshot)
+            case .stale(let snapshot, let reason):
+                Text("Pendiente de actualizar: \(reason)").foregroundStyle(.orange)
+                snapshotRows(snapshot)
+            case .partial(let snapshot, let missing):
+                Text("Información parcial: \(missing.joined(separator: ", "))").foregroundStyle(.orange)
+                snapshotRows(snapshot)
+            case .failed(let failure):
+                Text(failure.message).foregroundStyle(.red)
+            }
         }
     }
 
     @ViewBuilder
     private func snapshotRows(_ snapshot: BusinessReportSnapshot) -> some View {
-        Text("As of \(snapshot.asOf) · \(snapshot.timezoneId)")
+        Text("Actualizado al \(snapshot.asOf) · \(snapshot.timezoneId)")
             .font(.caption)
             .foregroundStyle(.secondary)
         ForEach(snapshot.metrics, id: \.id) { metric in
@@ -119,7 +153,7 @@ struct BusinessReportsSurfaceView: View {
                     .accessibilityLabel("\(metric.label), \(metric.displayValue)")
             }
         }
-        Text("Checksum \(snapshot.checksum)")
+        Text("Huella de verificación \(snapshot.checksum)")
             .font(.caption2)
             .foregroundStyle(.secondary)
     }

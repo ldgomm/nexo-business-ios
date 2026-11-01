@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
 
@@ -139,41 +138,211 @@ struct BusinessSupplierDocumentLineDraft: Equatable, Identifiable, Sendable {
 @MainActor
 @Observable
 class BusinessSupplierDocumentFormViewModel {
+    private var stored_selectedSupplierId: String
+    private var stored_documentType: BusinessSupplierDocumentType
+    private var stored_documentNumber: String
+    private var stored_accessKey: String
+    private var stored_authorizationNumber: String
+    private var stored_documentDate: String
+    private var stored_dueDate: String
+    private var stored_currency: String
+    private var stored_purchaseOrderIdsText: String
+    private var stored_purchaseReceiptIdsText: String
+    private var stored_attachmentIdsText: String
+    private var stored_sourceTotal: String
+    private var stored_sourceTaxTotal: String
+    private var stored_sourcePaymentAmount: String
+    private var stored_sourcePaymentMethod: String
+    private var stored_sourcePaymentDate: String
+    private var stored_sourcePaymentReference: String
+    private var stored_notes: String
+    private var stored_lines: [BusinessSupplierDocumentLineDraft]
+    private var stored_supplierOptions: [BusinessSupplierDocumentSupplierOption]
+    private var loadingReferences = false
+    private var referenceRequest: UUID?
+    var isLoadingReferenceData: Bool { loadingReferences && hasCurrentAccess }
+    private var loadedReferences = false
+    var hasLoadedReferenceData: Bool { loadedReferences && hasCurrentAccess }
+    private var saving = false
+    private var saveRequest: UUID?
+    private var retired = false
+    private let initialGeneration: UInt64
+    let accessScope: BusinessSupplierDocumentAccessScope
+    var hasCurrentAccess: Bool { !retired && accessScope.organizationId == organizationId && !organizationId.isEmpty && accessScope.accepts(initialGeneration) && accessPolicy.isModuleActive }
+    var isAccessDenied: Bool { !hasCurrentAccess }
+    var isSaving: Bool { saving && hasCurrentAccess }
+    var supplierOptions: [BusinessSupplierDocumentSupplierOption] { hasCurrentAccess ? stored_supplierOptions : [] }
+    var savedSupplierDocument: BusinessProcurementSupplierDocumentResponse? { hasCurrentAccess ? stored_savedSupplierDocument : nil }
+    func concealDraft() {
+        retired = true; saveRequest = nil; referenceRequest = nil; saving = false; loadingReferences = false; loadedReferences = false
+        stored_supplierOptions = []; stored_savedSupplierDocument = nil; message = nil; referenceError = nil
+        stored_selectedSupplierId = ""
+        stored_documentType = .invoice
+        stored_documentNumber = ""
+        stored_accessKey = ""
+        stored_authorizationNumber = ""
+        stored_documentDate = ""
+        stored_dueDate = ""
+        stored_currency = ""
+        stored_purchaseOrderIdsText = ""
+        stored_purchaseReceiptIdsText = ""
+        stored_attachmentIdsText = ""
+        stored_sourceTotal = ""
+        stored_sourceTaxTotal = ""
+        stored_sourcePaymentAmount = ""
+        stored_sourcePaymentMethod = ""
+        stored_sourcePaymentDate = ""
+        stored_sourcePaymentReference = ""
+        stored_notes = ""
+        stored_lines = []
+    }
     var selectedSupplierId: String {
-        didSet {
-            guard !isEditing,
-                  let option = supplierOptions.first(where: { $0.id == selectedSupplierId }) else {
-                return
-            }
-            currency = option.currency
+        get { hasCurrentAccess ? stored_selectedSupplierId : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_selectedSupplierId = newValue
+            if !isEditing, let option = supplierOptions.first(where: { $0.id == newValue }) { stored_currency = option.currency }
         }
     }
-    var documentType: BusinessSupplierDocumentType
-    var documentNumber: String
-    var accessKey: String
-    var authorizationNumber: String
-    var documentDate: String
-    var dueDate: String
-    var currency: String
-    var purchaseOrderIdsText: String
-    var purchaseReceiptIdsText: String
-    var attachmentIdsText: String
-    var sourceTotal: String
-    var sourceTaxTotal: String
-    var sourcePaymentAmount: String
-    var sourcePaymentMethod: String
-    var sourcePaymentDate: String
-    var sourcePaymentReference: String
-    var notes: String
-    var lines: [BusinessSupplierDocumentLineDraft]
-    private(set) var supplierOptions: [BusinessSupplierDocumentSupplierOption]
-    private(set) var isLoadingReferenceData = false
-    private(set) var hasLoadedReferenceData = false
-    private(set) var isSaving = false
-    private(set) var savedSupplierDocument: BusinessProcurementSupplierDocumentResponse?
-    var referenceErrorMessage: String?
+    var documentType: BusinessSupplierDocumentType {
+        get { hasCurrentAccess ? stored_documentType : .invoice }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_documentType = newValue
+        }
+    }
+    var documentNumber: String {
+        get { hasCurrentAccess ? stored_documentNumber : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_documentNumber = newValue
+        }
+    }
+    var accessKey: String {
+        get { hasCurrentAccess ? stored_accessKey : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_accessKey = newValue
+        }
+    }
+    var authorizationNumber: String {
+        get { hasCurrentAccess ? stored_authorizationNumber : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_authorizationNumber = newValue
+        }
+    }
+    var documentDate: String {
+        get { hasCurrentAccess ? stored_documentDate : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_documentDate = newValue
+        }
+    }
+    var dueDate: String {
+        get { hasCurrentAccess ? stored_dueDate : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_dueDate = newValue
+        }
+    }
+    var currency: String {
+        get { hasCurrentAccess ? stored_currency : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_currency = newValue
+        }
+    }
+    var purchaseOrderIdsText: String {
+        get { hasCurrentAccess ? stored_purchaseOrderIdsText : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_purchaseOrderIdsText = newValue
+        }
+    }
+    var purchaseReceiptIdsText: String {
+        get { hasCurrentAccess ? stored_purchaseReceiptIdsText : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_purchaseReceiptIdsText = newValue
+        }
+    }
+    var attachmentIdsText: String {
+        get { hasCurrentAccess ? stored_attachmentIdsText : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_attachmentIdsText = newValue
+        }
+    }
+    var sourceTotal: String {
+        get { hasCurrentAccess ? stored_sourceTotal : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_sourceTotal = newValue
+        }
+    }
+    var sourceTaxTotal: String {
+        get { hasCurrentAccess ? stored_sourceTaxTotal : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_sourceTaxTotal = newValue
+        }
+    }
+    var sourcePaymentAmount: String {
+        get { hasCurrentAccess ? stored_sourcePaymentAmount : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_sourcePaymentAmount = newValue
+        }
+    }
+    var sourcePaymentMethod: String {
+        get { hasCurrentAccess ? stored_sourcePaymentMethod : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_sourcePaymentMethod = newValue
+        }
+    }
+    var sourcePaymentDate: String {
+        get { hasCurrentAccess ? stored_sourcePaymentDate : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_sourcePaymentDate = newValue
+        }
+    }
+    var sourcePaymentReference: String {
+        get { hasCurrentAccess ? stored_sourcePaymentReference : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_sourcePaymentReference = newValue
+        }
+    }
+    var notes: String {
+        get { hasCurrentAccess ? stored_notes : "" }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_notes = newValue
+        }
+    }
+    var lines: [BusinessSupplierDocumentLineDraft] {
+        get { hasCurrentAccess ? stored_lines : [] }
+        set {
+            guard hasCurrentAccess, !isSaving else { return }
+            stored_lines = newValue
+        }
+    }
+
+    private var stored_savedSupplierDocument: BusinessProcurementSupplierDocumentResponse?
+    private var referenceError: String?
+    var referenceErrorMessage: String? {
+        get { hasCurrentAccess ? referenceError : nil }
+        set { referenceError = newValue }
+    }
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? {
+        get { hasCurrentAccess ? message : nil }
+        set { message = newValue }
+    }
 
     let organizationId: String
     let branchId: String
@@ -194,7 +363,8 @@ class BusinessSupplierDocumentFormViewModel {
         supplierDocument: BusinessProcurementSupplierDocumentResponse? = nil,
         supplierName: String? = nil,
         repository: BusinessProcurementRepository,
-        createIdempotencyKey: IdempotencyKey? = nil
+        createIdempotencyKey: IdempotencyKey? = nil,
+        accessScope: BusinessSupplierDocumentAccessScope? = nil
     ) {
         self.organizationId = organizationId
         self.branchId = supplierDocument?.branchId ?? branchId
@@ -203,36 +373,39 @@ class BusinessSupplierDocumentFormViewModel {
             effectivePermissions: effectivePermissions
         )
         self.repository = repository
+        let resolvedAccess = accessScope ?? BusinessSupplierDocumentAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess; self.initialGeneration = resolvedAccess.generation
+        self.retired = resolvedAccess.isDenied
         self.supplierDocumentId = supplierDocument?.id
         self.supplierDocumentStatus = supplierDocument?.status
         self.expectedVersion = supplierDocument?.version
         self.createIdempotencyKey = createIdempotencyKey
             ?? .generate(prefix: "supplier-document-create")
 
-        selectedSupplierId = supplierDocument?.supplierId
+        stored_selectedSupplierId = supplierDocument?.supplierId
             ?? initialSupplierId?.trimmingCharacters(in: .whitespacesAndNewlines)
             ?? ""
-        documentType = BusinessSupplierDocumentType(
+        stored_documentType = BusinessSupplierDocumentType(
             rawValue: supplierDocument?.documentType.uppercased() ?? ""
         ) ?? .invoice
-        documentNumber = supplierDocument?.documentNumber ?? ""
-        accessKey = supplierDocument?.accessKey ?? ""
-        authorizationNumber = supplierDocument?.authorizationNumber ?? ""
-        documentDate = supplierDocument?.documentDate ?? ""
-        dueDate = supplierDocument?.dueDate ?? ""
-        currency = supplierDocument?.currency ?? "USD"
-        purchaseOrderIdsText = Self.joinedIdentifiers(supplierDocument?.purchaseOrderIds ?? [])
-        purchaseReceiptIdsText = Self.joinedIdentifiers(supplierDocument?.purchaseReceiptIds ?? [])
-        attachmentIdsText = Self.joinedIdentifiers(supplierDocument?.attachmentIds ?? [])
-        sourceTotal = supplierDocument?.sourceTotals?.total.amount ?? ""
-        sourceTaxTotal = supplierDocument?.sourceTotals?.taxTotal.amount ?? ""
-        sourcePaymentAmount = supplierDocument?.sourcePayment?.amount.amount ?? ""
-        sourcePaymentMethod = supplierDocument?.sourcePayment?.method ?? ""
-        sourcePaymentDate = supplierDocument?.sourcePayment?.paymentDate ?? ""
-        sourcePaymentReference = supplierDocument?.sourcePayment?.reference ?? ""
-        notes = supplierDocument?.notes ?? ""
-        lines = supplierDocument?.lines.map(BusinessSupplierDocumentLineDraft.init(response:)) ?? []
-        supplierOptions = supplierDocument.map {
+        stored_documentNumber = supplierDocument?.documentNumber ?? ""
+        stored_accessKey = supplierDocument?.accessKey ?? ""
+        stored_authorizationNumber = supplierDocument?.authorizationNumber ?? ""
+        stored_documentDate = supplierDocument?.documentDate ?? ""
+        stored_dueDate = supplierDocument?.dueDate ?? ""
+        stored_currency = supplierDocument?.currency ?? "USD"
+        stored_purchaseOrderIdsText = Self.joinedIdentifiers(supplierDocument?.purchaseOrderIds ?? [])
+        stored_purchaseReceiptIdsText = Self.joinedIdentifiers(supplierDocument?.purchaseReceiptIds ?? [])
+        stored_attachmentIdsText = Self.joinedIdentifiers(supplierDocument?.attachmentIds ?? [])
+        stored_sourceTotal = supplierDocument?.sourceTotals?.total.amount ?? ""
+        stored_sourceTaxTotal = supplierDocument?.sourceTotals?.taxTotal.amount ?? ""
+        stored_sourcePaymentAmount = supplierDocument?.sourcePayment?.amount.amount ?? ""
+        stored_sourcePaymentMethod = supplierDocument?.sourcePayment?.method ?? ""
+        stored_sourcePaymentDate = supplierDocument?.sourcePayment?.paymentDate ?? ""
+        stored_sourcePaymentReference = supplierDocument?.sourcePayment?.reference ?? ""
+        stored_notes = supplierDocument?.notes ?? ""
+        stored_lines = supplierDocument?.lines.map(BusinessSupplierDocumentLineDraft.init(response:)) ?? []
+        stored_supplierOptions = supplierDocument.map {
             [
                 BusinessSupplierDocumentSupplierOption(
                     id: $0.supplierId,
@@ -273,6 +446,9 @@ class BusinessSupplierDocumentFormViewModel {
     }
 
     var accessValidationMessage: String? {
+        guard !retired, accessScope.organizationId == organizationId, !organizationId.isEmpty, accessScope.accepts(initialGeneration) else {
+            return BusinessReadAccessState.restrictedMessage
+        }
         guard accessPolicy.isModuleActive else {
             return "El módulo Compras no está activo para esta organización."
         }
@@ -296,6 +472,7 @@ class BusinessSupplierDocumentFormViewModel {
     }
 
     var inputValidationMessage: String? {
+        guard hasCurrentAccess else { return BusinessReadAccessState.restrictedMessage }
         guard !normalized(selectedSupplierId).isEmpty else {
             return "Selecciona un proveedor activo."
         }
@@ -375,8 +552,8 @@ class BusinessSupplierDocumentFormViewModel {
     }
 
     func loadReferenceDataIfNeeded() async {
-        guard !hasLoadedReferenceData, !isLoadingReferenceData else { return }
-        hasLoadedReferenceData = true
+        guard hasCurrentAccess, accessValidationMessage == nil, !hasLoadedReferenceData, !isLoadingReferenceData, !isSaving, !Task.isCancelled else { return }
+        loadedReferences = true
 
         guard accessPolicy.allows(BusinessProcurementPermission.suppliersView) else {
             if !isEditing {
@@ -385,9 +562,10 @@ class BusinessSupplierDocumentFormViewModel {
             return
         }
 
-        isLoadingReferenceData = true
+        let operation = UUID(); referenceRequest = operation; loadingReferences = true
+        stored_supplierOptions = []
         referenceErrorMessage = nil
-        defer { isLoadingReferenceData = false }
+        defer { if referenceRequest == operation { referenceRequest = nil; loadingReferences = false } }
 
         do {
             let response = try await repository.listSuppliers(
@@ -402,36 +580,43 @@ class BusinessSupplierDocumentFormViewModel {
                     cursor: nil
                 )
             )
+            guard referenceRequest == operation, hasCurrentAccess, !Task.isCancelled else { return }
             mergeSupplierOptions(
                 response.suppliers.map(BusinessSupplierDocumentSupplierOption.init(supplier:))
             )
-            if supplierOptions.isEmpty {
+            if stored_supplierOptions.isEmpty {
                 referenceErrorMessage = "No hay proveedores activos disponibles para este documento."
             }
-        } catch let error as APIError {
-            referenceErrorMessage = error.userMessage
         } catch {
-            referenceErrorMessage = error.localizedDescription
+            guard referenceRequest == operation, hasCurrentAccess, !Task.isCancelled else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                referenceErrorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar los proveedores."
+            }
         }
     }
 
     func retryReferenceData() async {
-        hasLoadedReferenceData = false
+        guard hasCurrentAccess, !isSaving else { return }
+        loadedReferences = false
         await loadReferenceDataIfNeeded()
     }
 
     func addLine(kind: String = "EXPENSE") {
+        guard hasCurrentAccess, !isSaving else { return }
         lines.append(BusinessSupplierDocumentLineDraft(kind: kind))
     }
 
     func removeLines(at offsets: IndexSet) {
-        for index in offsets.sorted(by: >) {
+        guard hasCurrentAccess, !isSaving else { return }
+        for index in offsets.sorted(by: >) where lines.indices.contains(index) {
             lines.remove(at: index)
         }
     }
 
     func save() async -> BusinessProcurementSupplierDocumentResponse? {
-        guard !isSaving else { return nil }
+        guard !isSaving, !isLoadingReferenceData, !Task.isCancelled else { return nil }
         if let accessValidationMessage {
             errorMessage = accessValidationMessage
             return nil
@@ -441,10 +626,11 @@ class BusinessSupplierDocumentFormViewModel {
             return nil
         }
 
-        isSaving = true
+        let operation = UUID(); saveRequest = operation; saving = true
+        let request = makeRequest(); stored_savedSupplierDocument = nil
         errorMessage = nil
         infoMessage = nil
-        defer { isSaving = false }
+        defer { if saveRequest == operation { saveRequest = nil; saving = false } }
 
         do {
             let response: BusinessProcurementSupplierDocumentEnvelopeResponse
@@ -452,17 +638,22 @@ class BusinessSupplierDocumentFormViewModel {
                 response = try await repository.updateSupplierDocument(
                     organizationId: organizationId,
                     documentId: supplierDocumentId,
-                    request: makeRequest()
+                    request: request
                 )
             } else {
                 response = try await repository.createSupplierDocument(
                     organizationId: organizationId,
                     idempotencyKey: createIdempotencyKey,
-                    request: makeRequest()
+                    request: request
                 )
             }
 
-            savedSupplierDocument = response.data
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            guard !response.data.id.isEmpty, (supplierDocumentId == nil || response.data.id == supplierDocumentId),
+                  response.data.branchId == branchId, response.data.supplierId == request.supplierId else {
+                concealDraft(); errorMessage = "El servidor devolvió otro documento o contexto."; return nil
+            }
+            stored_savedSupplierDocument = response.data
             if response.meta.idempotencyReplayed == true {
                 infoMessage = "Documento recuperado de un intento anterior."
             } else {
@@ -471,11 +662,13 @@ class BusinessSupplierDocumentFormViewModel {
                     : "Documento creado correctamente."
             }
             return response.data
-        } catch let error as APIError {
-            errorMessage = supplierDocumentErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(supplierDocumentErrorMessage) ?? "No fue posible guardar el documento."
+            }
             return nil
         }
     }
@@ -535,17 +728,18 @@ class BusinessSupplierDocumentFormViewModel {
     private func mergeSupplierOptions(
         _ incoming: [BusinessSupplierDocumentSupplierOption]
     ) {
-        var byId = Dictionary(uniqueKeysWithValues: supplierOptions.map { ($0.id, $0) })
-        for option in incoming {
+        var byId: [String: BusinessSupplierDocumentSupplierOption] = [:]
+        for option in stored_supplierOptions where !option.id.isEmpty { byId[option.id] = option }
+        for option in incoming where !option.id.isEmpty {
             byId[option.id] = option
         }
-        supplierOptions = byId.values.sorted {
+        stored_supplierOptions = byId.values.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
-        if selectedSupplierId.isEmpty, let first = supplierOptions.first {
+        if selectedSupplierId.isEmpty, let first = stored_supplierOptions.first {
             selectedSupplierId = first.id
         } else if !isEditing,
-                  let selected = supplierOptions.first(where: { $0.id == selectedSupplierId }) {
+                  let selected = stored_supplierOptions.first(where: { $0.id == selectedSupplierId }) {
             currency = selected.currency
         }
     }

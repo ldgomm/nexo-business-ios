@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 23/6/26.
 //
-
 import Foundation
 import Observation
 
@@ -13,17 +12,49 @@ import Observation
 class BusinessExportsViewModel {
     private(set) var state: AsyncViewState<[BusinessExportDescriptor]> = .idle
     private(set) var exports: [BusinessExportDescriptor] = []
-    private(set) var summary: BusinessOperationalSummaryResponse?
-    private(set) var downloadedFile: BusinessExportDownloadedFile?
+    private var loadedSummary: BusinessOperationalSummaryResponse?
+    private var summaryPeriod: Period?
+    private var catalogAuthorized = false
+    private var readAccess = BusinessReadAccessState()
+    private var periodRevision: UInt64 = 0
+    private var downloadRevision: UInt64 = 0
+
+    var isAccessDenied: Bool { readAccess.isDenied }
+    var accessGeneration: UInt64 { readAccess.generation }
+    var summary: BusinessOperationalSummaryResponse? {
+        guard !isAccessDenied, summaryPeriod == selectedPeriod else { return nil }
+        return loadedSummary
+    }
+
+    private struct Period: Equatable {
+        let from: String
+        let to: String
+        let label: String
+    }
+    private var selectedPeriod: Period {
+        Period(from: periodFromString, to: periodToString, label: periodLabel)
+    }
+    private var loadedFile: BusinessExportDownloadedFile?
+    private var filePeriod: Period?
+    var downloadedFile: BusinessExportDownloadedFile? {
+        guard !isAccessDenied, filePeriod == selectedPeriod else { return nil }
+        return loadedFile
+    }
     private(set) var isLoading = false
     private(set) var isLoadingSummary = false
     private(set) var isGenerating = false
 
     var businessDate = Date()
-    var selectedPreset: BusinessExportPeriodPreset = .thisMonth
+    var selectedPreset: BusinessExportPeriodPreset = .thisMonth {
+        didSet { if selectedPreset != oldValue { invalidatePeriod() } }
+    }
     var selectedChart: BusinessExportChartKind = .salesByDay
-    var customStartDate = Date()
-    var customEndDate = Date()
+    var customStartDate = Date() {
+        didSet { if selectedPreset == .custom && customStartDate != oldValue { invalidatePeriod() } }
+    }
+    var customEndDate = Date() {
+        didSet { if selectedPreset == .custom && customEndDate != oldValue { invalidatePeriod() } }
+    }
     var errorMessage: String?
     var successMessage: String?
 
@@ -57,7 +88,7 @@ class BusinessExportsViewModel {
     }
 
     var canExport: Bool {
-        hasPermission(Self.exportPermissions)
+        !isAccessDenied && hasPermission(Self.exportPermissions)
     }
 
     var selectedBusinessDateString: String {
@@ -132,7 +163,7 @@ class BusinessExportsViewModel {
     }
 
     var canGenerateOperationalReport: Bool {
-        canExport && validationMessage == nil && !isLoading && !isLoadingSummary && !isGenerating && (summary?.hasData ?? false)
+        canExport && catalogAuthorized && validationMessage == nil && !isLoading && !isLoadingSummary && !isGenerating && (summary?.hasData ?? false)
     }
 
     func loadIfNeeded() async {
@@ -141,135 +172,184 @@ class BusinessExportsViewModel {
     }
 
     func load() async {
-        guard canExport else {
-            exports = []
-            state = .failed("No tienes permiso para exportar la operación diaria.")
-            errorMessage = "No tienes permiso para exportar la operación diaria."
+        guard hasPermission(Self.exportPermissions) else {
+            recordAccessFailure(APIError.server(statusCode: 403, code: nil, message: BusinessReadAccessState.restrictedMessage, requestId: nil))
             return
         }
-
-        guard !isLoading else { return }
+        guard !isLoading, !isLoadingSummary, validSelection() else { return }
+        let generation = accessGeneration
         isLoading = true
-        errorMessage = nil
+        state = isAccessDenied ? .failed(BusinessReadAccessState.restrictedMessage) : .loading
+        errorMessage = isAccessDenied ? BusinessReadAccessState.restrictedMessage : nil
         successMessage = nil
-        state = .loading
-
-        defer { isLoading = false }
-
+        clearDownloadedFile()
+        defer {
+            isLoading = false
+            if case .loading = state { state = exports.isEmpty ? .idle : .loaded(exports) }
+        }
         do {
-            let response = try await exportsRepository.catalog(organizationId: organizationId)
-            exports = response.exports
-            state = .loaded(response.exports)
-            if response.exports.isEmpty {
+            let catalog = try await exportsRepository.catalog(organizationId: organizationId)
+            guard readAccess.isCurrent(generation), !Task.isCancelled else { return }
+            guard let result = try await readCurrentSummary(generation: generation) else { return }
+            guard readAccess.acceptRead(generation) else { return }
+            catalogAuthorized = true
+            exports = catalog.exports
+            state = .loaded(exports)
+            publishSummary(result.summary, period: result.period)
+            if exports.isEmpty && result.summary.hasData {
                 successMessage = "No hay exportaciones disponibles todavía."
             }
-            await loadSummary()
-        } catch let error as APIError {
-            let message = humanMessage(for: error)
-            errorMessage = message
-            state = .failed(message)
         } catch {
-            errorMessage = error.localizedDescription
-            state = .failed(error.localizedDescription)
+            guard readAccess.isCurrent(generation), !recordAccessFailure(error) else { return }
+            errorMessage = isAccessDenied ? BusinessReadAccessState.restrictedMessage : message(for: error)
+            state = .failed(errorMessage ?? BusinessReadAccessState.restrictedMessage)
         }
     }
 
     func loadSummary() async {
-        guard canExport else { return }
-        guard !organizationId.isEmpty, !branchId.isEmpty else {
-            errorMessage = "Falta negocio o sucursal activa. Actualiza el contexto."
-            return
-        }
-        if let validationMessage {
-            summary = nil
-            errorMessage = validationMessage
-            return
-        }
-        guard !isLoadingSummary else { return }
+        guard canExport, !isLoading, !isLoadingSummary else { return }
+        guard catalogAuthorized else { await load(); return }
+        guard validSelection() else { return }
+        let generation = accessGeneration
         isLoadingSummary = true
         errorMessage = nil
         successMessage = nil
-        downloadedFile = nil
-
+        clearDownloadedFile()
         defer { isLoadingSummary = false }
-
         do {
-            summary = try await exportsRepository.operationalSummary(
-                organizationId: organizationId,
-                branchId: branchId,
-                from: periodFromString,
-                to: periodToString,
-                label: periodLabel
-            )
-            if summary?.hasData == false {
-                successMessage = "No hay movimientos en este período. Cambia las fechas para generar un informe con datos."
-            }
-        } catch let error as APIError {
-            errorMessage = humanMessage(for: error)
-            summary = nil
+            guard let result = try await readCurrentSummary(generation: generation),
+                  readAccess.acceptsUpdate(generation) else { return }
+            publishSummary(result.summary, period: result.period)
         } catch {
-            errorMessage = error.localizedDescription
-            summary = nil
+            guard readAccess.isCurrent(generation), !recordAccessFailure(error) else { return }
+            errorMessage = message(for: error)
         }
+    }
+
+    private func readCurrentSummary(generation: UInt64) async throws -> (summary: BusinessOperationalSummaryResponse, period: Period)? {
+        while readAccess.isCurrent(generation), !Task.isCancelled {
+            if let validationMessage { throw APIError.transport(validationMessage) }
+            let period = selectedPeriod
+            let revision = periodRevision
+            do {
+                let response = try await exportsRepository.operationalSummary(
+                    organizationId: organizationId, branchId: branchId,
+                    from: period.from, to: period.to, label: period.label
+                )
+                guard readAccess.isCurrent(generation), !Task.isCancelled else { return nil }
+                guard revision == periodRevision, period == selectedPeriod else { continue }
+                guard response.period.from == period.from, response.period.to == period.to else {
+                    throw APIError.transport("El resumen recibido no corresponde al período seleccionado. Actualiza el informe.")
+                }
+                return (response, period)
+            } catch {
+                guard readAccess.isCurrent(generation) else { return nil }
+                // A denial for this access generation also conceals the new
+                // period. Ordinary errors for an old period may be discarded.
+                if BusinessReadAccessState.isDenial(error) { throw error }
+                guard !Task.isCancelled else { return nil }
+                if revision != periodRevision || period != selectedPeriod { continue }
+                throw error
+            }
+        }
+        return nil
+    }
+
+    private func publishSummary(_ response: BusinessOperationalSummaryResponse, period: Period) {
+        loadedSummary = response
+        summaryPeriod = period
+        errorMessage = nil
+        successMessage = response.hasData ? nil : "No hay movimientos en este período. Cambia las fechas para generar un informe con datos."
     }
 
     func generateAndDownloadOperationalZip() async {
-        guard canExport else {
-            errorMessage = "No tienes permiso para generar o descargar exportaciones."
+        guard canExport else { return }
+        guard validSelection() else { return }
+        guard canGenerateOperationalReport else {
+            if !isLoading && !isLoadingSummary && !isGenerating {
+                errorMessage = "Actualiza el informe y selecciona un período con movimientos antes de generar el ZIP."
+            }
             return
         }
-
-        guard !organizationId.isEmpty, !branchId.isEmpty else {
-            errorMessage = "Falta negocio o sucursal activa. Actualiza el contexto."
-            return
-        }
-
-        if let validationMessage {
-            errorMessage = validationMessage
-            return
-        }
-
-        guard summary?.hasData == true else {
-            errorMessage = "No hay movimientos en este período. Cambia las fechas para generar un informe con datos."
-            return
-        }
-
-        guard !isGenerating else { return }
+        let generation = accessGeneration
+        let period = selectedPeriod
+        let revision = periodRevision
         isGenerating = true
         errorMessage = nil
         successMessage = nil
-        downloadedFile = nil
-
+        clearDownloadedFile()
+        let download = downloadRevision
         defer { isGenerating = false }
-
         do {
             let file = try await exportsRepository.downloadOperationalZip(
-                organizationId: organizationId,
-                branchId: branchId,
-                from: periodFromString,
-                to: periodToString,
-                label: periodLabel
+                organizationId: organizationId, branchId: branchId,
+                from: period.from, to: period.to, label: period.label
             )
-            downloadedFile = file
+            guard readAccess.acceptsUpdate(generation), !Task.isCancelled,
+                  revision == periodRevision, period == selectedPeriod,
+                  download == downloadRevision else { return }
+            loadedFile = file
+            filePeriod = period
             successMessage = "Informe listo: \(file.fileName)."
-        } catch let error as APIError {
-            errorMessage = humanMessage(for: error)
         } catch {
-            errorMessage = error.localizedDescription
+            guard readAccess.isCurrent(generation), !recordAccessFailure(error) else { return }
+            guard revision == periodRevision, period == selectedPeriod, download == downloadRevision else { return }
+            errorMessage = message(for: error)
         }
     }
-    
-    func clearGeneratedReport() {
-        downloadedFile = nil
+
+    @discardableResult
+    func recordAccessFailure(_ error: Error) -> Bool {
+        guard BusinessReadAccessState.isDenial(error) else { return false }
+        readAccess.deny()
+        catalogAuthorized = false
+        exports = []
+        loadedSummary = nil
+        summaryPeriod = nil
+        clearDownloadedFile()
+        successMessage = nil
+        errorMessage = BusinessReadAccessState.restrictedMessage
+        state = .failed(BusinessReadAccessState.restrictedMessage)
+        return true
+    }
+
+    private func validSelection() -> Bool {
+        guard !organizationId.isEmpty, !branchId.isEmpty else {
+            invalidatePeriod()
+            errorMessage = isAccessDenied ? BusinessReadAccessState.restrictedMessage : "Falta negocio o sucursal activa. Actualiza el contexto."
+            return false
+        }
+        if let validationMessage {
+            invalidatePeriod()
+            errorMessage = isAccessDenied ? BusinessReadAccessState.restrictedMessage : validationMessage
+            return false
+        }
+        return true
+    }
+
+    private func invalidatePeriod() {
+        periodRevision &+= 1
+        loadedSummary = nil
+        summaryPeriod = nil
+        clearDownloadedFile()
         successMessage = nil
     }
+
+    func clearGeneratedReport() { invalidatePeriod() }
 
     func generateAndDownloadDailyZip() async {
         await generateAndDownloadOperationalZip()
     }
 
     func clearDownloadedFile() {
-        downloadedFile = nil
+        downloadRevision &+= 1
+        loadedFile = nil
+        filePeriod = nil
+    }
+
+    private func message(for error: Error) -> String {
+        if let apiError = error as? APIError { return humanMessage(for: apiError) }
+        return error.localizedDescription
     }
 
     func sizeText(for export: BusinessExportDescriptor) -> String? {

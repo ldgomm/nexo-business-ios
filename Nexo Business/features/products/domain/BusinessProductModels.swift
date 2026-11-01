@@ -12,6 +12,7 @@ typealias BusinessProduct = BusinessCatalogItem
 struct BusinessProductsResponse: Decodable, Equatable, Sendable {
     let products: [BusinessProduct]
     let catalogRevision: String?
+    let readBinding: BusinessCatalogReadBinding?
     
     private enum CodingKeys: String, CodingKey {
         case products
@@ -24,6 +25,7 @@ struct BusinessProductsResponse: Decodable, Equatable, Sendable {
     init(products: [BusinessProduct], catalogRevision: String? = nil) {
         self.products = products
         self.catalogRevision = catalogRevision
+        self.readBinding = nil
     }
     
     init(from decoder: Decoder) throws {
@@ -34,6 +36,7 @@ struct BusinessProductsResponse: Decodable, Equatable, Sendable {
         ?? container.decodeIfPresent([BusinessProduct].self, forKey: .results)
         ?? []
         catalogRevision = try container.decodeIfPresent(String.self, forKey: .catalogRevision)
+        readBinding = try? BusinessCatalogReadBinding(from: decoder)
     }
 }
 
@@ -347,5 +350,13 @@ private extension KeyedDecodingContainer where Key == BusinessMasterCatalogItem.
             }
         }
         return nil
+    }
+}
+
+
+extension BusinessProductsResponse {
+    func isBoundCatalogRead(organizationId: String, branchId: String, activityId: String, query: String, status: String?, limit: Int) -> Bool {
+        readBinding?.matches(products, organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: status, limit: limit) == true
     }
 }

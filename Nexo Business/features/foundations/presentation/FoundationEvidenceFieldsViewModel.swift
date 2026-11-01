@@ -1,35 +1,20 @@
-//
-//  FoundationEvidenceFieldsViewModel.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 6/9/26.
-//
-
 import Foundation
+import Observation
 
 @MainActor
+@Observable
 final class FoundationEvidenceFieldsViewModel {
-    private let repository: any FoundationOperationsRepository
-    private let context: FoundationOperationsAccessContext
-    private(set) var items: [FoundationQueueItem] = []
-    private(set) var error: FoundationOperationsError?
+    private let store: FoundationOperationsAccessStore
+    var items: [FoundationQueueItem] { store.items }
+    var error: FoundationOperationsError? { store.error }
+    var hasAuthorizedRead: Bool { store.hasAuthorizedRead }
+    var accessScope: FoundationReadAccessScope { store.accessScope }
 
-    init(repository: any FoundationOperationsRepository, context: FoundationOperationsAccessContext) {
-        self.repository = repository
-        self.context = context
+    init(repository: any FoundationOperationsRepository, context: FoundationOperationsAccessContext,
+         accessScope: FoundationReadAccessScope? = nil) {
+        store = FoundationOperationsAccessStore(repository: repository, context: context,
+            queues: [.evidenceFields], accessScope: accessScope)
     }
-
-    func refresh() async {
-        do {
-            guard FoundationOperationsAccessPolicy.canRead(.evidenceFields, context: context) else { throw FoundationOperationsError.denied }
-            let snapshot = try await repository.loadQueues(tenantId: context.tenantId, branchId: context.branchId, actorId: context.actorId)
-            guard FoundationOperationsAccessPolicy.accepts(snapshot, context: context) else { throw FoundationOperationsError.denied }
-            let candidates = snapshot.items.filter { $0.queue == .evidenceFields }
-            if let unsupported = candidates.flatMap(\.typedFields).first(where: { $0.critical && !$0.kind.isKnown }) {
-                throw FoundationOperationsError.unsupportedCriticalField(unsupported.id)
-            }
-            items = candidates.filter { FoundationOperationsAccessPolicy.accepts($0, context: context) }
-            error = nil
-        } catch { items = []; self.error = FoundationOperationsError.map(error) }
-    }
+    func refresh() async { await store.load() }
+    func clearSensitiveProjections() { store.clearSensitiveProjections() }
 }

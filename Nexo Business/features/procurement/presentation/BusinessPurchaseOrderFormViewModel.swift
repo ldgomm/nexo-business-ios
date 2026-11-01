@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
 
@@ -119,28 +118,73 @@ struct BusinessPurchaseOrderLineDraft: Equatable, Identifiable, Sendable {
 @MainActor
 @Observable
 class BusinessPurchaseOrderFormViewModel {
+    private var draft_selectedSupplierId: String = ""
     var selectedSupplierId: String {
-        didSet {
-            guard let option = supplierOptions.first(where: { $0.id == selectedSupplierId }) else { return }
-            currency = option.currency
-        }
+        get { hasCurrentAccess ? draft_selectedSupplierId : "" }
+        set { if hasCurrentAccess, !isSaving {
+                draft_selectedSupplierId = newValue
+                if let option = draft_supplierOptions.first(where: { $0.id == newValue }) { draft_currency = option.currency }
+            } }
     }
-    private(set) var currency: String
-    var expectedDate: String
-    var notes: String
-    var lines: [BusinessPurchaseOrderLineDraft]
-    var supplierOptions: [BusinessPurchaseOrderSupplierOption]
-    var catalogQuery = ""
-    private(set) var catalogResults: [BusinessCatalogItem] = []
+    private var draft_currency: String = ""
+    var currency: String {
+        get { hasCurrentAccess ? draft_currency : "" }
+        set { if hasCurrentAccess, !isSaving { draft_currency = newValue } }
+    }
+    private var draft_expectedDate: String = ""
+    var expectedDate: String {
+        get { hasCurrentAccess ? draft_expectedDate : "" }
+        set { if hasCurrentAccess, !isSaving { draft_expectedDate = newValue } }
+    }
+    private var draft_notes: String = ""
+    var notes: String {
+        get { hasCurrentAccess ? draft_notes : "" }
+        set { if hasCurrentAccess, !isSaving { draft_notes = newValue } }
+    }
+    private var draft_lines: [BusinessPurchaseOrderLineDraft] = []
+    var lines: [BusinessPurchaseOrderLineDraft] {
+        get { hasCurrentAccess ? draft_lines : [] }
+        set { if hasCurrentAccess, !isSaving { draft_lines = newValue } }
+    }
+    private var draft_supplierOptions: [BusinessPurchaseOrderSupplierOption] = []
+    var supplierOptions: [BusinessPurchaseOrderSupplierOption] {
+        get { hasCurrentAccess ? draft_supplierOptions : [] }
+        set { if hasCurrentAccess, !isSaving { draft_supplierOptions = newValue } }
+    }
+    private var draft_catalogQuery: String = ""
+    var catalogQuery: String {
+        get { hasCurrentAccess ? draft_catalogQuery : "" }
+        set { if hasCurrentAccess, !isSaving, newValue != draft_catalogQuery {
+                draft_catalogQuery = newValue; draft_catalogResults = []; catalogRequest = nil; isSearchingCatalog = false; catalogInfoMessage = nil
+            } }
+    }
+    private var draft_catalogResults: [BusinessCatalogItem] = []
+    var catalogResults: [BusinessCatalogItem] {
+        get { hasCurrentAccess ? draft_catalogResults : [] }
+        set { if hasCurrentAccess, !isSaving { draft_catalogResults = newValue } }
+    }
     private(set) var isLoadingReferenceData = false
     private(set) var isSearchingCatalog = false
     private(set) var hasLoadedReferenceData = false
     private(set) var isSaving = false
-    private(set) var savedPurchaseOrder: BusinessProcurementPurchaseOrderResponse?
-    var referenceErrorMessage: String?
-    var catalogInfoMessage: String?
+    private var saved: BusinessProcurementPurchaseOrderResponse?
+    var savedPurchaseOrder: BusinessProcurementPurchaseOrderResponse? { hasCurrentAccess ? saved : nil }
+    private var stored_referenceErrorMessage: String?
+    var referenceErrorMessage: String? {
+        get { hasCurrentAccess ? stored_referenceErrorMessage : nil }
+        set { stored_referenceErrorMessage = newValue }
+    }
+    private var stored_catalogInfoMessage: String?
+    var catalogInfoMessage: String? {
+        get { hasCurrentAccess ? stored_catalogInfoMessage : nil }
+        set { stored_catalogInfoMessage = newValue }
+    }
     var errorMessage: String?
-    var infoMessage: String?
+    private var stored_infoMessage: String?
+    var infoMessage: String? {
+        get { hasCurrentAccess ? stored_infoMessage : nil }
+        set { stored_infoMessage = newValue }
+    }
 
     let organizationId: String
     let branchId: String
@@ -149,6 +193,33 @@ class BusinessPurchaseOrderFormViewModel {
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
     let catalogRepository: CatalogRepository
+
+    let accessScope: BusinessPurchaseOrderAccessScope
+    private let initialGeneration: UInt64
+    private var isRetired = false
+    private var saveRequest: UUID?
+    private var suppliersRequest: UUID?
+    private var catalogRequest: UUID?
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || initialGeneration != accessScope.generation }
+    var hasCurrentAccess: Bool { !isRetired && accessValidationMessage == nil }
+    func concealDraft() {
+        isRetired = true; saveRequest = nil; suppliersRequest = nil; catalogRequest = nil
+        isSaving = false; isLoadingReferenceData = false; isSearchingCatalog = false; hasLoadedReferenceData = false; saved = nil
+        stored_infoMessage = nil; stored_catalogInfoMessage = nil; stored_referenceErrorMessage = nil
+        draft_selectedSupplierId = ""
+        draft_currency = ""
+        draft_expectedDate = ""
+        draft_notes = ""
+        draft_lines = []
+        draft_supplierOptions = []
+        draft_catalogQuery = ""
+        draft_catalogResults = []
+    }
+    private func handleFailure(_ error: Error) {
+        if BusinessReadAccessState.isDenial(error) {
+            accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
+        }
+    }
 
     private let purchaseOrderId: String?
     private let purchaseOrderStatus: BusinessPurchaseOrderStatus?
@@ -167,8 +238,11 @@ class BusinessPurchaseOrderFormViewModel {
         purchaseOrder: BusinessProcurementPurchaseOrderResponse? = nil,
         repository: BusinessProcurementRepository,
         catalogRepository: CatalogRepository,
-        createIdempotencyKey: IdempotencyKey? = nil
+        createIdempotencyKey: IdempotencyKey? = nil,
+        accessScope: BusinessPurchaseOrderAccessScope? = nil
     ) {
+        let resolvedAccess = accessScope ?? BusinessPurchaseOrderAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess; self.initialGeneration = resolvedAccess.generation
         self.organizationId = organizationId
         self.branchId = purchaseOrder?.branchId ?? branchId
         self.activityId = activityId
@@ -188,12 +262,12 @@ class BusinessPurchaseOrderFormViewModel {
         } == true
         self.createIdempotencyKey = createIdempotencyKey ?? .generate(prefix: "purchase-order-create")
 
-        selectedSupplierId = purchaseOrder?.supplierId ?? ""
-        currency = purchaseOrder?.currency ?? "USD"
-        expectedDate = purchaseOrder?.expectedDate ?? ""
-        notes = purchaseOrder?.notes ?? ""
-        lines = purchaseOrder?.lines.map(BusinessPurchaseOrderLineDraft.init(response:)) ?? []
-        supplierOptions = purchaseOrder.map { [BusinessPurchaseOrderSupplierOption(purchaseOrder: $0)] } ?? []
+        draft_selectedSupplierId = purchaseOrder?.supplierId ?? ""
+        draft_currency = purchaseOrder?.currency ?? "USD"
+        draft_expectedDate = purchaseOrder?.expectedDate ?? ""
+        draft_notes = purchaseOrder?.notes ?? ""
+        draft_lines = purchaseOrder?.lines.map(BusinessPurchaseOrderLineDraft.init(response:)) ?? []
+        draft_supplierOptions = purchaseOrder.map { [BusinessPurchaseOrderSupplierOption(purchaseOrder: $0)] } ?? []
     }
 
     var isEditing: Bool {
@@ -209,10 +283,12 @@ class BusinessPurchaseOrderFormViewModel {
     }
 
     var canSave: Bool {
-        !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
+        hasCurrentAccess && !isSaving && inputValidationMessage == nil
     }
 
     var accessValidationMessage: String? {
+        guard !isAccessDenied, !isRetired else { return BusinessReadAccessState.restrictedMessage }
+        guard !organizationId.isEmpty else { return "Selecciona una organización válida." }
         guard accessPolicy.isModuleActive else {
             return "El módulo Compras no está activo para esta organización."
         }
@@ -291,6 +367,7 @@ class BusinessPurchaseOrderFormViewModel {
     }
 
     func loadReferenceDataIfNeeded() async {
+        guard hasCurrentAccess, !isSaving, !Task.isCancelled else { return }
         guard !hasLoadedReferenceData, !isLoadingReferenceData else { return }
         hasLoadedReferenceData = true
 
@@ -301,9 +378,10 @@ class BusinessPurchaseOrderFormViewModel {
             return
         }
 
+        let operation = UUID(); suppliersRequest = operation
         isLoadingReferenceData = true
         referenceErrorMessage = nil
-        defer { isLoadingReferenceData = false }
+        defer { if suppliersRequest == operation { suppliersRequest = nil; isLoadingReferenceData = false } }
 
         do {
             let response = try await repository.listSuppliers(
@@ -318,14 +396,17 @@ class BusinessPurchaseOrderFormViewModel {
                     cursor: nil
                 )
             )
+            guard suppliersRequest == operation, hasCurrentAccess, !Task.isCancelled else { return }
             mergeSupplierOptions(response.suppliers.map(BusinessPurchaseOrderSupplierOption.init(supplier:)))
             if supplierOptions.isEmpty {
                 referenceErrorMessage = "No hay proveedores activos disponibles para esta orden."
             }
-        } catch let error as APIError {
-            referenceErrorMessage = error.userMessage
         } catch {
-            referenceErrorMessage = error.localizedDescription
+            guard suppliersRequest == operation, hasCurrentAccess, !Task.isCancelled else { return }
+            handleFailure(error)
+            if hasCurrentAccess, !(error is CancellationError) {
+                referenceErrorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar proveedores."
+            }
         }
     }
 
@@ -335,18 +416,20 @@ class BusinessPurchaseOrderFormViewModel {
     }
 
     func searchCatalog() async {
+        guard hasCurrentAccess, !isSaving, !Task.isCancelled else { return }
         let query = normalized(catalogQuery)
         guard !query.isEmpty else {
             catalogResults = []
             catalogInfoMessage = "Escribe un nombre, SKU o código para buscar."
             return
         }
-        guard !isSearchingCatalog else { return }
+        catalogRequest = nil; draft_catalogResults = []
 
+        let operation = UUID(); catalogRequest = operation
         isSearchingCatalog = true
         referenceErrorMessage = nil
         catalogInfoMessage = nil
-        defer { isSearchingCatalog = false }
+        defer { if catalogRequest == operation { catalogRequest = nil; isSearchingCatalog = false } }
 
         do {
             let response = try await catalogRepository.search(
@@ -357,18 +440,22 @@ class BusinessPurchaseOrderFormViewModel {
                 query: query,
                 limit: 20
             )
+            guard catalogRequest == operation, hasCurrentAccess, !Task.isCancelled else { return }
             catalogResults = response.items
             catalogInfoMessage = response.items.isEmpty
                 ? "No encontramos productos o servicios activos con esa búsqueda."
                 : nil
-        } catch let error as APIError {
-            referenceErrorMessage = error.userMessage
         } catch {
-            referenceErrorMessage = error.localizedDescription
+            guard catalogRequest == operation, hasCurrentAccess, !Task.isCancelled else { return }
+            handleFailure(error)
+            if hasCurrentAccess, !(error is CancellationError) {
+                referenceErrorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar el catálogo."
+            }
         }
     }
 
     func addCatalogItem(_ item: BusinessCatalogItem) {
+        guard hasCurrentAccess, !isSaving else { return }
         guard let unitCode = item.unit?.code?.trimmingCharacters(in: .whitespacesAndNewlines).businessPOFormNilIfEmpty else {
             referenceErrorMessage = "Este elemento del catálogo no tiene una unidad válida para comprar."
             return
@@ -405,12 +492,14 @@ class BusinessPurchaseOrderFormViewModel {
     }
 
     func removeLines(at offsets: IndexSet) {
-        for index in offsets.sorted(by: >) {
+        guard hasCurrentAccess, !isSaving else { return }
+        for index in offsets.sorted(by: >) where lines.indices.contains(index) {
             lines.remove(at: index)
         }
     }
 
     func save() async -> BusinessProcurementPurchaseOrderResponse? {
+        guard !isRetired, !Task.isCancelled else { return nil }
         guard !isSaving else { return nil }
         if let accessValidationMessage {
             errorMessage = accessValidationMessage
@@ -421,10 +510,12 @@ class BusinessPurchaseOrderFormViewModel {
             return nil
         }
 
+        let operation = UUID(); saveRequest = operation
+        suppliersRequest = nil; catalogRequest = nil; isLoadingReferenceData = false; isSearchingCatalog = false; draft_catalogResults = []
         isSaving = true
         errorMessage = nil
         infoMessage = nil
-        defer { isSaving = false }
+        defer { if saveRequest == operation { saveRequest = nil; isSaving = false } }
 
         let request = makeRequest()
         do {
@@ -443,7 +534,13 @@ class BusinessPurchaseOrderFormViewModel {
                 )
             }
 
-            savedPurchaseOrder = response.data
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            guard !response.data.id.isEmpty, response.data.branchId == normalized(branchId),
+                  response.data.supplierId == request.supplierId, response.data.currency == request.currency,
+                  purchaseOrderId == nil || response.data.id == purchaseOrderId else {
+                errorMessage = "El servidor devolvió una orden de otro contexto."; return nil
+            }
+            saved = response.data
             if response.meta.idempotencyReplayed == true {
                 infoMessage = "Orden recuperada de un intento anterior."
             } else {
@@ -452,11 +549,12 @@ class BusinessPurchaseOrderFormViewModel {
                     : "Orden creada correctamente."
             }
             return response.data
-        } catch let error as APIError {
-            errorMessage = purchaseOrderErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            handleFailure(error)
+            if hasCurrentAccess, !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(purchaseOrderErrorMessage) ?? "No fue posible guardar la orden."
+            }
             return nil
         }
     }

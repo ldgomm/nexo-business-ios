@@ -47,6 +47,7 @@ struct BusinessNavigationComposition: Equatable, Sendable {
     var showsHistory: Bool {
         (moduleGate.allows(.coreSales) && capabilityGate.canViewSales)
             || (moduleGate.allows(.coreReports) && capabilityGate.canViewSalesReports)
+            || ((moduleGate.allows(.coreSales) || moduleGate.allows(.coreReports)) && capabilityGate.canAccessVerifiedSalesHistory)
     }
 
     var showsCustomers: Bool {
@@ -95,9 +96,22 @@ struct PermissionGate: Equatable, Sendable {
 struct BusinessCapabilityGate: Equatable, Sendable {
     private let capabilities: BusinessCapabilities
 
-    init(capabilities: BusinessCapabilities) {
+    private let verifiedSalesRead: Bool
+    private let verifiedCashRead: Bool
+    private let verifiedReceivablesRead: Bool
+    private let verifiedCatalogRead: Bool
+    private let verifiedDocumentsRead: Bool
+
+    init(capabilities: BusinessCapabilities, verifiedSalesRead: Bool = false, verifiedCashRead: Bool = false, verifiedReceivablesRead: Bool = false, verifiedCatalogRead: Bool = false, verifiedDocumentsRead: Bool = false) {
         self.capabilities = capabilities
+        self.verifiedSalesRead = verifiedSalesRead
+        self.verifiedCashRead = verifiedCashRead
+        self.verifiedReceivablesRead = verifiedReceivablesRead
+        self.verifiedCatalogRead = verifiedCatalogRead
+        self.verifiedDocumentsRead = verifiedDocumentsRead
     }
+
+    var canAccessVerifiedSalesHistory: Bool { verifiedSalesRead }
 
     var canAccessSales: Bool {
         capabilities.sales.canCreate ||
@@ -122,7 +136,7 @@ struct BusinessCapabilityGate: Equatable, Sendable {
     }
 
     var canAccessCash: Bool {
-        capabilities.cash.canViewCurrent ||
+        verifiedCashRead || capabilities.cash.canViewHistory || capabilities.cash.canViewCurrent ||
         capabilities.cash.canOpen ||
         capabilities.cash.canClose ||
         capabilities.cash.canRegisterInflow ||
@@ -135,7 +149,7 @@ struct BusinessCapabilityGate: Equatable, Sendable {
     }
 
     var canAccessHistory: Bool {
-        capabilities.sales.canView || capabilities.reports.canViewSales
+        capabilities.sales.canView || capabilities.reports.canViewSales || verifiedSalesRead
     }
 
     var canViewSalesReports: Bool {
@@ -156,11 +170,11 @@ struct BusinessCapabilityGate: Equatable, Sendable {
     }
 
     var canAccessCatalog: Bool {
-        capabilities.catalog.canView
+        verifiedCatalogRead || capabilities.catalog.canView
     }
 
     var canAccessReceivables: Bool {
-        capabilities.receivables.canView ||
+        verifiedReceivablesRead || capabilities.receivables.canView ||
         capabilities.receivables.canCreate ||
         capabilities.receivables.canRegisterPayment ||
         capabilities.receivables.canCollect
@@ -175,7 +189,7 @@ struct BusinessCapabilityGate: Equatable, Sendable {
     }
 
     var canAccessDocuments: Bool {
-        capabilities.documents.canView ||
+        verifiedDocumentsRead || capabilities.documents.canView ||
         capabilities.documents.canGenerateInternalTicket ||
         capabilities.documents.canRegisterPhysicalSaleNote ||
         capabilities.documents.canIssueElectronicInvoice ||

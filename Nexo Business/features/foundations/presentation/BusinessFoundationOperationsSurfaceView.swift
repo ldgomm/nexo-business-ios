@@ -1,10 +1,3 @@
-//
-//  BusinessFoundationOperationsSurfaceView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 6/9/26.
-//
-
 import Foundation
 import Observation
 import SwiftUI
@@ -53,120 +46,63 @@ enum BusinessFoundationOperationsContextResolver {
 @MainActor
 @Observable
 final class BusinessFoundationOperationsViewModel {
-    private(set) var items: [FoundationQueueItem] = []
-    private(set) var serverErrors: [String] = []
-    private(set) var error: FoundationOperationsError?
-    private(set) var outcomeMessage: String?
-    private(set) var isLoading = false
-    private(set) var hasLoaded = false
-    private(set) var recoveringItemIds: Set<String> = []
-
     let access: FoundationOperationsAccessContext
-    private let repository: any FoundationOperationsRepository
-
-    init(access: FoundationOperationsAccessContext, repository: any FoundationOperationsRepository) {
+    private let store: FoundationOperationsAccessStore
+    var accessScope: FoundationReadAccessScope { store.accessScope }
+    var items: [FoundationQueueItem] { store.items }
+    var serverErrors: [String] { store.serverErrors }
+    var error: FoundationOperationsError? { store.error }
+    var isLoading: Bool { store.isLoading }
+    var hasLoaded: Bool { store.hasLoaded }
+    var hasAuthorizedRead: Bool { store.hasAuthorizedRead }
+    var recoveringItemIds: Set<String> { store.recoveringItemIds }
+    var visibleQueues: [FoundationQueueKind] { store.visibleQueues }
+    var outcomeMessage: String? {
+        guard let outcome = store.lastOutcome else { return nil }
+        return outcome.replayed
+            ? "La recuperación ya estaba aplicada; no se duplicó el efecto."
+            : "Recuperación confirmada por el servidor."
+    }
+    init(access: FoundationOperationsAccessContext, repository: any FoundationOperationsRepository,
+         accessScope: FoundationReadAccessScope? = nil) {
         self.access = access
-        self.repository = repository
+        store = FoundationOperationsAccessStore(repository: repository, context: access, accessScope: accessScope)
     }
-
-    var visibleQueues: [FoundationQueueKind] {
-        FoundationQueueKind.allCases.filter {
-            FoundationOperationsAccessPolicy.canRead($0, context: access)
-        }
-    }
-
-    func load() async {
-        guard !isLoading else { return }
-        guard !visibleQueues.isEmpty else {
-            items = []
-            serverErrors = []
-            error = .denied
-            hasLoaded = true
-            return
-        }
-
-        isLoading = true
-        error = nil
-        defer {
-            isLoading = false
-            hasLoaded = true
-        }
-
-        do {
-            let snapshot = try await repository.loadQueues(
-                tenantId: access.tenantId,
-                branchId: access.branchId,
-                actorId: access.actorId
-            )
-            guard FoundationOperationsAccessPolicy.accepts(snapshot, context: access) else {
-                throw FoundationOperationsError.invalidResponse
-            }
-            items = snapshot.items
-                .filter { FoundationOperationsAccessPolicy.accepts($0, context: access) }
-                .sorted {
-                    if $0.queue.rawValue == $1.queue.rawValue { return $0.title < $1.title }
-                    return $0.queue.rawValue < $1.queue.rawValue
-                }
-            serverErrors = snapshot.errors
-        } catch {
-            items = []
-            serverErrors = []
-            self.error = FoundationOperationsError.map(error)
-        }
-    }
-
-    func items(for queue: FoundationQueueKind) -> [FoundationQueueItem] {
-        items.filter { $0.queue == queue }
-    }
-
-    func recoveryActions(for item: FoundationQueueItem) -> [String] {
-        item.recoveryActions.filter {
-            FoundationOperationsAccessPolicy.canRecover(item, action: $0, context: access)
-        }
-    }
-
+    func load() async { await store.load() }
+    func clearSensitiveProjections() { store.clearSensitiveProjections() }
+    func items(for queue: FoundationQueueKind) -> [FoundationQueueItem] { items.filter { $0.queue == queue } }
+    func recoveryActions(for item: FoundationQueueItem) -> [String] { store.recoveryActions(for: item) }
     func recover(_ item: FoundationQueueItem, action: String) async {
-        guard !recoveringItemIds.contains(item.id),
-              FoundationOperationsAccessPolicy.canRecover(item, action: action, context: access) else {
-            error = .denied
-            return
-        }
-
-        recoveringItemIds.insert(item.id)
-        error = nil
-        outcomeMessage = nil
-        defer { recoveringItemIds.remove(item.id) }
-
         let requestId = "foundation-recovery-\(UUID().uuidString.lowercased())"
-        let identity = FoundationCommandIdentity(
-            requestId: requestId,
-            idempotencyKey: "\(requestId)-revision-\(item.revision)",
-            expectedRevision: item.revision
-        )
-
-        do {
-            let outcome = try await repository.submitRecovery(
-                FoundationRecoveryIntent(
-                    tenantId: access.tenantId,
-                    branchId: access.branchId,
-                    actorId: access.actorId,
-                    itemId: item.id,
-                    action: action,
-                    reason: nil,
-                    command: identity
-                )
-            )
-            outcomeMessage = outcome.replayed
-                ? "La recuperación ya estaba aplicada; no se duplicó el efecto."
-                : "Recuperación confirmada por el servidor."
-            await load()
-        } catch {
-            self.error = FoundationOperationsError.map(error)
-        }
+        let identity = FoundationCommandIdentity(requestId: requestId,
+            idempotencyKey: "\(requestId)-revision-\(item.revision)", expectedRevision: item.revision)
+        await store.recover(item, action: action, identity: identity)
     }
 }
 
 struct BusinessFoundationOperationsSurfaceView: View {
+    let context: BusinessContextResponse
+    let operationalSelection: BusinessOperationalSelection
+    let repository: any FoundationOperationsRepository
+
+    private struct PresentationIdentity: Hashable {
+        let organization: String
+        let branch: String
+        let activity: String
+        let actor: String
+        let capabilities: [String]
+        let permissions: [String]
+    }
+    var body: some View {
+        let access = BusinessFoundationOperationsContextResolver.access(context, operationalSelection: operationalSelection)
+        BusinessFoundationOperationsContentView(context: context, operationalSelection: operationalSelection, repository: repository)
+            .id(PresentationIdentity(organization: access.tenantId, branch: access.branchId,
+                activity: operationalSelection.activityId, actor: access.actorId,
+                capabilities: access.activeCapabilities.sorted(), permissions: access.permissions.sorted()))
+    }
+}
+
+private struct BusinessFoundationOperationsContentView: View {
     @State private var viewModel: BusinessFoundationOperationsViewModel
 
     init(
@@ -190,7 +126,7 @@ struct BusinessFoundationOperationsSurfaceView: View {
         Group {
             if viewModel.visibleQueues.isEmpty {
                 EmptyView()
-            } else if viewModel.isLoading && !viewModel.hasLoaded {
+            } else if viewModel.isLoading && !viewModel.hasAuthorizedRead {
                 ProgressView("Cargando colas…")
             } else if let error = viewModel.error, viewModel.items.isEmpty {
                 ContentUnavailableView {
@@ -211,6 +147,7 @@ struct BusinessFoundationOperationsSurfaceView: View {
             guard !viewModel.visibleQueues.isEmpty else { return }
             await viewModel.load()
         }
+        .onDisappear { viewModel.clearSensitiveProjections() }
         .accessibilityIdentifier("business-foundation-foundation-operations")
     }
 

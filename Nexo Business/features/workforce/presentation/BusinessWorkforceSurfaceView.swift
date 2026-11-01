@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 21/6/26.
 //
-
 import Foundation
 import SwiftUI
 
@@ -212,7 +211,7 @@ enum BusinessWorkforceSurfaceDestination: String, CaseIterable, Equatable {
 }
 
 struct BusinessWorkforceSurfaceView: View {
-    @ObservedObject private var attendance: MyAttendanceViewModel
+    @State private var attendance: MyAttendanceViewModel
     let employeeId: String
     let destination: BusinessWorkforceSurfaceDestination
 
@@ -221,7 +220,7 @@ struct BusinessWorkforceSurfaceView: View {
         employeeId: String,
         destination: BusinessWorkforceSurfaceDestination
     ) {
-        self.attendance = attendance
+        _attendance = State(initialValue: attendance)
         self.employeeId = employeeId
         self.destination = destination
     }
@@ -234,21 +233,29 @@ struct BusinessWorkforceSurfaceView: View {
             case .failed(let message):
                 failureView(message)
             case .loaded(let snapshot):
-                loadedView(snapshot)
+                if attendance.canPresent(employeeId: employeeId, destination: accessDestination) {
+                    loadedView(snapshot)
+                } else {
+                    ProgressView(destination.loadingTitle)
+                }
             }
         }
         .navigationTitle(destination.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if case .idle = attendance.state {
-                await load()
-            }
-        }
+        .task(id: employeeId + "|" + destination.rawValue) { await load() }
         .onDisappear { attendance.clearSensitiveProjections() }
     }
 
+    private var accessDestination: BusinessWorkforceDestination {
+        switch destination {
+        case .myAttendance: return .myAttendance
+        case .attendanceExceptions: return .attendanceExceptions
+        case .myLeave: return .myLeave
+        case .leaveDecisions: return .leaveDecisions
+        }
+    }
     private func load() async {
-        await attendance.load(employeeId: employeeId)
+        await attendance.load(employeeId: employeeId, destination: accessDestination)
     }
 
     private func failureView(_ message: String) -> some View {

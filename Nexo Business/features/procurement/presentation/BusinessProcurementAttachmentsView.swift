@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 16/7/26.
 //
-
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,6 +11,8 @@ struct BusinessProcurementAttachmentsView: View {
     @State private var viewModel: BusinessProcurementAttachmentsViewModel
     @State private var isFileImporterPresented = false
     @State private var pendingDeletion: BusinessProcurementEvidenceItem?
+    @State private var importAuthorizationID: UUID?
+    @State private var deletionAuthorizationID: UUID?
 
     init(viewModel: BusinessProcurementAttachmentsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -19,10 +20,10 @@ struct BusinessProcurementAttachmentsView: View {
 
     var body: some View {
         List {
-            contextSection
+            if viewModel.hasLoaded { contextSection }
             messagesSection
 
-            if viewModel.canViewEvidence {
+            if viewModel.hasLoaded && viewModel.canViewEvidence {
                 managementSection
                 evidenceSection
             } else {
@@ -32,13 +33,30 @@ struct BusinessProcurementAttachmentsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Evidencia")
         .navigationBarTitleDisplayMode(.large)
+        .task { await viewModel.loadForPresentation() }
+        .refreshable { await viewModel.refreshSourceState() }
+        .onChange(of: viewModel.isOriginCurrent) { _, _ in
+            viewModel.invalidateOriginIfNeeded()
+            retirePresentations()
+        }
+        .onChange(of: viewModel.authorizationID) { _, _ in retirePresentations() }
+        .onDisappear {
+            retirePresentations()
+            viewModel.conceal()
+        }
         .fileImporter(
             isPresented: $isFileImporterPresented,
             allowedContentTypes: [.pdf, .jpeg, .png]
         ) { result in
+            guard let authorizationID = importAuthorizationID,
+                  authorizationID == viewModel.authorizationID else { return }
+            importAuthorizationID = nil
             switch result {
             case .success(let fileURL):
-                Task { await viewModel.importAndUpload(from: fileURL) }
+                Task {
+                    guard authorizationID == viewModel.authorizationID, viewModel.canUploadEvidence else { return }
+                    await viewModel.importAndUpload(from: fileURL)
+                }
             case .failure:
                 viewModel.errorMessage = "No se pudo abrir el archivo seleccionado."
                 viewModel.infoMessage = nil
@@ -48,21 +66,30 @@ struct BusinessProcurementAttachmentsView: View {
             "Eliminar evidencia",
             isPresented: Binding(
                 get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
+                set: { if !$0 { pendingDeletion = nil; deletionAuthorizationID = nil } }
             ),
             titleVisibility: .visible
         ) {
             Button("Eliminar evidencia", role: .destructive) {
-                guard let item = pendingDeletion else { return }
-                pendingDeletion = nil
-                Task { await viewModel.delete(item) }
+                guard let item = pendingDeletion, let authorizationID = deletionAuthorizationID,
+                      authorizationID == viewModel.authorizationID else { return }
+                pendingDeletion = nil; deletionAuthorizationID = nil
+                Task {
+                    guard authorizationID == viewModel.authorizationID, viewModel.canDeleteEvidence else { return }
+                    await viewModel.delete(item)
+                }
             }
             Button("Cancelar", role: .cancel) {
-                pendingDeletion = nil
+                pendingDeletion = nil; deletionAuthorizationID = nil
             }
         } message: {
             Text("Esta acción solicita al servidor retirar el archivo del recurso. No se repetirá automáticamente.")
         }
+    }
+
+    private func retirePresentations() {
+        isFileImporterPresented = false; importAuthorizationID = nil
+        pendingDeletion = nil; deletionAuthorizationID = nil
     }
 
     private var contextSection: some View {
@@ -91,7 +118,7 @@ struct BusinessProcurementAttachmentsView: View {
 
     @ViewBuilder
     private var messagesSection: some View {
-        if let integrityWarning = viewModel.integrityWarning {
+        if viewModel.hasLoaded, let integrityWarning = viewModel.integrityWarning {
             Section {
                 Label {
                     Text(integrityWarning)
@@ -116,14 +143,22 @@ struct BusinessProcurementAttachmentsView: View {
 
                     if viewModel.lastFailedAttachmentId != nil {
                         Button("Reintentar descarga") {
-                            Task { await viewModel.retryLastDownload() }
+                            guard let authorizationID = viewModel.authorizationID else { return }
+                            Task {
+                                guard authorizationID == viewModel.authorizationID else { return }
+                                await viewModel.retryLastDownload()
+                            }
                         }
                         .disabled(viewModel.isDownloading || viewModel.isMutating || !viewModel.canViewEvidence)
                     }
 
                     if viewModel.pendingUpload != nil {
                         Button("Reintentar la misma carga") {
-                            Task { await viewModel.uploadPendingFile() }
+                            guard let authorizationID = viewModel.authorizationID else { return }
+                            Task {
+                                guard authorizationID == viewModel.authorizationID else { return }
+                                await viewModel.uploadPendingFile()
+                            }
                         }
                         .disabled(viewModel.isDownloading || viewModel.isMutating || !viewModel.canUploadEvidence)
                     }
@@ -131,7 +166,7 @@ struct BusinessProcurementAttachmentsView: View {
             }
         }
 
-        if viewModel.needsSourceRefresh {
+        if !viewModel.hasLoaded || viewModel.needsSourceRefresh {
             Section {
                 Button {
                     Task { await viewModel.refreshSourceState() }
@@ -143,7 +178,7 @@ struct BusinessProcurementAttachmentsView: View {
                         systemImage: "arrow.clockwise"
                     )
                 }
-                .disabled(viewModel.isDownloading || viewModel.isMutating)
+                .disabled(viewModel.isRefreshingSource || !viewModel.isOriginCurrent)
             }
         }
 
@@ -160,6 +195,8 @@ struct BusinessProcurementAttachmentsView: View {
         if viewModel.canUploadEvidence || viewModel.pendingUpload != nil {
             Section("Gestionar evidencia") {
                 Button {
+                    guard let authorizationID = viewModel.authorizationID, viewModel.canUploadEvidence else { return }
+                    importAuthorizationID = authorizationID
                     isFileImporterPresented = true
                 } label: {
                     Label("Adjuntar PDF o imagen", systemImage: "paperclip.badge.ellipsis")
@@ -221,10 +258,14 @@ struct BusinessProcurementAttachmentsView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(viewModel.isDownloading || viewModel.isMutating)
+                .disabled(!viewModel.hasLoaded || viewModel.isDownloading || viewModel.isMutating)
             } else {
                 Button {
-                    Task { await viewModel.download(item) }
+                    guard let authorizationID = viewModel.authorizationID else { return }
+                            Task {
+                                guard authorizationID == viewModel.authorizationID else { return }
+                                await viewModel.download(item)
+                            }
                 } label: {
                     HStack(spacing: 9) {
                         if viewModel.isDownloading(item) {
@@ -248,6 +289,8 @@ struct BusinessProcurementAttachmentsView: View {
 
             if viewModel.canDeleteEvidence {
                 Button(role: .destructive) {
+                    guard let authorizationID = viewModel.authorizationID, viewModel.canDeleteEvidence else { return }
+                    deletionAuthorizationID = authorizationID
                     pendingDeletion = item
                 } label: {
                     HStack(spacing: 9) {
@@ -262,7 +305,7 @@ struct BusinessProcurementAttachmentsView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .disabled(viewModel.isDownloading || viewModel.isMutating)
+                .disabled(!viewModel.hasLoaded || viewModel.isDownloading || viewModel.isMutating)
             }
         }
         .padding(.vertical, 4)
@@ -271,9 +314,11 @@ struct BusinessProcurementAttachmentsView: View {
     private var restrictedSection: some View {
         Section {
             ContentUnavailableView(
-                "Evidencia protegida",
+                viewModel.isAccessDenied ? "Acceso restringido" : "Consulta de evidencia pendiente",
                 systemImage: "lock.shield.fill",
-                description: Text("Tu sesión no tiene todos los permisos necesarios para consultar los archivos de este recurso.")
+                description: Text(viewModel.isOriginCurrent
+                    ? "Actualiza el recurso para comprobar el acceso a su evidencia."
+                    : "Vuelve al recurso de origen y actualízalo antes de consultar la evidencia.")
             )
         }
     }

@@ -4,10 +4,10 @@
 //
 //  Created by José Ruiz on 21/6/26.
 //
-
 import XCTest
 @testable import Nexo_Business
 
+@MainActor
 final class PayrollReviewJourneyTests: XCTestCase {
     func testPayrollReviewRequiresCapabilityAndExplicitPermission() {
         let allowed = BusinessPayrollReviewAccessContext(

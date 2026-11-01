@@ -13,15 +13,9 @@ enum BusinessSalesHistoryRoutes {
 
 class SalesHistoryAPIRepository: SalesHistoryRepository, @unchecked Sendable {
     private let apiClient: APIClient
-    private let dateFormatter: DateFormatter
 
     init(apiClient: APIClient) {
         self.apiClient = apiClient
-        self.dateFormatter = DateFormatter()
-        self.dateFormatter.calendar = Calendar(identifier: .iso8601)
-        self.dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        self.dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
-        self.dateFormatter.dateFormat = "yyyy-MM-dd"
     }
 
     func searchSales(
@@ -40,11 +34,11 @@ class SalesHistoryAPIRepository: SalesHistoryRepository, @unchecked Sendable {
         )
     }
 
-    func queryItems(for request: SalesHistorySearchRequest) -> [URLQueryItem] {
+    func queryItems(for request: SalesHistorySearchRequest, timeZone: TimeZone = .current) -> [URLQueryItem] {
         var items: [URLQueryItem] = [
             URLQueryItem(name: "branchId", value: request.branchId),
             URLQueryItem(name: "limit", value: String(request.limit)),
-            URLQueryItem(name: "timezone", value: TimeZone.current.identifier)
+            URLQueryItem(name: "timezone", value: timeZone.identifier)
         ]
 
         if let query = request.query?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
@@ -58,6 +52,11 @@ class SalesHistoryAPIRepository: SalesHistoryRepository, @unchecked Sendable {
         }
 
         if let date = request.date {
+            let dateFormatter = DateFormatter()
+            dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+            dateFormatter.calendar = Calendar(identifier: .iso8601)
+            dateFormatter.timeZone = timeZone
+            dateFormatter.dateFormat = "yyyy-MM-dd"
             items.append(URLQueryItem(name: "date", value: dateFormatter.string(from: date)))
         }
 

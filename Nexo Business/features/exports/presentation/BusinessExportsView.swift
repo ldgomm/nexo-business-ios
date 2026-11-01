@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 23/6/26.
 //
-
 import SwiftUI
 
 struct BusinessExportsView: View {
@@ -19,18 +18,33 @@ struct BusinessExportsView: View {
             LazyVStack(spacing: 12) {
                 periodSection
 
-                if hasMessages {
-                    messagesSection
+                if viewModel.isAccessDenied {
+                    BusinessExportNoticeCard(
+                        title: "Acceso restringido",
+                        message: BusinessReadAccessState.restrictedMessage,
+                        systemImage: "lock.fill",
+                        tint: .orange
+                    )
+                    if let validation = viewModel.validationMessage {
+                        Text(validation).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Button("Volver a comprobar acceso") { Task { await viewModel.load() } }
+                        .buttonStyle(.bordered)
+                        .disabled(viewModel.isLoading || viewModel.isLoadingSummary)
+                } else {
+                    if hasMessages {
+                        messagesSection
+                    }
+
+                    summarySection
+
+                    if viewModel.summary?.hasData == true {
+                        chartsSection
+                    }
+
+                    availableExportsSection
+                    actionSection
                 }
-
-                summarySection
-
-                if viewModel.summary?.hasData == true {
-                    chartsSection
-                }
-
-                availableExportsSection
-                actionSection
             }
             .padding(.horizontal, 11)
             .padding(.top, 11)
@@ -46,17 +60,14 @@ struct BusinessExportsView: View {
         }
         .task { await viewModel.loadIfNeeded() }
         .onChange(of: viewModel.selectedPreset) { _, _ in
-            viewModel.clearGeneratedReport()
             Task { await viewModel.loadSummary() }
         }
         .onChange(of: viewModel.customStartDate) { _, _ in
             guard viewModel.selectedPreset == .custom else { return }
-            viewModel.clearGeneratedReport()
             Task { await viewModel.loadSummary() }
         }
         .onChange(of: viewModel.customEndDate) { _, _ in
             guard viewModel.selectedPreset == .custom else { return }
-            viewModel.clearGeneratedReport()
             Task { await viewModel.loadSummary() }
         }
     }
@@ -82,7 +93,7 @@ struct BusinessExportsView: View {
                 Image(systemName: "arrow.clockwise")
             }
         }
-        .disabled(isBusy)
+        .disabled(viewModel.isLoading || viewModel.isLoadingSummary)
         .accessibilityLabel("Actualizar informe")
     }
 
@@ -501,6 +512,7 @@ struct BusinessExportsView: View {
     }
 
     private var exportStatusTitle: String {
+        if viewModel.isAccessDenied { return "Acceso restringido" }
         if viewModel.isGenerating { return "Generando" }
         if viewModel.validationMessage?.isEmpty == false { return "Revisar" }
         if viewModel.summary?.hasData == true { return "Listo para exportar" }
@@ -508,6 +520,7 @@ struct BusinessExportsView: View {
     }
 
     private var exportStatusIcon: String {
+        if viewModel.isAccessDenied { return "lock.fill" }
         if viewModel.isGenerating { return "arrow.triangle.2.circlepath" }
         if viewModel.validationMessage?.isEmpty == false { return "exclamationmark.triangle" }
         if viewModel.summary?.hasData == true { return "checkmark.seal" }
@@ -515,6 +528,7 @@ struct BusinessExportsView: View {
     }
 
     private var exportStatusTint: Color {
+        if viewModel.isAccessDenied { return .orange }
         if viewModel.isGenerating { return .orange }
         if viewModel.validationMessage?.isEmpty == false { return .orange }
         if viewModel.summary?.hasData == true { return .green }

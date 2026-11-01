@@ -19,7 +19,7 @@ enum BusinessCatalogRoutes {
     }
 }
 
-class CatalogAPIRepository: CatalogRepository, @unchecked Sendable {
+class CatalogAPIRepository: CatalogRepository, CatalogScopedReadRepository, @unchecked Sendable {
     private let apiClient: APIClient
     private let revisionRegistry: BusinessRevisionRegistry
 
@@ -70,6 +70,26 @@ class CatalogAPIRepository: CatalogRepository, @unchecked Sendable {
     }
 
 
+
+    func searchScoped(organizationId: String, branchId: String, activityId: String, catalogRevision: String,
+        query: String, limit: Int = 20) async throws -> CatalogSearchResponse {
+        try Task.checkCancellation()
+        guard BusinessCatalogReadContract.request(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: "active", limit: limit) else { throw APIError.invalidURL }
+        var scopedHeaders = catalogHeaders(organizationId: organizationId, branchId: branchId, activityId: activityId, catalogRevision: catalogRevision)
+        scopedHeaders["Cache-Control"] = "no-cache"
+        let response: CatalogSearchResponse = try await apiClient.send(APIRequest(method: .get,
+            path: BusinessCatalogRoutes.items, queryItems: [URLQueryItem(name: "branchId", value: branchId),
+                URLQueryItem(name: "activityId", value: activityId), URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "status", value: "active")],
+            headers: scopedHeaders, allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard response.isBoundCatalogRead(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: "active", limit: limit) else {
+            throw APIError.decodingFailed("La respuesta no corresponde al catálogo solicitado.")
+        }
+        return response
+    }
 
     func searchSuggestions(
         organizationId: String,

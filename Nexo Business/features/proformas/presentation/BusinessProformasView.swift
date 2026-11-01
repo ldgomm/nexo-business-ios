@@ -1,15 +1,9 @@
-//
-//  BusinessProformasView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/7/26.
-//
-
 import SwiftUI
 import UIKit
 
 struct BusinessProformasView: View {
-    @Bindable private var viewModel: BusinessProformasViewModel
+    @State private var viewModel: BusinessProformasViewModel
+    @Environment(\.scenePhase) private var scenePhase
     private let proformasRepository: BusinessProformasRepository
     private let productsRepository: ProductsRepository
     private let customersRepository: CustomersRepository
@@ -23,6 +17,11 @@ struct BusinessProformasView: View {
     @State private var isShowingCreateForm = false
     @State private var selectedProformaForDetail: BusinessProforma?
     @State private var pendingProformaToOpen: BusinessProforma?
+    @State private var preparedDetail: BusinessProformaDetailViewModel?
+    @State private var creationModel: BusinessProformaFormViewModel?
+    @State private var creationGeneration: UInt64?
+    @State private var creationID: UUID?
+    @State private var surfaceIsVisible = false
 
     init(
         viewModel: BusinessProformasViewModel,
@@ -36,7 +35,7 @@ struct BusinessProformasView: View {
         receivablesRepository: ReceivablesRepository,
         documentsRepository: BusinessDocumentsRepository
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel.makeNativeProformasModel())
         self.proformasRepository = proformasRepository
         self.productsRepository = productsRepository
         self.customersRepository = customersRepository
@@ -49,6 +48,7 @@ struct BusinessProformasView: View {
     }
 
     var body: some View {
+        @Bindable var viewModel = viewModel
         List {
             Section {
                 BusinessProformaBoundaryBanner()
@@ -71,10 +71,10 @@ struct BusinessProformasView: View {
                         Label("Aplicar filtros", systemImage: "line.3.horizontal.decrease.circle")
                     }
                 }
-                .disabled(viewModel.isLoading)
+                .disabled(!viewModel.canRefresh)
             }
 
-            if let message = viewModel.errorMessage {
+            if let message = viewModel.visibleErrorMessage {
                 Section {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
@@ -82,7 +82,7 @@ struct BusinessProformasView: View {
                 }
             }
 
-            if let message = viewModel.infoMessage {
+            if let message = viewModel.visibleInfoMessage {
                 Section {
                     Label(message, systemImage: "info.circle")
                         .font(.footnote)
@@ -91,8 +91,13 @@ struct BusinessProformasView: View {
             }
 
             Section("Proformas") {
-                if viewModel.isLoading && viewModel.proformas.isEmpty {
+                if viewModel.isAccessDenied {
+                    ContentUnavailableView("Acceso restringido", systemImage: "lock.shield", description: Text(BusinessReadAccessState.restrictedMessage))
+                } else if viewModel.isLoading && viewModel.proformas.isEmpty {
                     ProgressView("Cargando proformas…")
+                } else if !viewModel.hasAuthorizedRead {
+                    ContentUnavailableView("Proformas sin verificar", systemImage: "arrow.clockwise",
+                        description: Text("Actualiza para consultar las proformas de esta sucursal."))
                 } else if viewModel.proformas.isEmpty {
                     ContentUnavailableView(
                         "Sin proformas",
@@ -101,8 +106,8 @@ struct BusinessProformasView: View {
                     )
                 } else {
                     ForEach(viewModel.proformas) { proforma in
-                        NavigationLink {
-                            makeDetailView(proforma)
+                        Button {
+                            openDetail(proforma)
                         } label: {
                             BusinessProformaRow(proforma: proforma)
                         }
@@ -119,7 +124,7 @@ struct BusinessProformasView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    isShowingCreateForm = true
+                    beginCreation()
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -136,54 +141,107 @@ struct BusinessProformasView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .disabled(viewModel.isLoading)
+                .disabled(!viewModel.canRefresh)
             }
         }
         .sheet(isPresented: $isShowingCreateForm) {
-            NavigationStack {
-                BusinessProformaFormView(
-                    viewModel: BusinessProformaFormViewModel(
-                        mode: .create,
-                        organizationId: viewModel.organizationId,
-                        branchId: viewModel.branchId,
-                        activityId: viewModel.activityId,
-                        revisions: viewModel.revisions,
-                        effectivePermissions: viewModel.effectivePermissions,
-                        proformasRepository: proformasRepository,
-                        productsRepository: productsRepository
-                    ),
-                    customersRepository: customersRepository,
-                    onSaved: { proforma in
-                        viewModel.apply(proforma)
-                        pendingProformaToOpen = proforma
-                        isShowingCreateForm = false
-                    }
-                )
+            if let model = creationModel, let generation = creationGeneration, let identifier = creationID {
+                NavigationStack {
+                    BusinessProformaFormView(
+                        viewModel: model,
+                        customersRepository: customersRepository,
+                        onSaved: { proforma in
+                            guard creationID == identifier else { return }
+                            pendingProformaToOpen = viewModel.canAcceptCreated(proforma, generation: generation) ? proforma : nil
+                            viewModel.conceal()
+                            isShowingCreateForm = false
+                        }
+                    )
+                }
             }
         }
-        .navigationDestination(item: $selectedProformaForDetail) { proforma in
-            makeDetailView(proforma)
+        .navigationDestination(item: $selectedProformaForDetail) { _ in
+            if let detail = preparedDetail { makeDetailView(detail) }
         }
         .onChange(of: isShowingCreateForm) { _, isPresented in
-            guard !isPresented, let pending = pendingProformaToOpen else { return }
-            pendingProformaToOpen = nil
-            selectedProformaForDetail = pending
+            guard !isPresented else { return }
+            creationModel = nil; creationGeneration = nil; creationID = nil
+            viewModel.conceal()
+            resumeVisibleSurface()
+        }
+        .onChange(of: selectedProformaForDetail) { _, selected in
+            guard selected == nil else { return }
+            preparedDetail = nil
+            viewModel.conceal()
+            resumeVisibleSurface()
+        }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            pendingProformaToOpen = nil; selectedProformaForDetail = nil; isShowingCreateForm = false
+            preparedDetail = nil; creationModel = nil; creationGeneration = nil; creationID = nil
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            if preparedDetail?.contextIsCurrent == false {
+                selectedProformaForDetail = nil; preparedDetail = nil
+            }
+            if creationModel?.isAccessDenied == true {
+                isShowingCreateForm = false; creationModel = nil; creationGeneration = nil; creationID = nil
+            }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend() }
+            else { resumeVisibleSurface() }
+        }
+        .onAppear { surfaceIsVisible = true; resumeVisibleSurface() }
+        .onDisappear {
+            surfaceIsVisible = false
+            if !isShowingCreateForm && selectedProformaForDetail == nil { viewModel.suspend() }
         }
         .task {
-            await viewModel.loadIfNeeded()
+            guard scenePhase == .active else { viewModel.suspend(); return }
+            await resumeVisibleList()
         }
+        .refreshable { await viewModel.refresh() }
     }
 
-    private func makeDetailView(_ proforma: BusinessProforma) -> BusinessProformaDetailView {
+    private func beginCreation() {
+        guard viewModel.canCreate, !isShowingCreateForm, selectedProformaForDetail == nil else { return }
+        let generation = viewModel.accessGeneration
+        guard let model = viewModel.makeCreationFormModel(productsRepository: productsRepository) else { return }
+        creationModel = model
+        creationGeneration = generation; creationID = UUID()
+        pendingProformaToOpen = nil
+        isShowingCreateForm = true
+    }
+
+    private func openDetail(_ proforma: BusinessProforma) {
+        guard !isShowingCreateForm, selectedProformaForDetail == nil,
+              let detail = viewModel.detailFromCurrentRead(for: proforma) else { return }
+        preparedDetail = detail
+        selectedProformaForDetail = proforma
+    }
+
+    private func resumeVisibleSurface() {
+        Task { await resumeVisibleList() }
+    }
+
+    private func resumeVisibleList() async {
+        guard surfaceIsVisible, scenePhase == .active,
+              !isShowingCreateForm, selectedProformaForDetail == nil else { return }
+        let pending = pendingProformaToOpen
+        await viewModel.resume()
+        guard !Task.isCancelled, surfaceIsVisible, scenePhase == .active,
+              !isShowingCreateForm, selectedProformaForDetail == nil,
+              viewModel.hasAuthorizedRead, let pending, pendingProformaToOpen == pending else { return }
+        pendingProformaToOpen = nil
+        if let row = viewModel.proformas.first(where: { $0.id == pending.id }) { openDetail(row) }
+    }
+
+    private func makeDetailView(_ detail: BusinessProformaDetailViewModel) -> BusinessProformaDetailView {
         BusinessProformaDetailView(
-            viewModel: BusinessProformaDetailViewModel(
-                organizationId: viewModel.organizationId,
-                proformaId: proforma.id,
-                revisions: viewModel.revisions,
-                initialProforma: proforma,
-                effectivePermissions: viewModel.effectivePermissions,
-                repository: proformasRepository
-            ),
+            viewModel: detail,
             proformasRepository: proformasRepository,
             productsRepository: productsRepository,
             customersRepository: customersRepository,
@@ -192,16 +250,14 @@ struct BusinessProformasView: View {
             cashRepository: cashRepository,
             paymentsRepository: paymentsRepository,
             receivablesRepository: receivablesRepository,
-            documentsRepository: documentsRepository,
-            onUpdated: { updated in
-                viewModel.apply(updated)
-            }
+            documentsRepository: documentsRepository
         )
     }
 }
 
 struct BusinessProformaDetailView: View {
-    @Bindable private var viewModel: BusinessProformaDetailViewModel
+    @State private var viewModel: BusinessProformaDetailViewModel
+    @Environment(\.scenePhase) private var scenePhase
     private let proformasRepository: BusinessProformasRepository
     private let productsRepository: ProductsRepository
     private let customersRepository: CustomersRepository
@@ -221,6 +277,14 @@ struct BusinessProformaDetailView: View {
     @State private var didCompleteShare = false
     @State private var convertedSaleRoute: BusinessProformaConvertedSaleRoute?
     @State private var activeAction: BusinessProformaDetailAction?
+    @State private var surfaceIsVisible = false
+    @State private var editModel: BusinessProformaFormViewModel?
+    @State private var editGeneration: UInt64?
+    @State private var editID: UUID?
+    @State private var rejectGeneration: UInt64?
+    @State private var revisionGeneration: UInt64?
+    @State private var previewGeneration: UInt64?
+    @State private var shareGeneration: UInt64?
 
     init(
         viewModel: BusinessProformaDetailViewModel,
@@ -235,7 +299,7 @@ struct BusinessProformaDetailView: View {
         documentsRepository: BusinessDocumentsRepository,
         onUpdated: @escaping (BusinessProforma) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel.makeNativeDetailModel())
         self.proformasRepository = proformasRepository
         self.productsRepository = productsRepository
         self.customersRepository = customersRepository
@@ -249,6 +313,7 @@ struct BusinessProformaDetailView: View {
     }
 
     var body: some View {
+        @Bindable var viewModel = viewModel
         List {
             if viewModel.isLoading && viewModel.proforma == nil {
                 Section {
@@ -311,7 +376,7 @@ struct BusinessProformaDetailView: View {
                 Section("Acciones") {
                     if viewModel.canEdit {
                         Button {
-                            isShowingEditForm = true
+                            beginEdit()
                         } label: {
                             Label("Editar borrador", systemImage: "pencil")
                         }
@@ -320,6 +385,7 @@ struct BusinessProformaDetailView: View {
                     Button {
                         runExclusive(.previewDocument) {
                             await viewModel.downloadDocument()
+                            previewGeneration = viewModel.accessGeneration
                             previewDocument = viewModel.downloadedDocument
                         }
                     } label: {
@@ -329,12 +395,13 @@ struct BusinessProformaDetailView: View {
                             Label("Ver documento comercial", systemImage: "doc.richtext")
                         }
                     }
-                    .disabled(isAnyActionInFlight)
+                    .disabled(isAnyActionInFlight || !viewModel.canDownloadDocument)
 
                     Button {
                         runExclusive(.shareDocument) {
                             await viewModel.downloadDocument()
-                            if viewModel.errorMessage == nil {
+                            if viewModel.visibleErrorMessage == nil {
+                                shareGeneration = viewModel.accessGeneration
                                 shareDocument = viewModel.downloadedDocument
                             }
                         }
@@ -345,7 +412,7 @@ struct BusinessProformaDetailView: View {
                             Label(proforma.status == .draft ? "Compartir proforma" : "Compartir de nuevo", systemImage: "square.and.arrow.up")
                         }
                     }
-                    .disabled(isAnyActionInFlight)
+                    .disabled(isAnyActionInFlight || !viewModel.canDownloadDocument)
 
                     Text("Al completar el share sheet, Nexo marca automáticamente la proforma como Compartida. Si ya lo estaba, no vuelve a llamar al servidor.")
                         .font(.footnote)
@@ -354,9 +421,9 @@ struct BusinessProformaDetailView: View {
                     if viewModel.canAcceptAndConvertToSale {
                         Button {
                             runExclusive(.acceptAndConvert) {
-                                if let saleId = await viewModel.acceptAndConvertToSale() {
+                                if let saleId = await viewModel.acceptAndConvertToSale(), !viewModel.isAccessDenied, viewModel.proforma?.convertedSaleId == saleId {
                                     notifyUpdated()
-                                    convertedSaleRoute = BusinessProformaConvertedSaleRoute(saleId: saleId)
+                                    openSale(saleId)
                                 } else {
                                     notifyUpdated()
                                 }
@@ -377,6 +444,7 @@ struct BusinessProformaDetailView: View {
 
                     if viewModel.canReject {
                         Button(role: .destructive) {
+                            rejectGeneration = viewModel.accessGeneration
                             isShowingRejectSheet = true
                         } label: {
                             Label("Rechazar", systemImage: "xmark.circle")
@@ -402,6 +470,7 @@ struct BusinessProformaDetailView: View {
 
                     if viewModel.canCreateRevision {
                         Button {
+                            revisionGeneration = viewModel.accessGeneration
                             isShowingRevisionSheet = true
                         } label: {
                             Label("Crear revisión", systemImage: "arrow.triangle.2.circlepath")
@@ -410,24 +479,30 @@ struct BusinessProformaDetailView: View {
                     }
 
                     if let saleId = proforma.convertedSaleId, !saleId.isEmpty {
-                        NavigationLink {
-                            makeSaleDetailView(saleId: saleId)
+                        Button {
+                            openSale(saleId)
                         } label: {
                             Label("Ir a venta", systemImage: "cart")
                         }
                     }
                 }
+            } else if viewModel.isAccessDenied {
+                Section { ContentUnavailableView("Acceso restringido", systemImage: "lock.shield", description: Text(BusinessReadAccessState.restrictedMessage)) }
             } else if !viewModel.isLoading {
                 Section {
                     ContentUnavailableView(
-                        "Proforma no encontrada",
+                        "Proforma sin verificar",
                         systemImage: "doc.badge.questionmark",
                         description: Text("Actualiza la pantalla o vuelve a la lista.")
                     )
                 }
             }
 
-            if let message = viewModel.errorMessage {
+            if (viewModel.hasUnconfirmedCommand || viewModel.hasPendingJournal) && viewModel.contextIsCurrent {
+                Section { Label("La operación no está confirmada. Actualiza para consultar el estado.", systemImage: "clock.badge.exclamationmark") }
+            }
+
+            if let message = viewModel.visibleErrorMessage {
                 Section {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
@@ -435,7 +510,7 @@ struct BusinessProformaDetailView: View {
                 }
             }
 
-            if let message = viewModel.infoMessage {
+            if let message = viewModel.visibleInfoMessage {
                 Section {
                     Label(message, systemImage: "info.circle")
                         .font(.footnote)
@@ -456,30 +531,18 @@ struct BusinessProformaDetailView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .disabled(viewModel.isLoading || isAnyActionInFlight)
+                .disabled(!viewModel.canRefresh || isAnyActionInFlight)
             }
         }
         .sheet(isPresented: $isShowingEditForm) {
-            if let proforma = viewModel.proforma {
+            if let model = editModel, let generation = editGeneration, let identifier = editID {
                 NavigationStack {
-                    BusinessProformaFormView(
-                        viewModel: BusinessProformaFormViewModel(
-                            mode: .edit(proforma),
-                            organizationId: viewModel.organizationId,
-                            branchId: proforma.branchId,
-                            activityId: proforma.activityId,
-                            revisions: viewModel.revisions,
-                            effectivePermissions: viewModel.effectivePermissions,
-                            proformasRepository: proformasRepository,
-                            productsRepository: productsRepository
-                        ),
-                        customersRepository: customersRepository,
+                    BusinessProformaFormView(viewModel: model, customersRepository: customersRepository,
                         onSaved: { updated in
-                            viewModel.apply(updated)
-                            onUpdated(updated)
-                            isShowingEditForm = false
-                        }
-                    )
+                            guard editID == identifier,
+                                  viewModel.canAcceptEdited(updated, generation: generation) else { return }
+                            finishEdit()
+                        })
                 }
             }
         }
@@ -497,10 +560,12 @@ struct BusinessProformaDetailView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Rechazar") {
+                            guard let generation = rejectGeneration,
+                                  viewModel.canUseSnapshot(generation: generation) else { return }
                             runExclusive(.reject) {
                                 await viewModel.reject()
                                 notifyUpdated()
-                                if viewModel.errorMessage == nil { isShowingRejectSheet = false }
+                                if viewModel.visibleErrorMessage == nil { isShowingRejectSheet = false }
                             }
                         }
                         .disabled(isAnyActionInFlight)
@@ -522,10 +587,12 @@ struct BusinessProformaDetailView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Crear") {
+                            guard let generation = revisionGeneration,
+                                  viewModel.canUseSnapshot(generation: generation) else { return }
                             runExclusive(.createRevision) {
                                 await viewModel.createRevision()
                                 notifyUpdated()
-                                if viewModel.errorMessage == nil { isShowingRevisionSheet = false }
+                                if viewModel.visibleErrorMessage == nil { isShowingRevisionSheet = false }
                             }
                         }
                         .disabled(isAnyActionInFlight)
@@ -534,47 +601,114 @@ struct BusinessProformaDetailView: View {
             }
         }
         .sheet(item: $previewDocument) { document in
-            BusinessDocumentQuickLookPreview(fileURL: document.localURL)
+            if let generation = previewGeneration, viewModel.canUseDocument(document, generation: generation) {
+                BusinessDocumentQuickLookPreview(fileURL: document.localURL)
+            } else { ContentUnavailableView("Documento no disponible", systemImage: "lock.shield") }
         }
         .sheet(
             item: $shareDocument,
             onDismiss: {
                 let completed = didCompleteShare
                 didCompleteShare = false
-                guard completed else { return }
+                guard completed, let generation = shareGeneration,
+                      let document = viewModel.downloadedDocument,
+                      viewModel.canUseDocument(document, generation: generation) else { return }
                 runExclusive(.markShared) {
                     await viewModel.markAsShared()
                     notifyUpdated()
                 }
             }
         ) { document in
-            BusinessProformaShareSheet(activityItems: [document.localURL]) { completed in
-                didCompleteShare = completed
-            }
+            if let generation = shareGeneration, viewModel.canUseDocument(document, generation: generation) {
+                BusinessProformaShareSheet(activityItems: [document.localURL]) { completed in
+                    guard shareGeneration == generation,
+                          viewModel.canUseDocument(document, generation: generation) else { return }
+                    didCompleteShare = completed
+                }
+            } else { ContentUnavailableView("Documento no disponible", systemImage: "lock.shield") }
         }
         .navigationDestination(item: $convertedSaleRoute) { route in
-            BusinessProformaSaleDetailRouteView(
-                organizationId: viewModel.organizationId,
-                saleId: route.saleId,
-                revisions: viewModel.revisions,
-                effectivePermissions: viewModel.effectivePermissions,
-                salesRepository: salesRepository,
-                customersRepository: customersRepository,
-                salesHistoryRepository: salesHistoryRepository,
-                cashRepository: cashRepository,
-                paymentsRepository: paymentsRepository,
-                receivablesRepository: receivablesRepository,
-                documentsRepository: documentsRepository
-            )
-        }
-        .onChange(of: viewModel.proforma) { _, updated in
-            if let updated { onUpdated(updated) }
-        }
-        .task {
-            if viewModel.shouldLoadOnAppear {
-                await viewModel.load()
+            if viewModel.canOpenSale(route.saleId, generation: route.generation), let row = viewModel.proforma {
+                BusinessProformaSaleDetailRouteView(
+                    organizationId: viewModel.organizationId, saleId: route.saleId,
+                    revisions: viewModel.revisions, effectivePermissions: viewModel.effectivePermissions,
+                    salesRepository: salesRepository, customersRepository: customersRepository,
+                    salesHistoryRepository: salesHistoryRepository, cashRepository: cashRepository,
+                    paymentsRepository: paymentsRepository, receivablesRepository: receivablesRepository,
+                    documentsRepository: documentsRepository, readBranchId: row.branchId,
+                    isContextCurrent: { viewModel.canOpenSale(route.saleId, generation: route.generation) },
+                    onAccessDenied: { viewModel.recordSaleDenial($0, saleId: route.saleId, generation: route.generation) })
             }
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in clearPresentations() }
+        .onChange(of: viewModel.accessGeneration) { _, _ in clearPresentations() }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext(); clearPresentations() }
+        }
+        .onChange(of: viewModel.downloadedDocument) { _, current in
+            if previewDocument != current { previewDocument = nil; previewGeneration = nil }
+            if shareDocument != current { didCompleteShare = false; shareDocument = nil; shareGeneration = nil }
+        }
+        .onChange(of: viewModel.proforma) { _, updated in
+            if let updated, viewModel.proforma == updated { onUpdated(updated) }
+        }
+        .onChange(of: isShowingEditForm) { _, showing in
+            if !showing { finishEdit() }
+        }
+        .onChange(of: convertedSaleRoute) { previous, current in
+            if current == nil, let previous {
+                viewModel.retireChild(generation: previous.generation)
+                resumeVisibleSurface()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend(); clearPresentations() }
+            else { resumeVisibleSurface() }
+        }
+        .onAppear { surfaceIsVisible = true; resumeVisibleSurface() }
+        .onDisappear {
+            surfaceIsVisible = false
+            if !hasPresentedChild { viewModel.suspend() }
+        }
+        .task {
+            guard scenePhase == .active else { viewModel.suspend(); return }
+            await viewModel.resume()
+        }
+    }
+
+    private var hasPresentedChild: Bool {
+        isShowingEditForm || isShowingRejectSheet || isShowingRevisionSheet ||
+        previewDocument != nil || shareDocument != nil || convertedSaleRoute != nil
+    }
+    private func resumeVisibleSurface() {
+        guard surfaceIsVisible, scenePhase == .active, !hasPresentedChild else { return }
+        Task {
+            guard surfaceIsVisible, scenePhase == .active, !hasPresentedChild else { return }
+            await viewModel.resume()
+        }
+    }
+    private func clearPresentations() {
+        didCompleteShare = false; previewDocument = nil; shareDocument = nil
+        previewGeneration = nil; shareGeneration = nil; convertedSaleRoute = nil
+        isShowingEditForm = false; isShowingRejectSheet = false; isShowingRevisionSheet = false
+        editModel = nil; editGeneration = nil; editID = nil
+        rejectGeneration = nil; revisionGeneration = nil
+    }
+    private func beginEdit() {
+        guard !hasPresentedChild, let model = viewModel.makeEditFormModel(productsRepository: productsRepository) else { return }
+        editModel = model; editGeneration = viewModel.accessGeneration; editID = UUID()
+        isShowingEditForm = true
+    }
+    private func finishEdit() {
+        let generation = editGeneration
+        editModel = nil; editGeneration = nil; editID = nil; isShowingEditForm = false
+        if let generation { viewModel.retireChild(generation: generation) }
+        resumeVisibleSurface()
+    }
+    private func openSale(_ saleId: String) {
+        let generation = viewModel.accessGeneration
+        guard !hasPresentedChild, viewModel.canOpenSale(saleId, generation: generation) else { return }
+        convertedSaleRoute = BusinessProformaConvertedSaleRoute(saleId: saleId, generation: generation)
     }
 
     private var isAnyActionInFlight: Bool {
@@ -586,9 +720,12 @@ struct BusinessProformaDetailView: View {
         operation: @escaping () async -> Void
     ) {
         guard activeAction == nil, !viewModel.isMutating else { return }
+        let generation = viewModel.accessGeneration
+        guard viewModel.canUseSnapshot(generation: generation) else { return }
         activeAction = action
         Task { @MainActor in
             defer { activeAction = nil }
+            guard viewModel.canUseSnapshot(generation: generation) else { return }
             await operation()
         }
     }
@@ -597,22 +734,6 @@ struct BusinessProformaDetailView: View {
         if let proforma = viewModel.proforma {
             onUpdated(proforma)
         }
-    }
-
-    private func makeSaleDetailView(saleId: String) -> BusinessProformaSaleDetailRouteView {
-        BusinessProformaSaleDetailRouteView(
-            organizationId: viewModel.organizationId,
-            saleId: saleId,
-            revisions: viewModel.revisions,
-            effectivePermissions: viewModel.effectivePermissions,
-            salesRepository: salesRepository,
-            customersRepository: customersRepository,
-            salesHistoryRepository: salesHistoryRepository,
-            cashRepository: cashRepository,
-            paymentsRepository: paymentsRepository,
-            receivablesRepository: receivablesRepository,
-            documentsRepository: documentsRepository
-        )
     }
 
 }
@@ -691,7 +812,10 @@ private struct BusinessProformaSaleDetailRouteView: View {
         cashRepository: CashRepository,
         paymentsRepository: PaymentsRepository,
         receivablesRepository: ReceivablesRepository,
-        documentsRepository: BusinessDocumentsRepository
+        documentsRepository: BusinessDocumentsRepository,
+        readBranchId: String,
+        isContextCurrent: @escaping () -> Bool,
+        onAccessDenied: @escaping (APIError) -> Void
     ) {
         _saleDetailViewModel = State(
             initialValue: SaleDetailViewModel(
@@ -699,7 +823,9 @@ private struct BusinessProformaSaleDetailRouteView: View {
                 saleId: saleId,
                 revisions: revisions,
                 effectivePermissions: effectivePermissions,
-                salesRepository: salesRepository
+                salesRepository: salesRepository,
+                readBranchId: readBranchId, isContextCurrent: isContextCurrent,
+                onAccessDenied: onAccessDenied
             )
         )
         self.customersRepository = customersRepository
@@ -779,11 +905,16 @@ struct BusinessProformaCommercialStateCard: View {
 
 struct BusinessProformaFormView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable private var viewModel: BusinessProformaFormViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewModel: BusinessProformaFormViewModel
     private let customersRepository: CustomersRepository
     private let onSaved: (BusinessProforma) -> Void
 
     @State private var isShowingCustomerPicker = false
+    @State private var customerPickerLease: BusinessProformaCustomerPickerLease?
+    @State private var customerPickerModel: CustomerPickerViewModel?
+    @State private var surfaceIsVisible = false
+    @State private var initializedFormGeneration: UInt64?
     @State private var hasValidUntil = false
     @State private var validUntilDate = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
 
@@ -792,13 +923,63 @@ struct BusinessProformaFormView: View {
         customersRepository: CustomersRepository,
         onSaved: @escaping (BusinessProforma) -> Void
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel.makeNativeFormModel())
         self.customersRepository = customersRepository
         self.onSaved = onSaved
     }
 
     var body: some View {
-        Form {
+        @Bindable var viewModel = viewModel
+        Group {
+            if viewModel.hasCurrentAccess && viewModel.canWrite {
+                formContent
+            } else {
+                ContentUnavailableView {
+                    Label(viewModel.isAccessDenied ? "Acceso restringido" : ((viewModel.hasUnconfirmedSave || viewModel.hasPendingJournal) ? "Guardado sin confirmar" : "Formulario sin verificar"), systemImage: "lock.shield")
+                } description: {
+                    Text(viewModel.visibleErrorMessage ?? "Actualiza el listado o detalle y vuelve a abrir el formulario.")
+                } actions: {
+                    if viewModel.isAuthorizing { ProgressView() }
+                    Button("Cerrar") { retireAndDismiss() }
+                }
+            }
+        }
+        .task {
+            guard scenePhase == .active else { viewModel.suspend(); return }
+            await viewModel.resume()
+        }
+        .onAppear { surfaceIsVisible = true; resumeVisibleSurface() }
+        .onDisappear {
+            surfaceIsVisible = false
+            if !isShowingCustomerPicker { viewModel.suspend() }
+        }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            closeCustomerPicker(); hasValidUntil = false
+            viewModel.invalidateContext()
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            if let lease = customerPickerLease, !viewModel.canUseCustomerPicker(lease) { closeCustomerPicker() }
+            if viewModel.hasCurrentAccess { initializeValidUntilStateIfNeeded() }
+            else { initializedFormGeneration = nil; hasValidUntil = false }
+        }
+        .onChange(of: viewModel.hasCurrentAccess) { _, current in
+            if current { initializeValidUntilStateIfNeeded() }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { closeCustomerPicker(); viewModel.invalidateContext() }
+        }
+        .onChange(of: isShowingCustomerPicker) { _, showing in
+            if !showing { closeCustomerPicker(); resumeVisibleSurface() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { closeCustomerPicker(); viewModel.suspend() }
+            else { resumeVisibleSurface() }
+        }
+    }
+
+    private var formContent: some View {
+        @Bindable var viewModel = viewModel
+        return Form {
             Section {
                 BusinessProformaBoundaryBanner()
             }
@@ -821,24 +1002,26 @@ struct BusinessProformaFormView: View {
                 }
 
                 Button {
-                    isShowingCustomerPicker = true
+                    beginCustomerPicker()
                 } label: {
                     Label("Seleccionar cliente", systemImage: "person.crop.circle.badge.checkmark")
                 }
             }
 
             Section("Validez y condiciones") {
-                Toggle("Agregar fecha de validez", isOn: $hasValidUntil)
-                    .onChange(of: hasValidUntil) { _, enabled in
-                        viewModel.validUntil = enabled ? Self.dateString(validUntilDate) : ""
-                    }
+                Toggle("Agregar fecha de validez", isOn: Binding(get: { hasValidUntil }, set: { enabled in
+                    guard viewModel.canEditFields else { return }
+                    hasValidUntil = enabled
+                    viewModel.validUntil = enabled ? Self.dateString(validUntilDate) : ""
+                }))
 
                 if hasValidUntil {
-                    DatePicker("Válida hasta", selection: $validUntilDate, displayedComponents: .date)
+                    DatePicker("Válida hasta", selection: Binding(get: { validUntilDate }, set: { date in
+                        guard viewModel.canEditFields else { return }
+                        validUntilDate = date
+                        viewModel.validUntil = Self.dateString(date)
+                    }), displayedComponents: .date)
                         .datePickerStyle(.compact)
-                        .onChange(of: validUntilDate) { _, date in
-                            viewModel.validUntil = Self.dateString(date)
-                        }
 
                     Text("Se guardará como \(viewModel.validUntil).")
                         .font(.footnote)
@@ -862,11 +1045,11 @@ struct BusinessProformaFormView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .onSubmit {
-                        Task { await viewModel.searchProducts() }
+                        searchProducts()
                     }
 
                 Button {
-                    Task { await viewModel.searchProducts() }
+                    searchProducts()
                 } label: {
                     if viewModel.isSearchingProducts {
                         ProgressView()
@@ -960,7 +1143,11 @@ struct BusinessProformaFormView: View {
                 }
             }
 
-            if let message = viewModel.errorMessage {
+            if viewModel.hasUnconfirmedSave || viewModel.hasPendingJournal {
+                Section { Label("No se pudo confirmar el guardado. Consulta el estado en el listado de proformas.", systemImage: "clock.badge.exclamationmark") }
+            }
+
+            if let message = viewModel.visibleErrorMessage {
                 Section {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
@@ -968,7 +1155,7 @@ struct BusinessProformaFormView: View {
                 }
             }
 
-            if let message = viewModel.infoMessage {
+            if let message = viewModel.visibleInfoMessage {
                 Section {
                     Label(message, systemImage: "info.circle")
                         .font(.footnote)
@@ -976,18 +1163,22 @@ struct BusinessProformaFormView: View {
                 }
             }
         }
+        .disabled(!viewModel.canEditFields)
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancelar") { dismiss() }
+                Button("Cancelar") { retireAndDismiss() }.disabled(false)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
+                    let generation = viewModel.accessGeneration
                     Task {
+                        guard viewModel.canUseSnapshot(generation: generation) else { return }
                         if let proforma = await viewModel.save() {
+                            guard viewModel.canDeliverSaved(proforma, generation: generation) else { return }
                             onSaved(proforma)
-                            dismiss()
+                            retireAndDismiss()
                         }
                     }
                 } label: {
@@ -1004,27 +1195,58 @@ struct BusinessProformaFormView: View {
             initializeValidUntilStateIfNeeded()
         }
         .sheet(isPresented: $isShowingCustomerPicker) {
-            NavigationStack {
-                CustomerPickerView(
-                    viewModel: CustomerPickerViewModel(
-                        organizationId: viewModel.organizationId,
-                        effectivePermissions: viewModel.effectivePermissions,
-                        customersRepository: customersRepository
-                    ),
-                    allowsFinalConsumer: false,
-                    onSelect: { customer in
-                        viewModel.selectCustomer(customer)
-                        isShowingCustomerPicker = false
-                    }
-                )
+            if let model = customerPickerModel, let lease = customerPickerLease {
+                NavigationStack {
+                    CustomerPickerView(viewModel: model, allowsFinalConsumer: false, onSelect: { customer in
+                        guard isShowingCustomerPicker, customerPickerLease == lease,
+                              viewModel.takeCustomerSelection(customer, lease: lease) else { return }
+                        closeCustomerPicker()
+                    })
+                    .id(lease.id)
+                }
             }
         }
     }
 
+    private func beginCustomerPicker() {
+        guard !isShowingCustomerPicker, let lease = viewModel.beginCustomerPicker() else { return }
+        customerPickerLease = lease
+        customerPickerModel = CustomerPickerViewModel(organizationId: viewModel.organizationId,
+            effectivePermissions: viewModel.effectivePermissions, customersRepository: customersRepository,
+            isContextCurrent: { isShowingCustomerPicker && customerPickerLease == lease && viewModel.canUseCustomerPicker(lease) },
+            onAccessDenied: { error in
+                guard isShowingCustomerPicker, customerPickerLease == lease else { return }
+                viewModel.receiveCustomerPickerDenial(error, lease: lease)
+            })
+        isShowingCustomerPicker = true
+    }
+    private func closeCustomerPicker() {
+        if let lease = customerPickerLease { viewModel.closeCustomerPicker(lease) }
+        customerPickerLease = nil; customerPickerModel = nil; isShowingCustomerPicker = false
+    }
+    private func retireAndDismiss() {
+        closeCustomerPicker(); viewModel.suspend(); dismiss()
+    }
+    private func resumeVisibleSurface() {
+        guard surfaceIsVisible, scenePhase == .active, !isShowingCustomerPicker else { return }
+        Task {
+            guard surfaceIsVisible, scenePhase == .active, !isShowingCustomerPicker else { return }
+            await viewModel.resume()
+        }
+    }
+    private func searchProducts() {
+        let generation = viewModel.accessGeneration
+        Task {
+            guard viewModel.canUseSnapshot(generation: generation) else { return }
+            await viewModel.searchProducts()
+        }
+    }
+
     private func initializeValidUntilStateIfNeeded() {
-        guard !viewModel.validUntil.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        hasValidUntil = true
-        validUntilDate = Self.date(from: viewModel.validUntil) ?? validUntilDate
+        guard viewModel.hasCurrentAccess, initializedFormGeneration != viewModel.accessGeneration else { return }
+        initializedFormGeneration = viewModel.accessGeneration
+        hasValidUntil = !viewModel.validUntil.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        validUntilDate = Self.date(from: viewModel.validUntil) ?? Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
     }
 
     private static func dateString(_ date: Date) -> String {
@@ -1149,7 +1371,8 @@ private struct BusinessProformaStatusBadge: View {
 
 private struct BusinessProformaConvertedSaleRoute: Identifiable, Hashable {
     let saleId: String
-    var id: String { saleId }
+    let generation: UInt64
+    var id: String { "\(generation):\(saleId)" }
 }
 
 private struct BusinessProformaBoundaryBanner: View {

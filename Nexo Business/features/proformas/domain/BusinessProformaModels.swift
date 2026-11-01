@@ -469,12 +469,30 @@ struct BusinessProformaConvertToSaleResponse: Decodable, Equatable, Sendable {
     }
 }
 
+protocol BusinessProformaDocumentResource: AnyObject, Sendable {
+    nonisolated var isAvailable: Bool { get }
+    nonisolated func discard()
+}
+
 struct BusinessProformaDownloadedDocument: Identifiable, Equatable, Sendable {
     let id = UUID()
     let localURL: URL
     let fileName: String
     let contentType: String
     let sizeBytes: Int
+    private let resource: BusinessProformaDocumentResource?
+
+    nonisolated init(localURL: URL, fileName: String, contentType: String, sizeBytes: Int,
+                     resource: BusinessProformaDocumentResource? = nil) {
+        self.localURL = localURL; self.fileName = fileName; self.contentType = contentType
+        self.sizeBytes = sizeBytes; self.resource = resource
+    }
+    nonisolated var isAvailable: Bool { resource?.isAvailable ?? true }
+    nonisolated func discardTemporaryFile() { resource?.discard() }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.localURL == rhs.localURL && lhs.fileName == rhs.fileName &&
+        lhs.contentType == rhs.contentType && lhs.sizeBytes == rhs.sizeBytes
+    }
 }
 
 extension BusinessCustomer {

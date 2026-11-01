@@ -4,30 +4,39 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessPurchaseReceiptsView: View {
     @Bindable private var viewModel: BusinessPurchaseReceiptsViewModel
     private let activeModules: Set<ModuleCode>
     private let effectivePermissions: Set<String>
+    private let readAvailable: Bool
+    private let isContextCurrent: () -> Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     init(
         viewModel: BusinessPurchaseReceiptsViewModel,
         activeModules: Set<ModuleCode>,
-        effectivePermissions: Set<String>
+        effectivePermissions: Set<String>,
+        readAvailable: Bool = true,
+        isContextCurrent: @escaping () -> Bool = { true }
     ) {
         self.viewModel = viewModel
         self.activeModules = activeModules
         self.effectivePermissions = effectivePermissions
+        self.readAvailable = readAvailable; self.isContextCurrent = isContextCurrent
     }
 
     var body: some View {
         List {
-            summarySection
-            filtersSection
-            messagesSection
-            receiptsSection
+            if viewModel.isScopedRead && (!readAvailable || !isContextCurrent() || scenePhase != .active) {
+                ContentUnavailableView("Consulta no disponible", systemImage: "lock.fill")
+            } else {
+                summarySection
+                filtersSection
+                messagesSection
+                receiptsSection
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Recepciones de compra")
@@ -51,9 +60,18 @@ struct BusinessPurchaseReceiptsView: View {
         .refreshable {
             await viewModel.refresh()
         }
-        .task {
-            await viewModel.loadIfNeeded()
+        .task(id: [readAvailable, isContextCurrent(), scenePhase == .active]) {
+            if viewModel.isScopedRead {
+                await viewModel.resumeScopedRead(contextAvailable: readAvailable && isContextCurrent() && scenePhase == .active)
+            } else { await viewModel.loadIfNeeded() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspendScopedRead() }
+        }
+        .onChange(of: isContextCurrent()) { _, current in
+            if !current { viewModel.suspendScopedRead() }
+        }
+        .onDisappear { viewModel.suspendScopedRead() }
     }
 
     private var summarySection: some View {
@@ -191,21 +209,32 @@ struct BusinessPurchaseReceiptsView: View {
                 )
             } else {
                 ForEach(viewModel.purchaseReceipts) { presentation in
-                    NavigationLink {
-                        BusinessPurchaseReceiptDetailView(
-                            viewModel: BusinessPurchaseReceiptDetailViewModel(
-                                organizationId: viewModel.organizationId,
-                                activeModules: activeModules,
-                                effectivePermissions: effectivePermissions,
-                                purchaseReceipt: presentation.receipt,
-                                supplierName: presentation.supplierName,
-                                purchaseOrderNumber: presentation.purchaseOrderNumber,
-                                repository: viewModel.repository
-                            ),
-                            onReceiptChanged: viewModel.replace
-                        )
-                    } label: {
-                        BusinessPurchaseReceiptRow(presentation: presentation)
+                    Group {
+                        if viewModel.canOpenDetail {
+                        NavigationLink {
+                            BusinessPurchaseReceiptDetailView(
+                                viewModel: BusinessPurchaseReceiptDetailViewModel(
+                                    organizationId: viewModel.organizationId,
+                                    activeModules: activeModules,
+                                    effectivePermissions: effectivePermissions,
+                                    purchaseReceipt: presentation.receipt,
+                                    supplierName: presentation.supplierName,
+                                    purchaseOrderNumber: presentation.purchaseOrderNumber,
+                                    repository: viewModel.repository,
+                                    accessScope: viewModel.accessScope
+                                ),
+                                onReceiptChanged: { receipt in
+                                    guard viewModel.hasLoaded else { return }
+                                    viewModel.replace(receipt)
+                                    Task { await viewModel.refresh() }
+                                }
+                            )
+                        } label: {
+                            BusinessPurchaseReceiptRow(presentation: presentation)
+                        }
+                        } else {
+                            BusinessPurchaseReceiptRow(presentation: presentation)
+                        }
                     }
                     .onAppear {
                         Task {
@@ -243,11 +272,15 @@ struct BusinessPurchaseReceiptDetailView: View {
 
     var body: some View {
         List {
-            identitySection
-            operationalEffectSection
-            quantitiesSection
-            datesSection
-            evidenceSection
+            if viewModel.authorizedPurchaseReceipt != nil {
+                identitySection
+                operationalEffectSection
+                quantitiesSection
+                datesSection
+                evidenceSection
+            } else {
+                Section { ContentUnavailableView(viewModel.isLoading ? "Cargando recepción…" : "Consulta la recepción", systemImage: "lock.fill") }
+            }
             messagesSection
         }
         .listStyle(.insetGrouped)
@@ -302,7 +335,7 @@ struct BusinessPurchaseReceiptDetailView: View {
             }
         }
         .sheet(isPresented: $isPresentingEditForm) {
-            if let purchaseOrder = viewModel.purchaseOrder {
+            if viewModel.hasLoaded, viewModel.canEdit, let purchaseOrder = viewModel.purchaseOrder {
                 NavigationStack {
                     BusinessPurchaseReceiptFormView(
                         viewModel: BusinessPurchaseReceiptFormViewModel(
@@ -312,7 +345,8 @@ struct BusinessPurchaseReceiptDetailView: View {
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
                             purchaseOrder: purchaseOrder,
                             purchaseReceipt: viewModel.purchaseReceipt,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                            accessScope: viewModel.accessScope
                         ),
                         onSaved: handleEditedReceipt
                     )
@@ -334,6 +368,9 @@ struct BusinessPurchaseReceiptDetailView: View {
         .task {
             await loadDetailIfNeeded()
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            isPresentingEditForm = false; actionToConfirm = nil
+        }
     }
 
     private func loadDetailIfNeeded() async {
@@ -351,13 +388,17 @@ struct BusinessPurchaseReceiptDetailView: View {
     }
 
     private func handleReceiptChanged(_ receipt: BusinessProcurementPurchaseReceiptResponse) {
-        viewModel.replace(receipt)
+        guard viewModel.hasLoaded else { return }
         onReceiptChanged(receipt)
+        viewModel.replace(receipt)
+        Task { await refreshDetail() }
     }
 
     private func handleEditedReceipt(_ receipt: BusinessProcurementPurchaseReceiptResponse) {
-        viewModel.recordEditedReceipt(receipt)
+        guard viewModel.hasLoaded else { return }
         onReceiptChanged(receipt)
+        viewModel.recordEditedReceipt(receipt)
+        Task { await refreshDetail() }
     }
 
     private var identitySection: some View {
@@ -523,6 +564,10 @@ struct BusinessPurchaseReceiptDetailView: View {
                (!viewModel.purchaseReceipt.attachmentIds.isEmpty
                 || viewModel.accessPolicy.allows(BusinessProcurementPermission.attachmentsUpload)) {
                 NavigationLink {
+                    if viewModel.hasLoaded {
+                    let originGeneration = viewModel.accessScope.generation
+                    let originId = viewModel.purchaseReceipt.id
+                    let originVersion = viewModel.purchaseReceipt.version
                     BusinessProcurementAttachmentsView(
                         viewModel: BusinessProcurementAttachmentsViewModel(
                             organizationId: viewModel.organizationId,
@@ -533,12 +578,23 @@ struct BusinessPurchaseReceiptDetailView: View {
                             attachmentIds: viewModel.purchaseReceipt.attachmentIds,
                             activeModules: viewModel.accessPolicy.activeModules,
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                            expectedBranchId: viewModel.purchaseReceipt.branchId,
+                            expectedSupplierId: viewModel.purchaseReceipt.supplierId,
+                            originIsAuthorized: {
+                                viewModel.hasLoaded && viewModel.accessScope.generation == originGeneration
+                                    && viewModel.purchaseReceipt.id == originId && viewModel.purchaseReceipt.version == originVersion
+                            },
+                            onAccessDenied: {
+                                viewModel.accessScope.deny()
+                                viewModel.conceal()
+                            }
                         )
                     )
                     .onDisappear {
-                        Task { await refreshDetail() }
+                        if viewModel.hasLoaded { Task { await refreshDetail() } }
                     }
+                    } else { ContentUnavailableView("Acceso restringido", systemImage: "lock.fill") }
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
@@ -625,9 +681,15 @@ private struct BusinessPurchaseReceiptActionView: View {
     @Bindable var viewModel: BusinessPurchaseReceiptDetailViewModel
     let onCompleted: (BusinessProcurementPurchaseReceiptResponse) -> Void
     @State private var reason = ""
+    @State private var accessGeneration: UInt64?
+    private var canConfirmAction: Bool {
+        viewModel.hasLoaded && !viewModel.isLoading && accessGeneration == viewModel.accessScope.generation &&
+        (action == .confirm ? viewModel.canConfirm : viewModel.canCancel)
+    }
 
     var body: some View {
         Form {
+            if canConfirmAction {
             Section {
                 Text(action.confirmationMessage(receiptNumber: viewModel.purchaseReceipt.receiptNumber))
                     .fixedSize(horizontal: false, vertical: true)
@@ -650,6 +712,9 @@ private struct BusinessPurchaseReceiptActionView: View {
                 }
             }
 
+            } else {
+                Section { Label("Actualiza la recepción antes de continuar.", systemImage: "lock.fill") }
+            }
             if let errorMessage = viewModel.errorMessage {
                 Section {
                     Label {
@@ -662,6 +727,8 @@ private struct BusinessPurchaseReceiptActionView: View {
                 }
             }
         }
+        .onAppear { if accessGeneration == nil { accessGeneration = viewModel.accessScope.generation } }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in reason = ""; dismiss() }
         .navigationTitle(action.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isPerformingAction)
@@ -674,7 +741,9 @@ private struct BusinessPurchaseReceiptActionView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button(role: action == .cancel ? .destructive : nil) {
                     Task {
-                        if let receipt = await viewModel.perform(action: action, reason: reason) {
+                        guard canConfirmAction else { return }
+                        if let receipt = await viewModel.perform(action: action, reason: reason),
+                           viewModel.hasLoaded, accessGeneration == viewModel.accessScope.generation {
                             onCompleted(receipt)
                             dismiss()
                         }
@@ -688,7 +757,7 @@ private struct BusinessPurchaseReceiptActionView: View {
                     }
                 }
                 .disabled(
-                    viewModel.isPerformingAction ||
+                    !canConfirmAction || viewModel.isPerformingAction ||
                     (action == .cancel && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 )
             }

@@ -4,10 +4,10 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import SwiftUI
 
 struct SaleCartView: View {
+    @Environment(\.scenePhase) private var catalogScenePhase
     @State private var viewModel: SaleCartViewModel
     private let customersRepository: CustomersRepository
     private let cashRepository: CashRepository
@@ -16,6 +16,10 @@ struct SaleCartView: View {
     private let receivablesRepository: ReceivablesRepository
     private let documentsRepository: BusinessDocumentsRepository
     private let onSaleUpdated: (BusinessSale) -> Void
+    private let isCashContextCurrent: () -> Bool
+    private let isCashSurfaceActive: () -> Bool
+    private let isCatalogContextCurrent: () -> Bool
+    private let isCatalogSurfaceActive: () -> Bool
 
     private var resolvedCustomersRepository: CustomersRepository {
         if viewModel.customersRepositoryForSaleEditing is UnavailableCustomersRepository {
@@ -25,11 +29,12 @@ struct SaleCartView: View {
     }
     @State private var showStartNewOrderConfirmation = false
     @State private var isPendingSalesExpanded = false
-    @State private var pendingSaleDeletionCandidate: BusinessSale?
-
-    @State private var preparedPaymentViewModel: PaymentRegisterViewModel?
+    @State private var pendingSaleDeletionCandidate: SaleCartViewModel.PendingSaleDeletionSelection?
+    @State private var saleReadChildKey: String?
+    @State private var saleReadChildGeneration: UUID?
+    @State private var saleReadChildUpdateTicket: SaleCartViewModel.SaleChildUpdateTicket?
+    @State private var paymentRoute: SaleCartPaymentRoute?
     @State private var isPreparingPaymentNavigation = false
-    @State private var shouldShowPaymentRegister = false
     @State private var paymentPreparationMessage: String?
 
     init(
@@ -40,6 +45,10 @@ struct SaleCartView: View {
         salesHistoryRepository: SalesHistoryRepository? = nil,
         receivablesRepository: ReceivablesRepository,
         documentsRepository: BusinessDocumentsRepository,
+        isCashContextCurrent: @escaping () -> Bool = { true },
+        isCashSurfaceActive: @escaping () -> Bool = { true },
+        isCatalogContextCurrent: @escaping () -> Bool = { true },
+        isCatalogSurfaceActive: @escaping () -> Bool = { true },
         onSaleUpdated: @escaping (BusinessSale) -> Void = { _ in }
     ) {
         self._viewModel = State(initialValue: viewModel)
@@ -50,20 +59,48 @@ struct SaleCartView: View {
         self.receivablesRepository = receivablesRepository
         self.documentsRepository = documentsRepository
         self.onSaleUpdated = onSaleUpdated
+        self.isCashContextCurrent = isCashContextCurrent
+        self.isCashSurfaceActive = isCashSurfaceActive
+        self.isCatalogContextCurrent = isCatalogContextCurrent
+        self.isCatalogSurfaceActive = isCatalogSurfaceActive
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 11) {
-                operationGroup
+                if let paymentPreparationMessage {
+                    NexoMessageBanner(paymentPreparationMessage, style: .warning)
+                }
+                if viewModel.hasUnresolvedRegisteredSaleEdit {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let message = viewModel.registeredSaleEditMessage {
+                            NexoMessageBanner(message, style: .warning)
+                        }
+                        Button("Consultar estado de la venta") {
+                            Task { await viewModel.checkRegisteredSaleEdit() }
+                        }
+                        .disabled(!viewModel.canCheckRegisteredSaleEdit)
+                        if viewModel.canUseCheckedRegisteredSale {
+                            Button("Cargar estado consultado y descartar cambios locales") {
+                                viewModel.useCheckedRegisteredSale()
+                            }
+                        }
+                    }
+                }
+                if viewModel.hasNativeSaleReadBinding && viewModel.canShowSaleCartReadContent {
+                    operationGroup
 
-                saleBuilderGroup
+                    saleBuilderGroup
 
-                if shouldShowSummaryGroup {
-                    summaryGroup
+                    if shouldShowSummaryGroup {
+                        summaryGroup
+                    }
+
+                } else {
+                    saleReadStateGroup
                 }
 
-                if viewModel.shouldShowPendingSalesGroup {
+                if viewModel.hasNativeSaleReadBinding && viewModel.shouldShowPendingSalesGroup {
                     pendingSalesGroup
                 }
             }
@@ -74,19 +111,16 @@ struct SaleCartView: View {
         .scrollDismissesKeyboard(.interactively)
         .nexoKeyboardDismissable()
         .navigationTitle(navigationTitle)
-        .navigationDestination(isPresented: $shouldShowPaymentRegister) {
-            if let preparedPaymentViewModel {
-                PaymentRegisterView(
-                    viewModel: preparedPaymentViewModel,
-                    autoPrepareCashOnAppear: true,
-                    customersRepository: resolvedCustomersRepository,
-                    onSaleUpdated: { updatedSale in
-                        viewModel.updateCreatedSale(updatedSale)
-                        onSaleUpdated(updatedSale)
-                        Task { await viewModel.refreshPendingSales() }
-                    }
-                )
-            }
+        .navigationDestination(isPresented: cashDashboardBinding) { cashDashboardDestination }
+        .navigationDestination(item: $paymentRoute) { route in
+            paymentDestination(route)
+        }
+        .onChange(of: paymentRoute) { previous, current in
+            if previous?.id != current?.id { previous?.finish() }
+        }
+        .onChange(of: viewModel.createdSale?.id) { _, _ in
+            paymentPreparationMessage = nil
+            retireInvalidPaymentRoute()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -112,35 +146,153 @@ struct SaleCartView: View {
                 pendingSaleDeletionCandidate = nil
             }
             Button("Eliminar", role: .destructive) {
-                guard let sale = pendingSaleDeletionCandidate else { return }
+                guard let selection = pendingSaleDeletionCandidate, viewModel.canConfirmPendingSaleDeletion(selection) else { return }
                 pendingSaleDeletionCandidate = nil
                 Task {
-                    await viewModel.deletePendingSale(sale)
+                    await viewModel.deletePendingSale(selection)
                 }
             }
         } message: {
             Text(pendingSaleDeletionConfirmationMessage)
         }
         .onAppear {
+            viewModel.activateSaleReads(isContextCurrent: isCatalogContextCurrent, isSurfaceActive: isCatalogSurfaceActive)
+            viewModel.saleReadsAppeared(sceneIsActive: catalogScenePhase == .active)
+            viewModel.activateCatalogRead(isContextCurrent: isCatalogContextCurrent, isSurfaceActive: isCatalogSurfaceActive)
+            viewModel.catalogAppeared(sceneIsActive: catalogScenePhase == .active)
+            viewModel.activatePreviewRead(isContextCurrent: isCatalogContextCurrent, isSurfaceActive: isCatalogSurfaceActive)
+            viewModel.previewAppeared(sceneIsActive: catalogScenePhase == .active)
             viewModel.recalculateLocalTotalsIfNeeded()
         }
-        .task {
+        .task(id: viewModel.saleReadsReloadKey) {
+            guard viewModel.hasNativeSaleReadBinding else { return }
             await viewModel.loadEditingSaleDetailIfNeeded()
             await viewModel.loadPendingSalesIfNeeded()
         }
         .onChange(of: viewModel.createdSale) { _, sale in
-            if let sale {
+            if let sale, viewModel.canPublishCreatedSaleUpdate(sale) {
                 onSaleUpdated(sale)
             }
         }
+        .onChange(of: catalogScenePhase) { _, phase in
+            viewModel.catalogSceneChanged(phase == .active)
+            viewModel.previewSceneChanged(phase == .active)
+            viewModel.saleReadsSceneChanged(phase == .active)
+        }
+        .onChange(of: viewModel.catalogContextIsCurrent) { _, current in
+            if !current { viewModel.invalidateCatalogContext() }
+        }
+        .onChange(of: viewModel.catalogSurfaceIsActive) { _, _ in
+            viewModel.catalogSurfaceChanged()
+        }
+        .onChange(of: viewModel.previewContextIsCurrent) { _, current in
+            if !current { viewModel.invalidatePreviewContext() }
+        }
+        .onChange(of: viewModel.previewSurfaceIsActive) { _, _ in
+            viewModel.previewSurfaceChanged()
+        }
+        .onChange(of: viewModel.saleReadsContextIsCurrent) { _, current in
+            if !current { viewModel.invalidateSaleReadsContext() }
+        }
+        .onChange(of: viewModel.saleReadsSurfaceIsActive) { _, _ in
+            viewModel.saleReadsSurfaceChanged()
+        }
+        .onChange(of: viewModel.saleReadsGeneration) { _, _ in
+            saleReadChildKey = nil
+            saleReadChildGeneration = nil
+            saleReadChildUpdateTicket = nil
+            retireInvalidPaymentRoute()
+        }
         .onDisappear {
+            if hasPresentedSaleReadChild { viewModel.saleReadsChildNavigationBegan() }
+            else { viewModel.saleReadsDisappeared() }
+            viewModel.previewDisappeared()
+            viewModel.catalogDisappeared()
             viewModel.cancelScheduledPreview()
         }
+    }
+
+    private var hasPresentedSaleReadChild: Bool {
+        (saleReadChildKey != nil && saleReadChildGeneration == viewModel.saleReadsGeneration)
+            || paymentRoute != nil || cashDashboardBinding.wrappedValue
+    }
+
+    private func saleReadChildBinding(_ key: String, sale: BusinessSale? = nil, canOpen: @escaping () -> Bool) -> Binding<Bool> {
+        Binding(
+            get: {
+                guard saleReadChildKey == key, let generation = saleReadChildGeneration else { return false }
+                return viewModel.canPresentSaleReadChild(from: generation)
+                    && (sale == nil || saleReadChildUpdateTicket.map { viewModel.saleChildUpdateIsCurrent($0) } == true)
+            },
+            set: { presented in
+                if presented {
+                    let generation = viewModel.saleReadsGeneration
+                    guard canOpen(), viewModel.canPresentSaleReadChild(from: generation) else { return }
+                    if let sale {
+                        guard let ticket = viewModel.beginSaleChildUpdate(for: sale, source: key == "detail" ? .detail : .pending) else { return }
+                        saleReadChildUpdateTicket = ticket
+                    } else {
+                        viewModel.endSaleChildUpdate(saleReadChildUpdateTicket)
+                        saleReadChildUpdateTicket = nil
+                    }
+                    saleReadChildGeneration = generation
+                    saleReadChildKey = key
+                } else if saleReadChildKey == key {
+                    viewModel.endSaleChildUpdate(saleReadChildUpdateTicket)
+                    saleReadChildUpdateTicket = nil
+                    saleReadChildKey = nil
+                    saleReadChildGeneration = nil
+                }
+            }
+        )
+    }
+
+    private var saleReadStateGroup: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Comprobar venta").font(.headline)
+            if viewModel.isLoadingEditingSale {
+                ProgressView("Cargando venta…")
+            } else {
+                NexoMessageBanner(viewModel.editingSaleReadMessage ?? "Vuelve a abrir el carrito para comprobar su acceso.", style: .warning)
+                if viewModel.needsEditingSaleRead {
+                    Button("Volver a cargar") { Task { await viewModel.reloadEditingSaleDetail() } }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+    }
+
+    private func paymentDestination(_ route: SaleCartPaymentRoute) -> some View {
+        // A presented route always has content. The payment model performs its own read
+        // and renders a restricted state if this exact parent context is no longer valid.
+        PaymentRegisterView(
+            viewModel: route.viewModel,
+            autoPrepareCashOnAppear: true,
+            customersRepository: resolvedCustomersRepository,
+            onSaleUpdated: { updatedSale in
+                applyPaymentSaleUpdate(updatedSale, route: route)
+            }
+        )
+        .id(route.id)
+    }
+
+    private func applyPaymentSaleUpdate(_ updatedSale: BusinessSale, route: SaleCartPaymentRoute) {
+        guard paymentRoute?.id == route.id, route.isCurrent else { return }
+        let ticket = route.context.ticket
+        viewModel.acceptSaleChildUpdate(updatedSale, from: ticket)
+    }
+
+    private func retireInvalidPaymentRoute() {
+        guard let route = paymentRoute, !route.isCurrent else { return }
+        route.finish()
+        paymentRoute = nil
     }
 
     private var shouldShowSummaryGroup: Bool {
         !viewModel.cartItems.isEmpty ||
         viewModel.createdSale != nil ||
+        viewModel.previewReadMessage != nil ||
         viewModel.errorMessage != nil ||
         viewModel.finalConsumerInvoiceWarning != nil ||
         !viewModel.backendPreviewWarnings.isEmpty ||
@@ -232,17 +384,25 @@ struct SaleCartView: View {
                 Spacer(minLength: 8)
 
                 if viewModel.canEditCart {
-                    NavigationLink {
+                    NavigationLink(isActive: saleReadChildBinding("customer", canOpen: { viewModel.canEditCart })) {
+                        let sourceSaleId = viewModel.createdSale?.id
                         CustomerPickerView(
                             viewModel: CustomerPickerViewModel(
                                 organizationId: viewModel.organizationId,
                                 effectivePermissions: viewModel.effectivePermissions,
-                                customersRepository: resolvedCustomersRepository
+                                customersRepository: resolvedCustomersRepository,
+                                isContextCurrent: { viewModel.canEditCart && viewModel.createdSale?.id == sourceSaleId },
+                                onAccessDenied: { _ in
+                                    guard viewModel.canEditCart, viewModel.createdSale?.id == sourceSaleId else { return }
+                                    viewModel.errorMessage = BusinessReadAccessState.restrictedMessage
+                                }
                             ),
                             onSelect: { customer in
+                                guard viewModel.canEditCart, viewModel.createdSale?.id == sourceSaleId else { return }
                                 viewModel.selectCustomer(customer)
                             }
                         )
+                        .id([viewModel.organizationId, viewModel.branchId, viewModel.activityId, sourceSaleId ?? "draft"] + viewModel.effectivePermissions.sorted())
                     } label: {
                         Text(viewModel.selectedCustomer == nil ? "Elegir" : "Cambiar")
                             .font(.footnote.weight(.semibold))
@@ -272,8 +432,36 @@ struct SaleCartView: View {
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    private var cashDashboardBinding: Binding<Bool> {
+        let owner = viewModel.cashReadOwner
+        let id = owner?.dashboardId
+        return Binding(
+            get: { if let owner, let id { return owner.canPresentDashboard(id) }; return false },
+            set: { presented in if !presented, let owner, let id { owner.finishDashboard(id) } }
+        )
+    }
+
+    @ViewBuilder
+    private var cashDashboardDestination: some View {
+        if let owner = viewModel.cashReadOwner, let id = owner.dashboardId, owner.canPresentDashboard(id) {
+            CashDashboardRouteView(
+                viewModel: CashDashboardViewModel(
+                    organizationId: viewModel.organizationId,
+                    branchId: viewModel.branchId,
+                    permissions: viewModel.effectivePermissions,
+                    cashRepository: cashRepository,
+                    isContextCurrent: { owner.canPresentDashboard(id) }
+                )
+            )
+            .id(id)
+        }
+    }
+
     private var operationalCashBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let cart = viewModel
+        let revision = cart.revisions
+        let parentCheck = isCashContextCurrent
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: "banknote")
                     .font(.body.weight(.semibold))
@@ -288,24 +476,18 @@ struct SaleCartView: View {
             }
 
             SaleCartCashCard(
-                organizationId: viewModel.organizationId,
-                branchId: viewModel.branchId,
-                permissions: viewModel.effectivePermissions,
+                organizationId: cart.organizationId,
+                branchId: cart.branchId,
+                permissions: cart.effectivePermissions,
                 cashRepository: cashRepository,
-                onSessionChanged: { session in
-                    viewModel.cashSessionId = session?.isOpen == true ? session?.id : nil
+                isContextCurrent: { [weak cart] in
+                    guard let cart else { return false }
+                    return parentCheck() && cart.revisions == revision
                 },
-                dashboardDestination: {
-                    CashDashboardRouteView(
-                        viewModel: CashDashboardViewModel(
-                            organizationId: viewModel.organizationId,
-                            branchId: viewModel.branchId,
-                            permissions: viewModel.effectivePermissions,
-                            cashRepository: cashRepository
-                        )
-                    )
-                }
+                isSurfaceActive: isCashSurfaceActive,
+                onOwnerReady: { viewModel.bindCashRead($0) }
             )
+            .id([cart.organizationId, cart.branchId, cart.activityId, revision.catalogRevision, revision.taxConfigurationRevision] + cart.effectivePermissions.sorted())
         }
         .padding(12)
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -352,6 +534,12 @@ struct SaleCartView: View {
 
     private var productSearchBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let message = viewModel.catalogReadMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
@@ -887,6 +1075,10 @@ struct SaleCartView: View {
             NexoMessageBanner(warning, style: .warning)
         }
 
+        if let message = viewModel.previewReadMessage {
+            NexoMessageBanner(message, style: .warning)
+        }
+
         ForEach(Array(viewModel.backendPreviewWarnings.enumerated()), id: \.offset) { _, warning in
             NexoMessageBanner(warning, style: .warning)
         }
@@ -897,6 +1089,7 @@ struct SaleCartView: View {
     }
 
     private var hasVisibleMessage: Bool {
+        viewModel.previewReadMessage != nil ||
         viewModel.errorMessage != nil ||
         viewModel.finalConsumerInvoiceWarning != nil ||
         viewModel.infoMessage != nil
@@ -1072,23 +1265,24 @@ struct SaleCartView: View {
                         .buttonStyle(.bordered)
                     }
 
-                    NavigationLink {
-                        SaleDetailView(
-                            viewModel: viewModel.makeSaleDetailViewModel(for: sale),
-                            customersRepository: resolvedCustomersRepository,
-                            catalogRepository: viewModel.catalogRepositoryForSaleEditing,
-                            contextRepository: viewModel.contextRepositoryForSaleEditing,
-                            verticalContext: viewModel.verticalContextForSaleEditing,
-                            salesHistoryRepository: salesHistoryRepository ?? PreviewSaleCartSalesHistoryRepository(),
-                            cashRepository: cashRepository,
-                            paymentsRepository: paymentsRepository,
-                            receivablesRepository: receivablesRepository,
-                            documentsRepository: documentsRepository,
-                            onSaleUpdated: { updatedSale in
-                                viewModel.updateCreatedSale(updatedSale)
-                                Task { await viewModel.refreshPendingSales() }
-                            }
-                        )
+                    NavigationLink(isActive: saleReadChildBinding("detail", sale: sale, canOpen: { viewModel.createdSale == sale })) {
+                        if let ticket = saleReadChildUpdateTicket, ticket.saleId == sale.id, viewModel.saleChildUpdateIsCurrent(ticket) {
+                            SaleDetailView(
+                                viewModel: viewModel.makeSaleDetailViewModel(for: sale, updateTicket: ticket),
+                                customersRepository: resolvedCustomersRepository,
+                                catalogRepository: viewModel.catalogRepositoryForSaleEditing,
+                                contextRepository: viewModel.contextRepositoryForSaleEditing,
+                                verticalContext: viewModel.verticalContextForSaleEditing,
+                                salesHistoryRepository: salesHistoryRepository ?? PreviewSaleCartSalesHistoryRepository(),
+                                cashRepository: cashRepository,
+                                paymentsRepository: paymentsRepository,
+                                receivablesRepository: receivablesRepository,
+                                documentsRepository: documentsRepository,
+                                onSaleUpdated: { updatedSale in
+                                    viewModel.acceptSaleChildUpdate(updatedSale, from: ticket)
+                                }
+                            )
+                        }
                     } label: {
                         Label("Detalle", systemImage: "doc.text.magnifyingglass")
                             .frame(maxWidth: .infinity)
@@ -1096,12 +1290,23 @@ struct SaleCartView: View {
                     .buttonStyle(.bordered)
                 }
             }
-        } else if !viewModel.cartItems.isEmpty {
+        } else if !viewModel.cartItems.isEmpty || viewModel.hasUnresolvedQuickSale {
             VStack(alignment: .leading, spacing: 10) {
                 if let status = viewModel.calculationStatusText {
                     Label(status, systemImage: viewModel.isPreviewing ? "arrow.triangle.2.circlepath" : "checkmark.seal")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                if let message = viewModel.quickSaleRegistrationMessage {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+                if viewModel.hasUnresolvedQuickSale && viewModel.canRetryQuickSaleRegistration {
+                    Button("Reintentar registro") {
+                        Task { await viewModel.retryQuickSaleRegistration() }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!viewModel.canRetryQuickSaleRegistration)
                 }
 
                 Button {
@@ -1136,7 +1341,7 @@ struct SaleCartView: View {
 
     private var pendingSaleDeletionConfirmationBinding: Binding<Bool> {
         Binding(
-            get: { pendingSaleDeletionCandidate != nil },
+            get: { pendingSaleDeletionCandidate.map { viewModel.canConfirmPendingSaleDeletion($0) } ?? false },
             set: { isPresented in
                 if !isPresented {
                     pendingSaleDeletionCandidate = nil
@@ -1146,10 +1351,11 @@ struct SaleCartView: View {
     }
 
     private var pendingSaleDeletionConfirmationMessage: String {
-        guard let sale = pendingSaleDeletionCandidate else {
+        guard let selection = pendingSaleDeletionCandidate, viewModel.canConfirmPendingSaleDeletion(selection) else {
             return "La venta se cancelará y saldrá de pendientes."
         }
 
+        let sale = selection.sale
         let displayNumber = sale.number?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyForSaleCart ?? sale.id
         return "Se cancelará \(displayNumber) y saldrá de ventas pendientes. No se borra historial fiscal ni comprobantes."
     }
@@ -1191,6 +1397,16 @@ struct SaleCartView: View {
                     NexoMessageBanner(message, style: .warning)
                 }
 
+                if let message = viewModel.pendingSaleDeletionMessage {
+                    NexoMessageBanner(message, style: .warning)
+                }
+                if viewModel.hasUnresolvedPendingSaleDeletion {
+                    Button("Comprobar cancelación") {
+                        Task { await viewModel.checkPendingSaleDeletion() }
+                    }
+                    .disabled(!viewModel.canCheckPendingSaleDeletion)
+                }
+
                 if viewModel.isLoadingPendingSales && viewModel.visiblePendingSales.isEmpty {
                     ProgressView("Buscando ventas pendientes…")
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1198,23 +1414,24 @@ struct SaleCartView: View {
 
                 if isPendingSalesExpanded {
                     ForEach(Array(viewModel.visiblePendingSales.prefix(5))) { sale in
-                        NavigationLink {
-                            SaleDetailView(
-                                viewModel: viewModel.makeSaleDetailViewModel(for: sale),
-                                customersRepository: resolvedCustomersRepository,
-                                catalogRepository: viewModel.catalogRepositoryForSaleEditing,
-                                contextRepository: viewModel.contextRepositoryForSaleEditing,
-                                verticalContext: viewModel.verticalContextForSaleEditing,
-                                salesHistoryRepository: salesHistoryRepository ?? PreviewSaleCartSalesHistoryRepository(),
-                                cashRepository: cashRepository,
-                                paymentsRepository: paymentsRepository,
-                                receivablesRepository: receivablesRepository,
-                                documentsRepository: documentsRepository,
-                                onSaleUpdated: { updatedSale in
-                                    viewModel.updateCreatedSale(updatedSale)
-                                    Task { await viewModel.refreshPendingSales() }
-                                }
-                            )
+                        NavigationLink(isActive: saleReadChildBinding("pending:\(sale.id)", sale: sale, canOpen: { viewModel.hasAuthorizedPendingSalesRead && viewModel.visiblePendingSales.contains(sale) })) {
+                            if let ticket = saleReadChildUpdateTicket, ticket.saleId == sale.id, viewModel.saleChildUpdateIsCurrent(ticket) {
+                                SaleDetailView(
+                                    viewModel: viewModel.makeSaleDetailViewModel(for: sale, updateTicket: ticket),
+                                    customersRepository: resolvedCustomersRepository,
+                                    catalogRepository: viewModel.catalogRepositoryForSaleEditing,
+                                    contextRepository: viewModel.contextRepositoryForSaleEditing,
+                                    verticalContext: viewModel.verticalContextForSaleEditing,
+                                    salesHistoryRepository: salesHistoryRepository ?? PreviewSaleCartSalesHistoryRepository(),
+                                    cashRepository: cashRepository,
+                                    paymentsRepository: paymentsRepository,
+                                    receivablesRepository: receivablesRepository,
+                                    documentsRepository: documentsRepository,
+                                    onSaleUpdated: { updatedSale in
+                                        viewModel.acceptSaleChildUpdate(updatedSale, from: ticket)
+                                    }
+                                )
+                            }
                         } label: {
                             SaleCartPendingSaleRow(
                                 sale: sale,
@@ -1227,7 +1444,7 @@ struct SaleCartView: View {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if viewModel.canDeletePendingSale(sale) {
                                 Button(role: .destructive) {
-                                    pendingSaleDeletionCandidate = sale
+                                    pendingSaleDeletionCandidate = viewModel.makePendingSaleDeletionSelection(for: sale)
                                 } label: {
                                     Label("Eliminar", systemImage: "trash")
                                 }
@@ -1279,34 +1496,29 @@ struct SaleCartView: View {
         return count == 1 ? "1 ítem" : "\(count) ítems"
     }
     private func preparePaymentNavigation(for sale: BusinessSale) {
-        guard !isPreparingPaymentNavigation else { return }
-
-        isPreparingPaymentNavigation = true
-        paymentPreparationMessage = nil
-
-        Task {
-            let paymentViewModel = PaymentRegisterViewModel(
-                organizationId: viewModel.organizationId,
+        guard !isPreparingPaymentNavigation, paymentRoute == nil else { return }
+        let cart = viewModel
+        guard let route = SaleCartPaymentRoute(cart: cart, sale: sale, makeViewModel: { context in
+            PaymentRegisterViewModel(
+                organizationId: cart.organizationId,
                 branchId: sale.branchId,
                 sale: sale,
-                effectivePermissions: viewModel.effectivePermissions,
+                effectivePermissions: cart.effectivePermissions,
                 cashRepository: cashRepository,
                 paymentsRepository: paymentsRepository,
                 receivablesRepository: receivablesRepository,
                 documentsRepository: documentsRepository,
-                salesRepository: viewModel.salesRepositoryForPaymentReadiness,
-                activityId: sale.activityId ?? viewModel.activityId,
-                revisions: viewModel.revisions
+                salesRepository: cart.salesRepositoryForPaymentReadiness,
+                activityId: sale.activityId ?? cart.activityId,
+                revisions: cart.revisions,
+                isContextCurrent: { [context] in context.isCurrent }
             )
-
-            await paymentViewModel.prepareForCashCollectionIfNeeded()
-
-            await MainActor.run {
-                self.preparedPaymentViewModel = paymentViewModel
-                self.isPreparingPaymentNavigation = false
-                self.shouldShowPaymentRegister = true
-            }
+        }) else {
+            paymentPreparationMessage = "Actualiza la venta para comprobar que siga disponible para cobrar."
+            return
         }
+        paymentPreparationMessage = nil
+        paymentRoute = route
     }
 
     private var shouldShowLineDiscountSelection: Bool {
@@ -1906,98 +2118,116 @@ private struct DiscountMiniMetric: View {
     }
 }
 
-private struct SaleCartCashCard<DashboardDestination: View>: View {
-    @State private var viewModel: CashDashboardViewModel
-    private let onSessionChanged: (CashSession?) -> Void
-    private let dashboardDestination: () -> DashboardDestination
+private struct SaleCartCashCard: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var cash: SaleCartCashReadLifetime
+    private let onOwnerReady: (SaleCartCashReadLifetime) -> Void
 
     init(
         organizationId: String,
         branchId: String,
         permissions: Set<String>,
         cashRepository: CashRepository,
-        onSessionChanged: @escaping (CashSession?) -> Void,
-        @ViewBuilder dashboardDestination: @escaping () -> DashboardDestination
+        isContextCurrent: @escaping () -> Bool,
+        isSurfaceActive: @escaping () -> Bool,
+        onOwnerReady: @escaping (SaleCartCashReadLifetime) -> Void
     ) {
-        _viewModel = State(
-            initialValue: CashDashboardViewModel(
-                organizationId: organizationId,
-                branchId: branchId,
-                permissions: permissions,
-                cashRepository: cashRepository
-            )
+        let model = CashDashboardViewModel(
+            organizationId: organizationId,
+            branchId: branchId,
+            permissions: permissions,
+            cashRepository: cashRepository,
+            ownsReadLifetime: true,
+            isContextCurrent: isContextCurrent,
+            isSurfaceActive: isSurfaceActive
         )
-        self.onSessionChanged = onSessionChanged
-        self.dashboardDestination = dashboardDestination
+        _cash = State(initialValue: SaleCartCashReadLifetime(model: model))
+        self.onOwnerReady = onOwnerReady
     }
+
+    private var viewModel: CashDashboardViewModel { cash.model }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if viewModel.isLoading {
+            if viewModel.isAccessDenied {
+                Label("Acceso restringido", systemImage: "lock.shield")
+                    .font(.subheadline.weight(.semibold))
+            } else if !cash.canUseCard {
+                Label("Caja sin verificar", systemImage: "questionmark.circle")
+                    .font(.subheadline.weight(.semibold))
+            } else if viewModel.isLoading {
                 ProgressView("Consultando caja…")
-            } else if let session = viewModel.currentSession, session.isOpen {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label("Caja abierta", systemImage: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.green)
-
-                        if let expected = session.expectedAmount {
-                            Text("Efectivo esperado: \(expected.displayText)")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Spacer()
-
-                    NavigationLink("Ver caja") {
-                        dashboardDestination()
-                    }
-                    .font(.footnote.weight(.semibold))
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
+            } else if viewModel.hasPendingOperation {
+                ProgressView("Esperando confirmación de caja…")
+            } else if viewModel.hasPendingJournal {
+                Label("Operación de caja sin confirmar", systemImage: "exclamationmark.lock")
+                    .font(.subheadline.weight(.semibold))
+                Text("Las nuevas operaciones de caja permanecen bloqueadas.")
+                    .font(.footnote)
+            } else if viewModel.hasAuthorizedRead {
+                if let session = viewModel.currentSession, session.isOpen {
+                    Label("Caja abierta", systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.green)
+                    Text(viewModel.currentExpectedAmount.map { "Efectivo esperado: \($0.displayText)" } ?? "Saldo sin verificar")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
                     Label("Caja cerrada", systemImage: "lock")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.orange)
-
-                    Text("Puedes registrar ventas pendientes, pero para cobrar en efectivo necesitas abrir caja.")
+                    Text("Puedes registrar ventas pendientes. Para cobrar en efectivo necesitas una caja abierta.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-
-                    HStack {
-                        Button {
-                            Task {
-                                viewModel.openingAmount = "0.00"
-                                await viewModel.openCash()
-                                onSessionChanged(viewModel.currentSession)
-                            }
-                        } label: {
-                            if viewModel.isMutating {
-                                ProgressView()
-                            } else {
-                                Label("Abrir caja", systemImage: "lock.open")
-                            }
-                        }
-                        .disabled(!viewModel.canOpen || viewModel.isMutating)
-
-                        NavigationLink("Ver caja") {
-                            dashboardDestination()
-                        }
-                    }
                 }
+            } else {
+                Label("Caja sin verificar", systemImage: "questionmark.circle")
+                    .font(.subheadline.weight(.semibold))
+                Text("Actualiza para consultar el estado de caja.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
-            if let message = viewModel.errorMessage {
+            HStack {
+                if viewModel.canOpen {
+                    Button("Abrir caja") { Task { await cash.openCash() } }
+                        .disabled(!cash.canUseCard || viewModel.hasPendingOperation)
+                }
+                if viewModel.hasAuthorizedRead || viewModel.canOpen {
+                    Button("Ver caja") { cash.beginDashboard() }
+                        .disabled(!cash.canUseCard || viewModel.hasPendingOperation)
+                }
+                Button("Actualizar") { Task { await cash.refresh() } }
+                    .disabled(!cash.canUseCard || viewModel.isLoading || viewModel.hasPendingOperation)
+            }
+            .font(.footnote.weight(.semibold))
+
+            if cash.canUseCard, let message = viewModel.errorMessage {
                 NexoMessageBanner(message, style: .error)
+            }
+            if cash.canUseCard, let message = viewModel.successMessage {
+                Text(message).font(.footnote)
             }
         }
         .task {
-            if viewModel.state == .idle {
-                await viewModel.load()
-                onSessionChanged(viewModel.currentSession)
-            }
+            guard !Task.isCancelled else { return }
+            onOwnerReady(cash)
+            await cash.appear(sceneIsActive: scenePhase == .active)
+        }
+        .onDisappear { cash.disappear() }
+        .onChange(of: scenePhase) { _, phase in
+            cash.setSceneActive(phase == .active)
+            if phase == .active { Task { await cash.resumeVisible() } }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { cash.invalidateContext() }
+        }
+        .onChange(of: viewModel.surfaceIsActive) { _, active in
+            if active { Task { await cash.resumeVisible() } }
+            else { cash.retireSurface() }
+        }
+        .onChange(of: cash.dashboardId) { _, id in
+            if id == nil { Task { await cash.resumeVisible() } }
         }
     }
 }

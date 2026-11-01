@@ -4,12 +4,14 @@
 //
 //  Created by José Ruiz on 11/6/26.
 //
-
 import SwiftUI
 
 struct BusinessElectronicDocumentsListView: View {
     @Bindable private var viewModel: BusinessElectronicDocumentsViewModel
     private let documentsRepository: BusinessDocumentsRepository
+    @State private var detailViewModel: BusinessElectronicDocumentDetailViewModel?
+    @State private var detailGeneration: UInt64?
+    @State private var showsDetail = false
 
     init(
         viewModel: BusinessElectronicDocumentsViewModel,
@@ -55,6 +57,16 @@ struct BusinessElectronicDocumentsListView: View {
                 .accessibilityLabel("Actualizar comprobantes")
             }
         }
+        .navigationDestination(isPresented: $showsDetail) {
+            if let detailViewModel, let detailGeneration, viewModel.canPresentResult(from: detailGeneration) {
+                BusinessElectronicDocumentDetailView(viewModel: detailViewModel)
+            }
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            showsDetail = false
+            detailViewModel = nil
+            detailGeneration = nil
+        }
         .refreshable {
             await viewModel.load()
         }
@@ -94,13 +106,13 @@ struct BusinessElectronicDocumentsListView: View {
             LazyVGrid(columns: metricColumns, spacing: 10) {
                 BusinessElectronicDocumentMetric(
                     title: "Total",
-                    value: String(viewModel.documents.count),
+                    value: viewModel.isAccessDenied ? "Restringido" : String(viewModel.documents.count),
                     systemImage: "tray.full"
                 )
 
                 BusinessElectronicDocumentMetric(
                     title: "Autorizados",
-                    value: String(authorizedDocumentsCount),
+                    value: viewModel.isAccessDenied ? "Restringido" : String(authorizedDocumentsCount),
                     systemImage: "checkmark.seal"
                 )
             }
@@ -190,7 +202,13 @@ struct BusinessElectronicDocumentsListView: View {
             subtitle: documentsSubtitle,
             systemImage: "doc.text"
         ) {
-            if viewModel.isLoading && viewModel.documents.isEmpty {
+            if viewModel.isAccessDenied {
+                ContentUnavailableView(
+                    "Acceso restringido",
+                    systemImage: "lock.fill",
+                    description: Text(BusinessReadAccessState.restrictedMessage)
+                )
+            } else if viewModel.isLoading && viewModel.documents.isEmpty {
                 BusinessElectronicDocumentLoadingRow(title: "Cargando comprobantes…")
             } else if viewModel.documents.isEmpty {
                 BusinessElectronicDocumentEmptyState(
@@ -201,19 +219,15 @@ struct BusinessElectronicDocumentsListView: View {
             } else {
                 VStack(spacing: 10) {
                     ForEach(viewModel.documents) { document in
-                        NavigationLink {
-                            BusinessElectronicDocumentDetailView(
-                                viewModel: BusinessElectronicDocumentDetailViewModel(
-                                    organizationId: viewModel.organizationId,
-                                    documentId: document.documentId,
-                                    effectivePermissions: viewModel.effectivePermissions,
-                                    documentsRepository: documentsRepository,
-                                    onDocumentMutated: { await viewModel.load() }
-                                )
-                            )
+                        Button {
+                            guard let prepared = viewModel.makeDetailViewModel(for: document) else { return }
+                            detailViewModel = prepared
+                            detailGeneration = viewModel.accessGeneration
+                            showsDetail = true
                         } label: {
                             BusinessElectronicDocumentRow(document: document)
                         }
+
                         .buttonStyle(.plain)
                     }
                 }
@@ -243,6 +257,7 @@ struct BusinessElectronicDocumentsListView: View {
     }
 
     private var documentsSubtitle: String {
+        if viewModel.isAccessDenied { return "Consulta no autorizada." }
         if viewModel.documents.isEmpty {
             return "Sin resultados con los filtros actuales."
         }
@@ -743,5 +758,232 @@ private extension View {
             ),
             documentsRepository: PreviewBusinessDocumentsRepository()
         )
+    }
+}
+
+
+struct BusinessScopedDocumentsView: View {
+    @State private var viewModel: BusinessScopedDocumentsViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    private let electronicRepository: (any BusinessElectronicDocumentsScopedReadRepository)?
+    private let readAvailable: Bool
+    private let organizationId, branchId, activityId: String
+    private let branchName: String
+    private let activityName: String
+    private let isContextCurrent: () -> Bool
+    private let isSurfaceActive: () -> Bool
+
+    init(organizationId: String, branchId: String, activityId: String, branchName: String, activityName: String,
+         repository: any BusinessDocumentsScopedReadRepository, readAvailable: Bool,
+         isContextCurrent: @escaping () -> Bool, isSurfaceActive: @escaping () -> Bool) {
+        _viewModel = State(initialValue: BusinessScopedDocumentsViewModel(organizationId: organizationId,
+            branchId: branchId, activityId: activityId, repository: repository, readAvailable: readAvailable,
+            isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive))
+        self.electronicRepository = repository as? any BusinessElectronicDocumentsScopedReadRepository
+        self.readAvailable = readAvailable; self.organizationId = organizationId; self.branchId = branchId; self.activityId = activityId
+        self.branchName = branchName; self.activityName = activityName
+        self.isContextCurrent = isContextCurrent; self.isSurfaceActive = isSurfaceActive
+    }
+
+    private var shouldRead: Bool { scenePhase == .active && isSurfaceActive() && isContextCurrent() }
+
+    var body: some View {
+        List {
+            Section {
+                Label(branchName, systemImage: "building.2")
+                Text(activityName).foregroundStyle(.secondary)
+            }
+            if shouldRead, readAvailable, let electronicRepository {
+                Section {
+                    NavigationLink {
+                        BusinessScopedElectronicDocumentsView(organizationId: organizationId, branchId: branchId, activityId: activityId,
+                            branchName: branchName, activityName: activityName, repository: electronicRepository, readAvailable: readAvailable,
+                            isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive)
+                    } label: { Label("Documentos electrónicos", systemImage: "doc.text.magnifyingglass") }
+                }
+            }
+            if shouldRead {
+                if viewModel.isLoading {
+                    ProgressView("Consultando comprobantes…")
+                } else if let message = viewModel.errorMessage {
+                    Text(message).foregroundStyle(.secondary)
+                } else if viewModel.isAccessDenied {
+                    Text("No tienes acceso a los comprobantes de esta sucursal.")
+                } else if viewModel.hasAuthorizedRead {
+                    Section {
+                        if viewModel.documents.isEmpty {
+                            Text("No hay comprobantes en esta sucursal.").foregroundStyle(.secondary)
+                        }
+                        ForEach(viewModel.documents) { document in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(document.displayNumber)
+                                    .font(.headline)
+                                Text(document.typeTitle).font(.subheadline).foregroundStyle(.secondary)
+                                HStack {
+                                    Text(document.statusTitle)
+                                    Spacer()
+                                    Text(document.createdAt, format: .dateTime.day().month().year().hour().minute())
+                                }.font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    } footer: {
+                        if viewModel.hasMore {
+                            Text("Se muestran los \(viewModel.documents.count) comprobantes más recientes de \(viewModel.total).")
+                        } else {
+                            Text("\(viewModel.total) comprobantes")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Comprobantes de sucursal")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await viewModel.load() } } label: { Image(systemName: "arrow.clockwise") }
+                    .disabled(viewModel.isLoading || !shouldRead)
+                    .accessibilityLabel("Actualizar comprobantes")
+            }
+        }
+        .refreshable { if shouldRead { await viewModel.load() } }
+        .task(id: shouldRead) {
+            if shouldRead { await viewModel.resume() } else { viewModel.suspend() }
+        }
+        .onDisappear { viewModel.suspend() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { viewModel.suspend() } }
+        .onChange(of: isSurfaceActive()) { _, active in if !active { viewModel.suspend() } }
+        .onChange(of: isContextCurrent()) { _, current in if !current { viewModel.invalidateContext() } }
+    }
+}
+
+private struct ScopedElectronicDocumentSelection: Hashable {
+    let id, saleId: String
+}
+
+struct BusinessScopedElectronicDocumentsView: View {
+    @State private var viewModel: BusinessScopedElectronicDocumentsViewModel
+    @State private var selected: ScopedElectronicDocumentSelection?
+    @Environment(\.scenePhase) private var scenePhase
+    private let organizationId, branchId, activityId, branchName, activityName: String
+    private let repository: any BusinessElectronicDocumentsScopedReadRepository
+    private let readAvailable: Bool
+    private let isContextCurrent: () -> Bool
+    private let isSurfaceActive: () -> Bool
+
+    init(organizationId: String, branchId: String, activityId: String, branchName: String, activityName: String,
+        repository: any BusinessElectronicDocumentsScopedReadRepository, readAvailable: Bool,
+        isContextCurrent: @escaping () -> Bool, isSurfaceActive: @escaping () -> Bool) {
+        _viewModel = State(initialValue: BusinessScopedElectronicDocumentsViewModel(organizationId: organizationId,
+            branchId: branchId, activityId: activityId, repository: repository, readAvailable: readAvailable,
+            isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive))
+        self.organizationId = organizationId; self.branchId = branchId; self.activityId = activityId
+        self.branchName = branchName; self.activityName = activityName; self.repository = repository
+        self.readAvailable = readAvailable; self.isContextCurrent = isContextCurrent; self.isSurfaceActive = isSurfaceActive
+    }
+    private var shouldRead: Bool { scenePhase == .active && isSurfaceActive() && isContextCurrent() }
+    var body: some View {
+        List {
+            Section { Label(branchName, systemImage: "building.2"); Text(activityName).foregroundStyle(.secondary) }
+            if shouldRead {
+                if viewModel.isLoading { ProgressView("Consultando documentos…") }
+                else if let message = viewModel.errorMessage { Text(message).foregroundStyle(.secondary) }
+                else if viewModel.isAccessDenied { Text("No tienes acceso a los documentos de esta sucursal.") }
+                else if viewModel.hasAuthorizedRead {
+                    Section {
+                        if viewModel.documents.isEmpty { Text("No hay documentos electrónicos en esta sucursal.").foregroundStyle(.secondary) }
+                        ForEach(viewModel.documents) { document in
+                            Button {
+                                guard shouldRead, viewModel.hasAuthorizedRead else { return }
+                                selected = ScopedElectronicDocumentSelection(id: document.id, saleId: document.saleId)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(document.displayNumber).font(.headline)
+                                    Text(document.typeTitle).font(.subheadline).foregroundStyle(.secondary)
+                                    HStack { Text(document.statusTitle); Spacer(); Text(document.formattedTotal) }.font(.subheadline)
+                                    Text(document.issueDate, format: .dateTime.day().month().year()).font(.caption).foregroundStyle(.secondary)
+                                }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
+                            }.buttonStyle(.plain)
+                        }
+                    } footer: {
+                        if viewModel.hasMore { Text("Se muestran los \(viewModel.documents.count) documentos más recientes de \(viewModel.total).") }
+                        else { Text("\(viewModel.total) documentos") }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Documentos electrónicos").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selected) { item in
+            BusinessScopedElectronicDocumentDetailView(organizationId: organizationId, branchId: branchId, activityId: activityId,
+                branchName: branchName, saleId: item.saleId, documentId: item.id, repository: repository, readAvailable: readAvailable,
+                isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive).id(item)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await viewModel.load() } } label: { Image(systemName: "arrow.clockwise") }
+                    .disabled(viewModel.isLoading || !shouldRead).accessibilityLabel("Actualizar documentos")
+            }
+        }
+        .refreshable { if shouldRead { await viewModel.load() } }
+        .task(id: shouldRead) { if shouldRead { await viewModel.resume() } else { viewModel.suspend(); selected = nil } }
+        .onDisappear { viewModel.suspend() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { viewModel.suspend(); selected = nil } }
+        .onChange(of: isSurfaceActive()) { _, active in if !active { viewModel.suspend(); selected = nil } }
+        .onChange(of: isContextCurrent()) { _, current in if !current { viewModel.invalidateContext(); selected = nil } }
+    }
+}
+
+struct BusinessScopedElectronicDocumentDetailView: View {
+    @State private var viewModel: BusinessScopedElectronicDocumentDetailViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    private let branchName: String
+    private let isContextCurrent: () -> Bool
+    private let isSurfaceActive: () -> Bool
+    init(organizationId: String, branchId: String, activityId: String, branchName: String, saleId: String?, documentId: String,
+        repository: any BusinessElectronicDocumentsScopedReadRepository, readAvailable: Bool,
+        isContextCurrent: @escaping () -> Bool, isSurfaceActive: @escaping () -> Bool) {
+        _viewModel = State(initialValue: BusinessScopedElectronicDocumentDetailViewModel(organizationId: organizationId,
+            branchId: branchId, activityId: activityId, saleId: saleId, documentId: documentId, repository: repository,
+            readAvailable: readAvailable, isContextCurrent: isContextCurrent, isSurfaceActive: isSurfaceActive))
+        self.branchName = branchName; self.isContextCurrent = isContextCurrent; self.isSurfaceActive = isSurfaceActive
+    }
+    private var shouldRead: Bool { scenePhase == .active && isSurfaceActive() && isContextCurrent() }
+    var body: some View {
+        List {
+            Label(branchName, systemImage: "building.2")
+            if shouldRead {
+                if viewModel.isLoading { ProgressView("Consultando documento…") }
+                else if let message = viewModel.errorMessage { Text(message).foregroundStyle(.secondary) }
+                else if viewModel.isAccessDenied { Text("No tienes acceso a este documento.") }
+                else if let document = viewModel.document?.summary {
+                    Section {
+                        LabeledContent("Número", value: document.displayNumber)
+                        LabeledContent("Tipo", value: document.typeTitle)
+                        LabeledContent("Estado", value: document.statusTitle)
+                        LabeledContent("Total", value: document.formattedTotal)
+                        LabeledContent("Emisión") { Text(document.issueDate, format: .dateTime.day().month().year().hour().minute()) }
+                        LabeledContent("Ambiente", value: document.environment == "test" ? "Pruebas" : "Producción")
+                    }
+                    Section("Cliente") { Text(document.customerName); Text(document.customerIdentification).foregroundStyle(.secondary) }
+                    Section("Clave de acceso") { Text(document.accessKey).font(.footnote).monospacedDigit() }
+                    if let authorization = document.authorizationNumber {
+                        Section("Autorización") { Text(authorization).font(.footnote).monospacedDigit() }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Documento electrónico").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await viewModel.load() } } label: { Image(systemName: "arrow.clockwise") }
+                    .disabled(viewModel.isLoading || !shouldRead).accessibilityLabel("Actualizar documento")
+            }
+        }
+        .refreshable { if shouldRead { await viewModel.load() } }
+        .task(id: shouldRead) { if shouldRead { await viewModel.resume() } else { viewModel.suspend() } }
+        .onDisappear { viewModel.suspend() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { viewModel.suspend() } }
+        .onChange(of: isSurfaceActive()) { _, active in if !active { viewModel.suspend() } }
+        .onChange(of: isContextCurrent()) { _, current in if !current { viewModel.invalidateContext() } }
     }
 }

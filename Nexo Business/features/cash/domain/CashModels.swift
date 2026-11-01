@@ -167,6 +167,7 @@ struct RegisterCashMovementRequest: Encodable, Equatable, Sendable {
 
 struct CashSession: Decodable, Equatable, Identifiable, Sendable {
     let id: String
+    let organizationId: String?
     let branchId: String
     let status: String
     let openedAt: Date?
@@ -185,9 +186,11 @@ struct CashSession: Decodable, Equatable, Identifiable, Sendable {
         openingAmount: MoneyAmount?,
         countedAmount: MoneyAmount?,
         expectedAmount: MoneyAmount? = nil,
-        differenceAmount: MoneyAmount? = nil
+        differenceAmount: MoneyAmount? = nil,
+        organizationId: String? = nil
     ) {
         self.id = id
+        self.organizationId = organizationId
         self.branchId = branchId
         self.status = status
         self.openedAt = openedAt
@@ -200,6 +203,7 @@ struct CashSession: Decodable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id
+        case organizationId
         case branchId
         case status
         case openedAt
@@ -217,8 +221,9 @@ struct CashSession: Decodable, Equatable, Identifiable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
+        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
         branchId = try container.decodeIfPresent(String.self, forKey: .branchId) ?? ""
-        status = try container.decodeIfPresent(String.self, forKey: .status) ?? "open"
+        status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
         openedAt = try container.decodeIfPresent(Date.self, forKey: .openedAt)
         closedAt = try container.decodeIfPresent(Date.self, forKey: .closedAt)
         openingAmount = try container.decodeIfPresent(MoneyAmount.self, forKey: .openingAmount)
@@ -234,6 +239,8 @@ struct CashSession: Decodable, Equatable, Identifiable, Sendable {
 
 struct CashMovement: Decodable, Equatable, Identifiable, Sendable {
     let id: String
+    let organizationId: String?
+    let branchId: String?
     let cashSessionId: String
     let type: CashMovementType
     let amount: MoneyAmount
@@ -248,9 +255,13 @@ struct CashMovement: Decodable, Equatable, Identifiable, Sendable {
         amount: MoneyAmount,
         note: String?,
         status: String? = nil,
-        createdAt: Date? = nil
+        createdAt: Date? = nil,
+        organizationId: String? = nil,
+        branchId: String? = nil
     ) {
         self.id = id
+        self.organizationId = organizationId
+        self.branchId = branchId
         self.cashSessionId = cashSessionId
         self.type = type
         self.amount = amount
@@ -261,6 +272,8 @@ struct CashMovement: Decodable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id
+        case organizationId
+        case branchId
         case cashSessionId
         case type
         case direction
@@ -275,10 +288,16 @@ struct CashMovement: Decodable, Equatable, Identifiable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
+        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
+        branchId = try container.decodeIfPresent(String.self, forKey: .branchId)
         cashSessionId = try container.decodeIfPresent(String.self, forKey: .cashSessionId) ?? ""
         let rawDirection = try container.decodeIfPresent(String.self, forKey: .direction)
         let rawType = try container.decodeIfPresent(String.self, forKey: .type)
-        type = CashMovementType(rawValue: rawDirection ?? rawType ?? "") ?? .adjustment
+        switch (rawDirection ?? rawType ?? "").lowercased() {
+        case "in", "inflow": type = .inflow
+        case "out", "outflow": type = .outflow
+        default: type = .adjustment
+        }
         amount = try container.decode(MoneyAmount.self, forKey: .amount)
         note = try container.decodeIfPresent(String.self, forKey: .note)
             ?? container.decodeIfPresent(String.self, forKey: .notes)
@@ -302,24 +321,16 @@ struct CashCurrentSessionResponse: Decodable, Equatable, Sendable {
     }
 
     init(from decoder: Decoder) throws {
-        if let container = try? decoder.container(keyedBy: CodingKeys.self) {
-            if let session = try? container.decodeIfPresent(CashSession.self, forKey: .session) {
-                self.session = session
-                return
-            }
-
-            if let session = try? container.decodeIfPresent(CashSession.self, forKey: .cashSession) {
-                self.session = session
-                return
-            }
-
-            if container.contains(.id) {
-                self.session = try CashSession(from: decoder)
-                return
-            }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        for key in [CodingKeys.session, .cashSession] where container.contains(key) {
+            session = try container.decodeIfPresent(CashSession.self, forKey: key)
+            return
         }
-
-        self.session = nil
+        if container.contains(.id) {
+            session = try CashSession(from: decoder)
+            return
+        }
+        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing cash session envelope"))
     }
 }
 
@@ -430,28 +441,29 @@ struct CashSessionsResponse: Decodable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        sessions = try container.decodeIfPresent([CashSession].self, forKey: .sessions)
-            ?? container.decodeIfPresent([CashSession].self, forKey: .cashSessions)
-            ?? container.decodeIfPresent([CashSession].self, forKey: .items)
-            ?? container.decodeIfPresent([CashSession].self, forKey: .results)
-            ?? container.decodeIfPresent([CashSession].self, forKey: .data)
-            ?? []
+        guard let key = [CodingKeys.sessions, .cashSessions, .items, .results, .data].first(where: { container.contains($0) }) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing sessions envelope"))
+        }
+        sessions = try container.decode([CashSession].self, forKey: key)
         totalCount = try container.decodeIfPresent(Int.self, forKey: .totalCount)
     }
 }
 
 struct CashMovementsResponse: Decodable, Equatable, Sendable {
     let movements: [CashMovement]
+    let cashSessionId: String?
     let totalCount: Int?
 
-    init(movements: [CashMovement], totalCount: Int? = nil) {
+    init(movements: [CashMovement], totalCount: Int? = nil, cashSessionId: String? = nil) {
         self.movements = movements
+        self.cashSessionId = cashSessionId
         self.totalCount = totalCount
     }
 
     private enum CodingKeys: String, CodingKey {
         case movements
         case cashMovements
+        case cashSessionId
         case items
         case results
         case data
@@ -460,18 +472,43 @@ struct CashMovementsResponse: Decodable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        movements = try container.decodeIfPresent([CashMovement].self, forKey: .movements)
-            ?? container.decodeIfPresent([CashMovement].self, forKey: .cashMovements)
-            ?? container.decodeIfPresent([CashMovement].self, forKey: .items)
-            ?? container.decodeIfPresent([CashMovement].self, forKey: .results)
-            ?? container.decodeIfPresent([CashMovement].self, forKey: .data)
-            ?? []
+        guard let key = [CodingKeys.movements, .cashMovements, .items, .results, .data].first(where: { container.contains($0) }) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing movements envelope"))
+        }
+        movements = try container.decode([CashMovement].self, forKey: key)
         totalCount = try container.decodeIfPresent(Int.self, forKey: .totalCount)
+        cashSessionId = try container.decodeIfPresent(String.self, forKey: .cashSessionId)
     }
 }
 
 private extension String {
     var nilIfBlank: String? {
         isEmpty ? nil : self
+    }
+}
+
+
+extension CashSession {
+    func isBoundCashRead(organizationId: String, branchId: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_.:-]{1,128}$"#, options: .regularExpression) != nil && self.branchId == branchId &&
+        (self.organizationId == nil || self.organizationId == organizationId) &&
+        ["open", "closing", "closed", "canceled"].contains(status.lowercased()) &&
+        cashReadAmountsValid([openingAmount, expectedAmount, countedAmount, differenceAmount].compactMap { $0 })
+    }
+}
+
+extension CashMovement {
+    func isBoundCashRead(organizationId: String, branchId: String, sessionId: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_.:-]{1,128}$"#, options: .regularExpression) != nil && cashSessionId == sessionId &&
+        (self.organizationId == nil || self.organizationId == organizationId) &&
+        (self.branchId == nil || self.branchId == branchId) && cashReadAmountsValid([amount])
+    }
+}
+
+private func cashReadAmountsValid(_ amounts: [MoneyAmount]) -> Bool {
+    Set(amounts.map(\.currency)).count <= 1 && amounts.allSatisfy {
+        !$0.currency.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        $0.amount.range(of: #"^-?[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil &&
+        Decimal(string: $0.amount, locale: Locale(identifier: "en_US_POSIX")).map { !$0.isNaN } == true
     }
 }

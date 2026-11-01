@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 21/6/26.
 //
-
 import Foundation
 import SwiftUI
 
@@ -45,7 +44,7 @@ private struct BusinessWorkforcePayrollRuntimeScope: Sendable {
     let activityId: String
 }
 
-private enum BusinessWorkforcePayrollTransportFailure: Error, CustomStringConvertible {
+enum BusinessWorkforcePayrollTransportFailure: Error, CustomStringConvertible {
     case invalidURL
     case unauthenticated
     case denied
@@ -54,6 +53,15 @@ private enum BusinessWorkforcePayrollTransportFailure: Error, CustomStringConver
     case unavailable
     case emptyResponse
 
+    static func forStatus(_ status: Int) -> BusinessWorkforcePayrollTransportFailure? {
+        switch status {
+        case 200..<300: return nil
+        case 401: return .unauthenticated
+        case 403: return .denied
+        case 409, 412: return .conflict
+        default: return .server(status)
+        }
+    }
     var description: String {
         switch self {
         case .invalidURL: return "Ruta de servicio no válida."
@@ -111,19 +119,16 @@ private enum BusinessWorkforcePayrollAuthenticatedTransport {
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
+            if Task.isCancelled { throw CancellationError() }
             throw BusinessWorkforcePayrollTransportFailure.unavailable
         }
         guard let http = response as? HTTPURLResponse else {
             throw BusinessWorkforcePayrollTransportFailure.unavailable
         }
-        switch http.statusCode {
-        case 200..<300: break
-        case 401: throw BusinessWorkforcePayrollTransportFailure.unauthenticated
-        case 403: throw BusinessWorkforcePayrollTransportFailure.denied
-        case 409, 412: throw BusinessWorkforcePayrollTransportFailure.conflict
-        default: throw BusinessWorkforcePayrollTransportFailure.server(http.statusCode)
-        }
+        if let failure = BusinessWorkforcePayrollTransportFailure.forStatus(http.statusCode) { throw failure }
         guard !data.isEmpty else { throw BusinessWorkforcePayrollTransportFailure.emptyResponse }
         return data
     }
@@ -163,7 +168,33 @@ private enum BusinessWorkforcePayrollRuntimeFactory {
     }
 }
 
+private struct BusinessWorkforcePresentationIdentity: Hashable {
+    let organizationId: String
+    let branchId: String
+    let activityId: String
+    let userId: String
+    let permissions: Set<String>
+    let capabilities: Set<String>
+}
+
 struct BusinessWorkforcePayrollHubView: View {
+    let context: BusinessContextResponse
+    let operationalSelection: BusinessOperationalSelection
+    let tokenStore: AuthTokenStoring
+    private var presentationIdentity: BusinessWorkforcePresentationIdentity {
+        let access = BusinessWorkforcePayrollContextResolver.workforce(context)
+        return .init(organizationId: context.organization.id, branchId: operationalSelection.branchId,
+            activityId: operationalSelection.activityId, userId: context.user.id,
+            permissions: access.allowedPermissions, capabilities: access.activeCapabilities)
+    }
+    var body: some View {
+        BusinessWorkforcePayrollHubContent(context: context, operationalSelection: operationalSelection, tokenStore: tokenStore)
+            .id(presentationIdentity)
+    }
+}
+
+private struct BusinessWorkforcePayrollHubContent: View {
+    @State private var workforceAccessScope = BusinessWorkforceAccessScope()
     private let context: BusinessContextResponse
     private let operationalSelection: BusinessOperationalSelection
     private let tokenStore: AuthTokenStoring
@@ -229,9 +260,9 @@ struct BusinessWorkforcePayrollHubView: View {
         switch destination {
         case .employeeDirectory:
             BusinessEmployeeDirectorySurfaceView(
-                repository: BusinessWorkforcePayrollRuntimeFactory.workforce(
-                    scope: runtimeScope,
-                    tokenStore: tokenStore
+                model: MyAttendanceViewModel(
+                    repository: BusinessWorkforcePayrollRuntimeFactory.workforce(scope: runtimeScope, tokenStore: tokenStore),
+                    organizationId: context.organization.id, accessContext: workforceAccess, accessScope: workforceAccessScope
                 )
             )
         case .myAttendance:
@@ -255,7 +286,8 @@ struct BusinessWorkforcePayrollHubView: View {
                 repository: BusinessWorkforcePayrollRuntimeFactory.workforce(
                     scope: runtimeScope,
                     tokenStore: tokenStore
-                )
+                ),
+                organizationId: context.organization.id, accessContext: workforceAccess, accessScope: workforceAccessScope
             ),
             employeeId: context.user.id,
             destination: destination
@@ -268,7 +300,8 @@ struct BusinessWorkforcePayrollHubView: View {
                 repository: BusinessWorkforcePayrollRuntimeFactory.payroll(
                     scope: runtimeScope,
                     tokenStore: tokenStore
-                )
+                ),
+                accessContext: payrollAccess, accessScope: workforceAccessScope
             ),
             accessContext: payrollAccess,
             destination: destination
@@ -301,23 +334,21 @@ struct BusinessWorkforcePayrollHubView: View {
 }
 
 private struct BusinessEmployeeDirectorySurfaceView: View {
-    let repository: any BusinessWorkforceRepository
-    @State private var employees: [BusinessEmployeeDirectoryEntry] = []
-    @State private var isLoading = true
-    @State private var failed = false
+    @State private var model: MyAttendanceViewModel
+    init(model: MyAttendanceViewModel) { _model = State(initialValue: model) }
 
     var body: some View {
         Group {
-            if isLoading {
+            if model.isDirectoryLoading {
                 ProgressView("Cargando directorio de empleados")
-            } else if failed {
-                ContentUnavailableView(
-                    "Directorio de empleados no disponible",
-                    systemImage: "person.3",
-                    description: Text("No se pudo cargar la información autorizada del servidor.")
-                )
-            } else {
-                List(employees) { employee in
+            } else if let message = model.directoryFailureMessage {
+                VStack(spacing: 12) {
+                    ContentUnavailableView("Directorio de empleados no disponible", systemImage: "person.3",
+                        description: Text(message))
+                    Button("Reintentar") { Task { await model.loadEmployeeDirectory() } }
+                }
+            } else if model.hasDirectoryRead {
+                List(model.employeeDirectory) { employee in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(employee.displayName)
                         Text([employee.roleLabel, employee.branchLabel].compactMap { $0 }.joined(separator: " · "))
@@ -325,25 +356,12 @@ private struct BusinessEmployeeDirectorySurfaceView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            } else {
+                ProgressView("Cargando directorio de empleados")
             }
         }
         .navigationTitle("Directorio de empleados")
-        .task { await load() }
-        .onDisappear {
-            employees = []
-            failed = false
-        }
-    }
-
-    private func load() async {
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            employees = try await repository.loadEmployeeDirectory()
-            failed = false
-        } catch {
-            employees = []
-            failed = true
-        }
+        .task { await model.loadEmployeeDirectory() }
+        .onDisappear { model.clearSensitiveProjections() }
     }
 }

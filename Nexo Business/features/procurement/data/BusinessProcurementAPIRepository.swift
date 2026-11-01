@@ -907,3 +907,113 @@ extension BusinessProcurementAPIRepository: BusinessCommandSecurityParticipant {
         supportsMutation: true
     )
 }
+
+extension BusinessProcurementAPIRepository: BusinessPayablesScopedReadRepository {
+    func listScopedPayables(organizationId: String, branchId: String,
+                            filters: BusinessProcurementPayableFilters) async throws -> BusinessProcurementPayableListResponse {
+        try Task.checkCancellation()
+        guard BusinessPayablesReadContract.valid(filters, organizationId: organizationId, branchId: branchId)
+        else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "limit", value: String(filters.limit))]
+        for (key, value) in [("supplierId", filters.supplierId), ("dueFrom", filters.dueFrom), ("dueTo", filters.dueTo),
+                             ("currency", filters.currency), ("asOf", filters.asOf), ("cursor", filters.cursor)] {
+            if let value { query.append(URLQueryItem(name: key, value: value)) }
+        }
+        if !filters.settlementStatuses.isEmpty {
+            query.append(URLQueryItem(name: "settlementStatus", value: filters.settlementStatuses.joined(separator: ",")))
+        }
+        if !filters.effectiveStatuses.isEmpty {
+            query.append(URLQueryItem(name: "effectiveStatus", value: filters.effectiveStatuses.map(\.rawValue).joined(separator: ",")))
+        }
+        let response: BusinessProcurementPayableListResponse = try await apiClient.send(APIRequest(
+            method: .get, path: BusinessProcurementRoutes.payables, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId, "Cache-Control": "no-cache"],
+            allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard BusinessPayablesReadContract.matches(response, organizationId: organizationId, branchId: branchId, filters: filters)
+        else { throw APIError.decodingFailed("La respuesta no corresponde a la sucursal y los filtros solicitados.") }
+        return response
+    }
+}
+
+extension BusinessProcurementAPIRepository: BusinessPurchaseReceiptsScopedReadRepository, BusinessSupplierDocumentsScopedReadRepository {
+    func listScopedPurchaseReceipts(organizationId: String, branchId: String,
+        filters: BusinessProcurementPurchaseReceiptFilters) async throws -> BusinessProcurementPurchaseReceiptListResponse {
+        try Task.checkCancellation()
+        guard BusinessPurchaseReadsContract.valid(filters, organizationId: organizationId, branchId: branchId) else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "limit", value: String(filters.limit))]
+        for (key, value) in [("supplierId", filters.supplierId), ("purchaseOrderId", filters.purchaseOrderId),
+            ("receivedFrom", filters.receivedFrom), ("receivedTo", filters.receivedTo), ("cursor", filters.cursor)] {
+            if let value { query.append(URLQueryItem(name: key, value: value)) }
+        }
+        if !filters.statuses.isEmpty { query.append(URLQueryItem(name: "status", value: filters.statuses.map(\.rawValue).joined(separator: ","))) }
+        let response: BusinessProcurementPurchaseReceiptListResponse = try await apiClient.send(APIRequest(
+            method: .get, path: BusinessProcurementRoutes.purchaseReceipts, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId, "Cache-Control": "no-cache"],
+            allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard BusinessPurchaseReadsContract.matches(response, organizationId: organizationId, branchId: branchId, filters: filters)
+        else { throw APIError.decodingFailed("La respuesta no corresponde a la sucursal y los filtros solicitados.") }
+        return response
+    }
+    func listScopedSupplierDocuments(organizationId: String, branchId: String,
+        filters: BusinessProcurementSupplierDocumentFilters) async throws -> BusinessProcurementSupplierDocumentListResponse {
+        try Task.checkCancellation()
+        guard BusinessPurchaseReadsContract.valid(filters, organizationId: organizationId, branchId: branchId) else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "limit", value: String(filters.limit))]
+        for (key, value) in [("supplierId", filters.supplierId), ("documentDateFrom", filters.documentDateFrom),
+            ("documentDateTo", filters.documentDateTo), ("dueDateFrom", filters.dueDateFrom), ("dueDateTo", filters.dueDateTo),
+            ("query", filters.query), ("cursor", filters.cursor)] {
+            if let value { query.append(URLQueryItem(name: key, value: value)) }
+        }
+        if !filters.statuses.isEmpty { query.append(URLQueryItem(name: "status", value: filters.statuses.map(\.rawValue).joined(separator: ","))) }
+        if !filters.documentTypes.isEmpty { query.append(URLQueryItem(name: "documentType", value: filters.documentTypes.joined(separator: ","))) }
+        let response: BusinessProcurementSupplierDocumentListResponse = try await apiClient.send(APIRequest(
+            method: .get, path: BusinessProcurementRoutes.supplierDocuments, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId, "Cache-Control": "no-cache"],
+            allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard BusinessPurchaseReadsContract.matches(response, organizationId: organizationId, branchId: branchId, filters: filters)
+        else { throw APIError.decodingFailed("La respuesta no corresponde a la sucursal y los filtros solicitados.") }
+        return response
+    }
+}
+
+extension BusinessProcurementAPIRepository: BusinessPurchaseOrdersScopedReadRepository, BusinessSupplierPaymentsScopedReadRepository {
+    func listScopedPurchaseOrders(organizationId: String, branchId: String,
+        filters: BusinessProcurementPurchaseOrderFilters) async throws -> BusinessProcurementPurchaseOrderListResponse {
+        try Task.checkCancellation()
+        guard BusinessOrderPaymentReadsContract.valid(filters, organizationId: organizationId, branchId: branchId) else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "limit", value: String(filters.limit))]
+        for (key, value) in [("supplierId", filters.supplierId), ("expectedFrom", filters.expectedFrom), ("expectedTo", filters.expectedTo), ("query", filters.query), ("cursor", filters.cursor)] {
+            if let value { query.append(URLQueryItem(name: key, value: value)) }
+        }
+        if !filters.statuses.isEmpty { query.append(URLQueryItem(name: "status", value: filters.statuses.map(\.rawValue).joined(separator: ","))) }
+        let response: BusinessProcurementPurchaseOrderListResponse = try await apiClient.send(APIRequest(
+            method: .get, path: BusinessProcurementRoutes.purchaseOrders, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId, "Cache-Control": "no-cache"],
+            allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard BusinessOrderPaymentReadsContract.matches(response, organizationId: organizationId, branchId: branchId, filters: filters)
+        else { throw APIError.decodingFailed("La respuesta no corresponde a la sucursal y los filtros solicitados.") }
+        return response
+    }
+    func listScopedSupplierPayments(organizationId: String, branchId: String,
+        filters: BusinessProcurementSupplierPaymentFilters) async throws -> BusinessProcurementSupplierPaymentListResponse {
+        try Task.checkCancellation()
+        guard BusinessOrderPaymentReadsContract.valid(filters, organizationId: organizationId, branchId: branchId) else { throw APIError.invalidURL }
+        var query = [URLQueryItem(name: "branchId", value: branchId), URLQueryItem(name: "limit", value: String(filters.limit))]
+        for (key, value) in [("supplierId", filters.supplierId), ("paymentFrom", filters.paymentFrom), ("paymentTo", filters.paymentTo), ("method", filters.method), ("query", filters.query), ("cursor", filters.cursor)] {
+            if let value { query.append(URLQueryItem(name: key, value: value)) }
+        }
+        if !filters.statuses.isEmpty { query.append(URLQueryItem(name: "status", value: filters.statuses.map(\.rawValue).joined(separator: ","))) }
+        let response: BusinessProcurementSupplierPaymentListResponse = try await apiClient.send(APIRequest(
+            method: .get, path: BusinessProcurementRoutes.supplierPayments, queryItems: query,
+            headers: [BusinessHeaders.organizationId: organizationId, BusinessHeaders.branchId: branchId, "Cache-Control": "no-cache"],
+            allowsAutomaticRetry: false))
+        try Task.checkCancellation()
+        guard BusinessOrderPaymentReadsContract.matches(response, organizationId: organizationId, branchId: branchId, filters: filters)
+        else { throw APIError.decodingFailed("La respuesta no corresponde a la sucursal y los filtros solicitados.") }
+        return response
+    }
+}

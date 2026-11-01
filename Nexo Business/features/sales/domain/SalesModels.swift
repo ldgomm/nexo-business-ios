@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 16/6/26.
 //
-
 import Foundation
 
 struct SaleDraftItem: Codable, Equatable, Identifiable, Sendable {
@@ -1490,19 +1489,48 @@ struct BusinessSale: Decodable, Equatable, Identifiable, Sendable {
 
 typealias BusinessSaleSummary = BusinessSale
 
+/// Presence checks for the preview endpoint, separate from the legacy display fallbacks.
+private struct SalesPreviewContractEvidence: Decodable {
+    private struct ExplicitMoney: Decodable {
+        let amount: String
+        let currency: String
+    }
+    private struct Line: Decodable {
+        let id: String
+        let catalogItemId: String
+        let name: String
+        let quantity: String
+        let unitPrice: ExplicitMoney
+        let lineTotal: ExplicitMoney
+    }
+    private struct Totals: Decodable {
+        let subtotalWithoutTaxes: ExplicitMoney
+        let discountTotal: ExplicitMoney
+        let taxTotal: ExplicitMoney
+        let grandTotal: ExplicitMoney
+    }
+    private let items: [Line]
+    private let totals: Totals
+}
+
 struct SalesPreviewResponse: Decodable, Equatable, Sendable {
     let items: [BusinessSaleItem]
     let totals: BusinessSaleTotals
     let warnings: [String]
+    let revisions: BusinessRevisions?
+    let readContractComplete: Bool
 
     init(
         items: [BusinessSaleItem],
         totals: BusinessSaleTotals,
-        warnings: [String] = []
+        warnings: [String] = [],
+        revisions: BusinessRevisions? = nil
     ) {
         self.items = items
         self.totals = totals
         self.warnings = warnings
+        self.revisions = revisions
+        self.readContractComplete = true
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1512,6 +1540,7 @@ struct SalesPreviewResponse: Decodable, Equatable, Sendable {
         case summary
         case preview
         case warnings
+        case revisions
     }
 
     init(from decoder: Decoder) throws {
@@ -1521,6 +1550,8 @@ struct SalesPreviewResponse: Decodable, Equatable, Sendable {
                 return
             }
 
+            revisions = try? container.decodeIfPresent(BusinessRevisions.self, forKey: .revisions)
+            readContractComplete = (try? SalesPreviewContractEvidence(from: decoder)) != nil
             items = (try? container.decodeIfPresent([BusinessSaleItem].self, forKey: .items))
             ?? (try? container.decodeIfPresent([BusinessSaleItem].self, forKey: .lines))
             ?? []
@@ -1536,6 +1567,8 @@ struct SalesPreviewResponse: Decodable, Equatable, Sendable {
             return
         }
 
+        revisions = nil
+        readContractComplete = false
         items = []
         totals = BusinessSaleTotals(
             subtotal: MoneyAmount(amount: "0.00"),

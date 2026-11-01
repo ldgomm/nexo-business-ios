@@ -1,93 +1,8 @@
-//
-//  MasterCatalogAdoptionView.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 29/5/26.
-//
-
 import SwiftUI
 
-@Observable
-class MasterCatalogAdoptionViewModel {
-    let organizationId: String
-    let branchId: String
-    let activityId: String
-    let repository: ProductsRepository
-    let taxProfiles: [BusinessTaxProfile]
-
-    var query = ""
-    var selectedType: String? = nil
-    var items: [BusinessMasterCatalogItem] = []
-    var isLoading = false
-    var errorMessage: String?
-    var hasLoaded = false
-
-    init(
-        organizationId: String,
-        branchId: String,
-        activityId: String,
-        repository: ProductsRepository,
-        taxProfiles: [BusinessTaxProfile]
-    ) {
-        self.organizationId = organizationId
-        self.branchId = branchId
-        self.activityId = activityId
-        self.repository = repository
-        self.taxProfiles = taxProfiles
-    }
-
-    var hasResults: Bool {
-        !items.isEmpty
-    }
-
-    var normalizedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var adoptableCount: Int {
-        items.filter(\.canAdopt).count
-    }
-
-    var alreadyAdoptedCount: Int {
-        items.filter(\.alreadyAdopted).count
-    }
-
-    var blockedCount: Int {
-        items.filter { !$0.canAdopt && !$0.alreadyAdopted }.count
-    }
-
-    func loadIfNeeded() async {
-        guard !hasLoaded else { return }
-        await search()
-    }
-
-    func search() async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer {
-            isLoading = false
-            hasLoaded = true
-        }
-
-        do {
-            let response = try await repository.searchMasterCatalogItems(
-                organizationId: organizationId,
-                branchId: branchId,
-                activityId: activityId,
-                query: normalizedQuery,
-                type: selectedType,
-                limit: 25
-            )
-            items = response.items
-        } catch {
-            errorMessage = ProductsErrorPresenter.message(for: error)
-        }
-    }
-}
-
 struct MasterCatalogAdoptionView: View {
-    @Bindable private var viewModel: MasterCatalogAdoptionViewModel
+    @State private var viewModel: MasterCatalogAdoptionViewModel
+    @Environment(\.scenePhase) private var scenePhase
     private let onSaved: (BusinessProduct) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -95,7 +10,7 @@ struct MasterCatalogAdoptionView: View {
         viewModel: MasterCatalogAdoptionViewModel,
         onSaved: @escaping (BusinessProduct) -> Void
     ) {
-        _viewModel = Bindable(wrappedValue: viewModel)
+        _viewModel = State(initialValue: viewModel)
         self.onSaved = onSaved
     }
 
@@ -103,10 +18,15 @@ struct MasterCatalogAdoptionView: View {
         ScrollView {
             LazyVStack(spacing: 16) {
                 messagesSection
-                heroSection
-                searchSection
-                adoptionGuideSection
-                resultsSection
+                if viewModel.contextIsCurrent {
+                    heroSection
+                    searchSection
+                    adoptionGuideSection
+                    resultsSection
+                } else {
+                    ContentUnavailableView("Acceso restringido", systemImage: "lock.fill",
+                        description: Text(BusinessReadAccessState.restrictedMessage))
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
@@ -116,9 +36,16 @@ struct MasterCatalogAdoptionView: View {
         .nexoKeyboardDismissable()
         .navigationTitle("Catálogo maestro")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspend() }
+            else { Task { await viewModel.resume() } }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cerrar") { dismiss() }
+                Button("Cerrar") { viewModel.invalidateContext(); dismiss() }
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -249,8 +176,9 @@ struct MasterCatalogAdoptionView: View {
 
     @ViewBuilder
     private func masterItemRow(_ item: BusinessMasterCatalogItem) -> some View {
-        if item.canAdopt {
+        if MasterCatalogAdoptionViewModel.eligible(item) {
             NavigationLink {
+                let generation = viewModel.accessGeneration
                 ProductFormView(
                     viewModel: ProductFormViewModel(
                         mode: .adopt(item),
@@ -258,9 +186,14 @@ struct MasterCatalogAdoptionView: View {
                         branchId: viewModel.branchId,
                         activityId: viewModel.activityId,
                         repository: viewModel.repository,
-                        taxProfiles: viewModel.taxProfiles
+                        taxProfiles: viewModel.taxProfiles,
+                        effectivePermissions: viewModel.effectivePermissions,
+                        catalogRevision: viewModel.catalogRevision,
+                        isContextCurrent: { viewModel.canAdopt(item.id, generation: generation) },
+                        onAccessDenied: { _ = viewModel.recordAccessFailure($0) }
                     ),
                     onSaved: { product in
+                        guard viewModel.canAdopt(item.id, generation: generation) else { return }
                         onSaved(product)
                         dismiss()
                     }
@@ -432,7 +365,7 @@ private struct MasterCatalogResultCard: View {
 
                     Spacer(minLength: 0)
 
-                    if item.canAdopt {
+                    if MasterCatalogAdoptionViewModel.eligible(item) {
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
@@ -462,7 +395,7 @@ private struct MasterCatalogResultCard: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.05))
         )
-        .opacity(item.canAdopt ? 1 : 0.74)
+        .opacity(MasterCatalogAdoptionViewModel.eligible(item) ? 1 : 0.74)
     }
 
     private var typeLabel: String {
@@ -478,13 +411,13 @@ private struct MasterCatalogResultCard: View {
     }
 
     private var iconName: String {
-        if item.canAdopt { return "plus.circle.fill" }
+        if MasterCatalogAdoptionViewModel.eligible(item) { return "plus.circle.fill" }
         if item.alreadyAdopted { return "checkmark.circle.fill" }
         return "lock.fill"
     }
 
     private var tint: Color {
-        if item.canAdopt { return .green }
+        if MasterCatalogAdoptionViewModel.eligible(item) { return .green }
         if item.alreadyAdopted { return .blue }
         return .orange
     }
@@ -496,14 +429,14 @@ private struct MasterCatalogResultCard: View {
         if let blockedReason = item.blockedReason?.nilIfEmptyForMasterCatalogUI {
             return blockedReason
         }
-        if item.canAdopt {
+        if MasterCatalogAdoptionViewModel.eligible(item) {
             return "Toca para configurar precio, código interno y perfil tributario."
         }
         return "No disponible para adopción."
     }
 
     private var helperTint: Color {
-        item.canAdopt ? .secondary : tint
+        MasterCatalogAdoptionViewModel.eligible(item) ? .secondary : tint
     }
 }
 

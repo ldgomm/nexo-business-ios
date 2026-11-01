@@ -4,16 +4,21 @@
 //
 //  Created by José Ruiz on 16/6/26.
 //
-
 import SwiftUI
 
 struct PaymentRegisterView: View {
-    @Bindable private var viewModel: PaymentRegisterViewModel
+    @State private var viewModel: PaymentRegisterViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     private let customersRepository: CustomersRepository
     private let onSaleUpdated: (BusinessSale) -> Void
     private let autoPrepareCashOnAppear: Bool
     @State private var showSubmitConfirmation = false
-    @State private var shouldIssueDocumentAfterPayment = false
+    @State private var submissionConfirmation: PaymentRegisterViewModel.SubmissionConfirmation?
+    @State private var showsFollowUp = false
+    @State private var followUp: PaymentFollowUp?
+    @State private var followUpGeneration: UInt64?
+    @State private var documentsContext: PaymentRegisterViewModel.SaleDocumentsContext?
 
     init(
         viewModel: PaymentRegisterViewModel,
@@ -21,7 +26,7 @@ struct PaymentRegisterView: View {
         customersRepository: CustomersRepository = UnavailableCustomersRepository(),
         onSaleUpdated: @escaping (BusinessSale) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        self._viewModel = State(initialValue: viewModel.makeNativePaymentModel())
         self.autoPrepareCashOnAppear = autoPrepareCashOnAppear
         self.customersRepository = customersRepository
         self.onSaleUpdated = onSaleUpdated
@@ -29,73 +34,171 @@ struct PaymentRegisterView: View {
 
     var body: some View {
         Form {
-            saleSection
-
-            if !viewModel.saleNeedsCollection && !viewModel.hasCompletedSubmission {
-                collectionClosedSection
-                messagesSection
-            } else if viewModel.canAccessPaymentScreen {
-                if !viewModel.hasCompletedSubmission {
-                    methodSection
-                    amountSection
-                    cashSection
-                    creditSection
+            if viewModel.isAccessDenied {
+                Section("Acceso restringido") {
+                    Label(BusinessReadAccessState.restrictedMessage, systemImage: "lock.fill")
+                    Button("Actualizar venta y acceso") {
+                        Task { await viewModel.load() }
+                    }
+                    .disabled(viewModel.isRefreshingSale || viewModel.isLoadingCash || viewModel.isSubmitting || viewModel.isIssuingElectronicDocument)
                 }
-
-                resultSection
                 messagesSection
-                actionsSection
+            } else if !viewModel.hasAuthorizedRead {
+                Section(viewModel.hasPendingOperation ? "Operación en curso" : "Venta sin verificar") {
+                    if viewModel.hasPendingOperation {
+                        ProgressView("Esperando el resultado de la operación…")
+                    } else if viewModel.isRefreshingSale {
+                        ProgressView("Consultando venta…")
+                    } else {
+                        Label(viewModel.paymentReadMessage, systemImage: "arrow.clockwise")
+                        Button("Actualizar venta") { Task { await viewModel.load() } }
+                    }
+                }
             } else {
-                accessDeniedSection
-                messagesSection
+                saleSection
+                if viewModel.hasPendingOperation && !viewModel.isSubmitting && !viewModel.isIssuingElectronicDocument {
+                    Section { ProgressView("Esperando el resultado de la operación anterior…") }
+                }
+    
+                if !viewModel.saleNeedsCollection && !viewModel.hasCompletedSubmission {
+                    collectionClosedSection
+                    messagesSection
+                } else if viewModel.canAccessPaymentScreen {
+                    if !viewModel.hasCompletedSubmission {
+                        methodSection
+                            .disabled(viewModel.isSubmitting || viewModel.isIssuingElectronicDocument || viewModel.isRefreshingSale || viewModel.hasPendingOperation)
+                        amountSection
+                            .disabled(viewModel.isSubmitting || viewModel.isIssuingElectronicDocument || viewModel.isRefreshingSale || viewModel.hasPendingOperation)
+                        cashSection
+                        creditSection
+                            .disabled(viewModel.isSubmitting || viewModel.isIssuingElectronicDocument || viewModel.isRefreshingSale || viewModel.hasPendingOperation)
+                    }
+    
+                    resultSection
+                    messagesSection
+                    actionsSection
+                } else {
+                    accessDeniedSection
+                    messagesSection
+                }
             }
         }
         .nexoKeyboardDismissable()
         .navigationTitle(viewModel.hasCompletedSubmission ? "Cobro registrado" : "Confirmar cobro")
-        .alert(
-            viewModel.submitConfirmationTitle(issueElectronicDocumentAfterPayment: shouldIssueDocumentAfterPayment),
-            isPresented: $showSubmitConfirmation
-        ) {
-            if viewModel.selectedMode == .credit {
-                Button(viewModel.submitButtonTitle(issueElectronicDocumentAfterPayment: false)) {
-                    NexoKeyboard.dismiss()
-                    Task { await viewModel.submit() }
-                }
-            } else {
-                Button(viewModel.submitButtonTitle(issueElectronicDocumentAfterPayment: shouldIssueDocumentAfterPayment), role: .destructive) {
-                    let shouldIssue = shouldIssueDocumentAfterPayment
-                    NexoKeyboard.dismiss()
-                    Task { await viewModel.submit(issueElectronicDocumentAfterPayment: shouldIssue) }
+        .alert(submissionConfirmation?.title ?? "Confirmar cobro", isPresented: $showSubmitConfirmation) {
+            if let confirmation = submissionConfirmation {
+                if confirmation.mode == .credit {
+                    Button(confirmation.buttonTitle) {
+                        NexoKeyboard.dismiss()
+                        Task { await viewModel.submit(confirmation) }
+                    }
+                } else {
+                    Button(confirmation.buttonTitle, role: .destructive) {
+                        NexoKeyboard.dismiss()
+                        Task { await viewModel.submit(confirmation) }
+                    }
                 }
             }
             Button("Cancelar", role: .cancel) {
-                shouldIssueDocumentAfterPayment = false
+                viewModel.discardSubmissionConfirmation(submissionConfirmation)
+                submissionConfirmation = nil
             }
         } message: {
-            Text(viewModel.submitConfirmationMessage(issueElectronicDocumentAfterPayment: shouldIssueDocumentAfterPayment))
+            Text(submissionConfirmation?.message ?? "")
         }
         .task {
             await viewModel.prepareInitialLoadForPaymentScreen(
                 autoPrepareCash: autoPrepareCashOnAppear
             )
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await viewModel.resume() } }
+            else { viewModel.suspend() }
+        }
+        .onChange(of: viewModel.contextIsCurrent) { _, current in
+            if !current { viewModel.invalidateContext() }
+        }
+        .onDisappear {
+            if !showsFollowUp { viewModel.suspend() }
+        }
+        .onChange(of: showsFollowUp) { _, isPresented in
+            guard !isPresented else { return }
+            if let context = documentsContext {
+                documentsContext = nil
+                followUpGeneration = nil
+                followUp = nil
+                Task { await viewModel.finishSaleDocuments(context) }
+                return
+            }
+            guard let generation = followUpGeneration else { return }
+            let preserveCustomerDraft: Bool
+            if case .customer(_)? = followUp { preserveCustomerDraft = true }
+            else { preserveCustomerDraft = false }
+            followUpGeneration = nil
+            followUp = nil
+            Task { await viewModel.finishFollowUp(generation: generation, preserveCustomerDraft: preserveCustomerDraft) }
+        }
+        .onChange(of: submissionConfirmationIsCurrent) { _, current in
+            guard !current else { return }
+            showSubmitConfirmation = false
+            viewModel.discardSubmissionConfirmation(submissionConfirmation)
+            submissionConfirmation = nil
+        }
+        .onChange(of: viewModel.hasAuthorizedRead) { _, current in
+            guard !current else { return }
+            showSubmitConfirmation = false
+            viewModel.discardSubmissionConfirmation(submissionConfirmation)
+            submissionConfirmation = nil
+            if let context = documentsContext, viewModel.saleDocumentsContextIsCurrent(context) {
+                NexoKeyboard.dismiss()
+                return
+            }
+            documentsContext = nil
+            followUpGeneration = nil
+            showsFollowUp = false
+            followUp = nil
+            NexoKeyboard.dismiss()
+        }
+        .onChange(of: viewModel.accessGeneration) { _, _ in
+            showSubmitConfirmation = false
+            viewModel.discardSubmissionConfirmation(submissionConfirmation)
+            submissionConfirmation = nil
+            documentsContext = nil
+            followUpGeneration = nil
+            showsFollowUp = false
+            followUp = nil
+            NexoKeyboard.dismiss()
+        }
+        .navigationDestination(isPresented: $showsFollowUp) {
+            followUpDestination
+        }
         .onChange(of: viewModel.selectedMode) { _, _ in
+            showSubmitConfirmation = false
+            viewModel.discardSubmissionConfirmation(submissionConfirmation)
+            submissionConfirmation = nil
             viewModel.resetResultMessages()
             Task { await viewModel.refreshForSelectedMode() }
         }
         .onChange(of: viewModel.sale) { _, sale in
-            guard viewModel.shouldPropagateSaleUpdateToParent else { return }
+            guard let sale, !viewModel.isAccessDenied, viewModel.shouldPropagateSaleUpdateToParent else { return }
             onSaleUpdated(sale)
         }
     }
 
+    private var submissionConfirmationIsCurrent: Bool {
+        guard let confirmation = submissionConfirmation else { return false }
+        return viewModel.canSubmitConfirmation(confirmation)
+    }
+
     private var saleSection: some View {
         Section("Venta") {
-            LabeledContent("Venta", value: viewModel.sale.displayNumber)
-            SaleStatusLabel(status: viewModel.sale.status)
-            LabeledContent("Estado de cobro", value: viewModel.salePaymentStatusText)
-            LabeledContent("Comprobante", value: viewModel.saleDocumentStatusText)
-            LabeledContent("Total", value: viewModel.sale.totals.grandTotal.displayText)
+            if let sale = viewModel.sale {
+                LabeledContent("Venta", value: sale.displayNumber)
+                SaleStatusLabel(status: sale.status)
+                LabeledContent("Estado de cobro", value: viewModel.salePaymentStatusText)
+                LabeledContent("Comprobante", value: viewModel.saleDocumentStatusText)
+                LabeledContent("Total", value: sale.totals.grandTotal.displayText)
+            }
         }
     }
 
@@ -163,6 +266,9 @@ struct PaymentRegisterView: View {
             Section("Caja") {
                 if viewModel.isLoadingCash {
                     ProgressView("Consultando caja…")
+                } else if let message = viewModel.cashOutcomeReadMessage {
+                    Label(message, systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                        .foregroundStyle(.orange)
                 } else if let session = viewModel.currentCashSession, session.isOpen {
                     Label("Caja abierta", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
@@ -207,17 +313,8 @@ struct PaymentRegisterView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                NavigationLink {
-                    CustomerPickerView(
-                        viewModel: CustomerPickerViewModel(
-                            organizationId: viewModel.organizationId,
-                            effectivePermissions: viewModel.effectivePermissions,
-                            customersRepository: customersRepository
-                        ),
-                        onSelect: { customer in
-                            viewModel.selectCustomer(customer)
-                        }
-                    )
+                Button {
+                    presentFollowUp(.customer(viewModel.makeCustomerPickerViewModel(customersRepository: customersRepository)))
                 } label: {
                     Label("Seleccionar cliente", systemImage: "person.text.rectangle")
                 }
@@ -345,23 +442,20 @@ struct PaymentRegisterView: View {
     private var actionsSection: some View {
         if viewModel.hasCompletedSubmission {
             Section("Siguiente acción") {
-                NavigationLink {
-                    CashDashboardRouteView(
-                        viewModel: viewModel.makeCashDashboardViewModel(),
-                        refreshOnAppear: true
-                    )
+                Button("Volver a la venta") {
+                    NexoKeyboard.dismiss()
+                    dismiss()
+                }
+
+                Button {
+                    presentFollowUp(.cash(viewModel.makeCashDashboardViewModel()))
                 } label: {
                     Label(viewModel.registeredPaymentWasCash ? "Ver caja o cerrar caja" : "Ver caja", systemImage: "banknote")
                 }
 
-                if let documentsViewModel = viewModel.makeBusinessDocumentsViewModel() {
-                    NavigationLink {
-                        BusinessDocumentsRouteView(
-                            viewModel: documentsViewModel,
-                            onSaleUpdated: { updatedSale in
-                                onSaleUpdated(updatedSale)
-                            }
-                        )
+                if viewModel.canOpenSaleDocuments {
+                    Button {
+                        presentSaleDocuments()
                     } label: {
                         Label("Ver comprobantes", systemImage: "doc.text.magnifyingglass")
                     }
@@ -378,8 +472,9 @@ struct PaymentRegisterView: View {
         } else {
             Section("Confirmación") {
                 Button {
-                    shouldIssueDocumentAfterPayment = false
                     NexoKeyboard.dismiss()
+                    guard let confirmation = viewModel.prepareSubmissionConfirmation() else { return }
+                    submissionConfirmation = confirmation
                     showSubmitConfirmation = true
                 } label: {
                     if viewModel.isSubmitting {
@@ -395,8 +490,9 @@ struct PaymentRegisterView: View {
                 if viewModel.selectedMode != .credit {
                     if viewModel.shouldShowPaymentAndIssueElectronicDocumentAction {
                         Button {
-                            shouldIssueDocumentAfterPayment = true
                             NexoKeyboard.dismiss()
+                            guard let confirmation = viewModel.prepareSubmissionConfirmation(issueElectronicDocumentAfterPayment: true) else { return }
+                            submissionConfirmation = confirmation
                             showSubmitConfirmation = true
                         } label: {
                             if viewModel.isSubmitting || viewModel.isIssuingElectronicDocument {
@@ -415,7 +511,7 @@ struct PaymentRegisterView: View {
                             tint: .secondary
                         )
 
-                        if let detail = viewModel.sale.electronicInvoiceReadiness.detailedMessage {
+                        if let detail = viewModel.sale?.electronicInvoiceReadiness.detailedMessage {
                             Text(detail)
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
@@ -434,9 +530,53 @@ struct PaymentRegisterView: View {
         }
     }
 
+    private func presentSaleDocuments() {
+        guard !showsFollowUp, let model = viewModel.makeBusinessDocumentsViewModel(),
+              let context = viewModel.activeSaleDocumentsContext else { return }
+        documentsContext = context
+        followUpGeneration = nil
+        followUp = .documents(model)
+        showsFollowUp = true
+    }
+
+    private func presentFollowUp(_ destination: PaymentFollowUp) {
+        guard !showsFollowUp, viewModel.canPresentResult(from: viewModel.accessGeneration),
+              !viewModel.isSubmitting, !viewModel.isIssuingElectronicDocument, !viewModel.hasPendingOperation else { return }
+        followUpGeneration = viewModel.accessGeneration
+        followUp = destination
+        showsFollowUp = true
+    }
+
+    @ViewBuilder
+    private var followUpDestination: some View {
+        if case let .documents(model)? = followUp, let context = documentsContext,
+           viewModel.saleDocumentsContextIsCurrent(context) {
+            BusinessDocumentsRouteView(viewModel: model)
+        } else if let generation = followUpGeneration, viewModel.canPresentResult(from: generation) {
+            switch followUp {
+            case let .customer(model):
+                CustomerPickerView(viewModel: model, allowsFinalConsumer: false, onSelect: { customer in
+                    viewModel.selectCustomer(customer, generation: generation)
+                })
+            case let .cash(model):
+                CashDashboardRouteView(viewModel: model, refreshOnAppear: true)
+            case .documents, nil:
+                PaymentNavigationUnavailableView()
+            }
+        } else {
+            PaymentNavigationUnavailableView()
+        }
+    }
+
     private func money(_ value: MoneyAmount) -> String {
         value.displayText
     }
+}
+
+private enum PaymentFollowUp {
+    case customer(CustomerPickerViewModel)
+    case cash(CashDashboardViewModel)
+    case documents(BusinessDocumentsViewModel)
 }
 
 private struct PaymentOutcomeMessageView: View {
@@ -511,5 +651,26 @@ private enum PaymentDocumentOutcomePresentation {
             ),
             customersRepository: PreviewCustomersRepository()
         )
+    }
+}
+
+/// A retired destination still explains how to leave; it never displays a blank page.
+struct PaymentNavigationUnavailableView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "arrow.clockwise").font(.largeTitle)
+            Text("Vuelve a consultar la venta").font(.headline)
+            Text("Esta pantalla dejó de estar disponible. Regresa para consultar el estado actual.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Volver") { dismiss() }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Cobro")
     }
 }

@@ -4,30 +4,31 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import SwiftUI
 
 struct BusinessPurchaseReceiptFormView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable private var viewModel: BusinessPurchaseReceiptFormViewModel
+    @State private var viewModel: BusinessPurchaseReceiptFormViewModel
     private let onSaved: (BusinessProcurementPurchaseReceiptResponse) -> Void
 
     init(
         viewModel: BusinessPurchaseReceiptFormViewModel,
         onSaved: @escaping (BusinessProcurementPurchaseReceiptResponse) -> Void = { _ in }
     ) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         self.onSaved = onSaved
     }
 
     var body: some View {
         Form {
             accessSection
-            identitySection
-            receivedAtSection
-            operationalEffectSection
-            linesSection
-            notesSection
+            if viewModel.hasCurrentAccess, viewModel.accessValidationMessage == nil {
+                identitySection
+                receivedAtSection
+                operationalEffectSection
+                linesSection
+                notesSection
+            }
             messagesSection
         }
         .navigationTitle(viewModel.navigationTitle)
@@ -42,7 +43,7 @@ struct BusinessPurchaseReceiptFormView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     Task {
-                        if let receipt = await viewModel.save() {
+                        if let receipt = await viewModel.save(), viewModel.hasCurrentAccess {
                             onSaved(receipt)
                             dismiss()
                         }
@@ -58,6 +59,8 @@ struct BusinessPurchaseReceiptFormView: View {
                 .disabled(!viewModel.canSave)
             }
         }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in viewModel.concealDraft() }
+        .onDisappear { viewModel.concealDraft() }
     }
 
     @ViewBuilder

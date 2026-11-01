@@ -4,11 +4,12 @@
 //
 //  Created by José Ruiz on 29/5/26.
 //
-
 import Foundation
 
 enum InventoryStatusPresentation {
     static func displayName(_ item: InventoryItem) -> String {
+        guard item.canReadQuantity else { return "Cantidad restringida" }
+        guard !item.available.quantity.isEmpty else { return "Cantidad no disponible" }
         guard item.trackStock else { return "Sin control stock" }
         guard item.hasStockProfile else { return "Sin perfil de stock" }
         if decimal(item.available.quantity).map({ $0 <= .zero }) == true {
@@ -39,6 +40,8 @@ enum InventoryStatusPresentation {
     }
 
     static func stockSystemImage(_ item: InventoryItem) -> String {
+        guard item.canReadQuantity else { return "lock" }
+        guard !item.available.quantity.isEmpty else { return "questionmark.circle" }
         if !item.trackStock {
             return "info.circle"
         }

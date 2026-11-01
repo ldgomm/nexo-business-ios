@@ -78,7 +78,7 @@ class BusinessSupplierDocumentsViewModelTests: XCTestCase {
         XCTAssertEqual(request.headers[BusinessHeaders.branchId], "br_1")
         XCTAssertEqual(request.queryDictionary["branchId"], "br_1")
         XCTAssertEqual(request.queryDictionary["supplierId"], "sup_1")
-        XCTAssertEqual(request.queryDictionary["documentType"], "INVOICE")
+        XCTAssertEqual(request.queryDictionary["documentType"], "SUPPLIER_INVOICE")
         XCTAssertEqual(request.queryDictionary["status"], "CONFIRMED")
         XCTAssertEqual(request.queryDictionary["documentDateFrom"], "2026-07-01")
         XCTAssertEqual(request.queryDictionary["documentDateTo"], "2026-07-31")
@@ -450,5 +450,119 @@ private class QueuedSupplierDocumentsAPIClient: APIClient, @unchecked Sendable {
             Response.self,
             from: responses.removeFirst()
         )
+    }
+}
+
+@MainActor
+final class BusinessSupplierDocumentsScopedNativeTests: XCTestCase {
+    private func model(_ api: ScopedPurchaseReadsTestClient, scope: String? = "branch", modules: Set<ModuleCode> = [.modulePurchases],
+                       permissions: Set<String> = []) -> BusinessSupplierDocumentsViewModel {
+        BusinessSupplierDocumentsViewModel(organizationId: "org", branchId: "branch", activeModules: modules,
+            effectivePermissions: permissions, repository: BusinessProcurementAPIRepository(apiClient: api), scopedReadBranchId: scope)
+    }
+    func testReadStartsOnlyWhileVisibleWithoutCommandAuthority() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api)
+        await m.loadIfNeeded(); XCTAssertTrue(api.requests.isEmpty)
+        await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasLoaded); XCTAssertEqual(m.supplierDocuments.count, 1); XCTAssertFalse(m.canOpenDetail)
+        XCTAssertTrue(m.accessPolicy.effectivePermissions.isEmpty); XCTAssertEqual(api.requests.count, 1)
+        XCTAssertFalse(m.canCreate)
+    }
+    func testReferencesAreNeverFetchedByScopedListEvenWithOtherPermissions() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents")
+        let m = model(api, permissions: [BusinessProcurementPermission.suppliersView, BusinessProcurementPermission.purchaseOrdersView])
+        await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertTrue(m.hasLoaded); XCTAssertEqual(api.requests.count, 1); XCTAssertEqual(api.requests.first?.path, BusinessProcurementRoutes.supplierDocuments)
+    }
+    func testMissingModuleWrongScopeAndUnavailableContextDoNotRead() async {
+        for (scope, modules) in [("foreign", Set([ModuleCode.modulePurchases])), ("branch", Set<ModuleCode>())] {
+            let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api, scope: scope, modules: modules)
+            await m.resumeScopedRead(contextAvailable: true); XCTAssertFalse(m.canView); XCTAssertTrue(api.requests.isEmpty)
+        }
+        let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api)
+        await m.resumeScopedRead(contextAvailable: false); await m.refresh(); XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testTransportBindsOrganizationBranchFiltersAndDisablesRetry() async throws {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api)
+        m.documentTypeFilter = .invoice; m.documentDateFrom = "2026-10-26"; m.documentDateTo = "2026-10-26"; m.dueDateFrom = "2026-10-27"; m.dueDateTo = "2026-10-27"; m.query = "A-1"; m.statusFilter = .draft
+        await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded, m.errorMessage ?? "")
+        let r = try XCTUnwrap(api.requests.first)
+        XCTAssertEqual(r.method, .get); XCTAssertNil(r.body); XCTAssertTrue(r.requiresAuth); XCTAssertFalse(r.retry)
+        XCTAssertEqual(r.headers[BusinessHeaders.organizationId], "org"); XCTAssertEqual(r.headers[BusinessHeaders.branchId], "branch")
+        XCTAssertEqual(r.headers["Cache-Control"], "no-cache"); XCTAssertEqual(r.query, ["branchId":"branch", "limit":"50", "status":"DRAFT", "documentType":"SUPPLIER_INVOICE", "documentDateFrom":"2026-10-26", "documentDateTo":"2026-10-26", "dueDateFrom":"2026-10-27", "dueDateTo":"2026-10-27", "query":"A-1"])
+    }
+    func testInvalidRequestFiltersFailBeforeTransport() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents"); let repo = BusinessProcurementAPIRepository(apiClient: api)
+        for f in [BusinessProcurementSupplierDocumentFilters(branchId: "foreign"), .init(branchId: "branch", limit: 251),
+                  .init(branchId: "branch", cursor: "bad cursor"), .init(branchId: "branch", documentTypes: ["INVOICE"]), .init(branchId: "branch", documentDateFrom: "2026-02-30"), .init(branchId: "branch", query: "x\ny")] {
+            do { _ = try await repo.listScopedSupplierDocuments(organizationId: "org", branchId: "branch", filters: f); XCTFail("Invalid request accepted") }
+            catch { XCTAssertEqual(error as? APIError, .invalidURL) }
+        }
+        XCTAssertTrue(api.requests.isEmpty)
+    }
+    func testForeignBranchDuplicatesMalformedValuesAndInconsistentCursorAreRejected() async {
+        for kind in ["branch", "duplicate", "date", "cursor", "value"] {
+            let api = ScopedPurchaseReadsTestClient(kind: "documents"); var row = scopedPurchaseReadRow("documents")
+            if kind == "branch" { row["branchId"] = "foreign" }
+            if kind == "date" { row["documentDate"] = "2026-02-30" }
+            if kind == "value" { row["total"] = ["amount":"-5", "currency":"USD"] }
+            api.response = scopedPurchaseReadPage("documents", rows: kind == "duplicate" ? [row, row] : [row])
+            if kind == "cursor" { api.response["hasMore"] = true }
+            let m = model(api); await m.resumeScopedRead(contextAvailable: true)
+            XCTAssertFalse(m.hasLoaded, kind); XCTAssertTrue(m.supplierDocuments.isEmpty, kind); XCTAssertNotNil(m.errorMessage, kind)
+        }
+    }
+    func testDenialRevocationAndMissingTokenClearVisibleRowsAndCursor() async {
+        for error in [APIError.server(statusCode: 401, code: "ACCESS_TOKEN_INVALID", message: "Acceso restringido", requestId: nil),
+            APIError.server(statusCode: 403, code: "PROCUREMENT_LIST_SCOPE_DENIED", message: "Acceso restringido", requestId: nil), APIError.missingAccessToken] {
+            let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api)
+            await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded)
+            api.failure = error; await m.refresh()
+            XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.isAccessDenied); XCTAssertTrue(m.supplierDocuments.isEmpty)
+            XCTAssertNil(m.nextCursor); XCTAssertNil(m.referenceWarning)
+        }
+    }
+    func testSuspensionClearsAndResumeRequiresFreshRead() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api)
+        await m.resumeScopedRead(contextAvailable: true); m.suspendScopedRead()
+        XCTAssertTrue(m.supplierDocuments.isEmpty); await m.refresh(); XCTAssertEqual(api.requests.count, 1)
+        await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasLoaded); XCTAssertEqual(api.requests.count, 2)
+    }
+    func testLateResponseCannotRestoreAfterSuspensionOrFilterChange() async {
+        for suspend in [true, false] {
+            let api = ScopedPurchaseReadsTestClient(kind: "documents"); let barrier = ScopedPayablesBarrier(); api.barrier = barrier
+            let m = model(api); let task = Task { await m.resumeScopedRead(contextAvailable: true) }
+            await barrier.waitUntilStarted()
+            if suspend { m.suspendScopedRead() } else { m.statusFilter = .confirmed }
+            await barrier.release(); await task.value
+            XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.supplierDocuments.isEmpty)
+        }
+    }
+    func testPaginationUsesCursorAndDropsItWhenFiltersChange() async throws {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents")
+        api.response = scopedPurchaseReadPage("documents", rows: (0..<50).map { scopedPurchaseReadRow("documents", id: "row_\($0)") })
+        api.response["hasMore"] = true; api.response["nextCursor"] = "next_cursor"
+        let m = model(api); await m.resumeScopedRead(contextAvailable: true); XCTAssertTrue(m.hasMore)
+        let last = try XCTUnwrap(m.supplierDocuments.last)
+        api.response = scopedPurchaseReadPage("documents", rows: [scopedPurchaseReadRow("documents", id: "row_50")])
+        await m.loadNextPageIfNeeded(currentDocument: last)
+        XCTAssertEqual(m.supplierDocuments.count, 51); XCTAssertEqual(api.requests.last?.query["cursor"], "next_cursor")
+        m.statusFilter = .confirmed
+        XCTAssertTrue(m.supplierDocuments.isEmpty); XCTAssertNil(m.nextCursor)
+    }
+    func testRepeatedPageIsRejectedInsteadOfHidingPaginationDrift() async throws {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents")
+        api.response = scopedPurchaseReadPage("documents", rows: (0..<50).map { scopedPurchaseReadRow("documents", id: "row_\($0)") })
+        api.response["hasMore"] = true; api.response["nextCursor"] = "next_cursor"
+        let m = model(api); await m.resumeScopedRead(contextAvailable: true)
+        let last = try XCTUnwrap(m.supplierDocuments.last)
+        api.response = scopedPurchaseReadPage("documents", rows: [scopedPurchaseReadRow("documents", id: "row_49")])
+        await m.loadNextPageIfNeeded(currentDocument: last)
+        XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.supplierDocuments.isEmpty); XCTAssertNotNil(m.errorMessage)
+    }
+    func testResponseOutsideRequestedFilterIsRejected() async {
+        let api = ScopedPurchaseReadsTestClient(kind: "documents"); let m = model(api)
+        m.statusFilter = .cancelled; await m.resumeScopedRead(contextAvailable: true)
+        XCTAssertFalse(m.hasLoaded); XCTAssertTrue(m.supplierDocuments.isEmpty)
     }
 }

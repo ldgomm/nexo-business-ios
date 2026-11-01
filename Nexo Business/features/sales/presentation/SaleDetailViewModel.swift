@@ -4,14 +4,450 @@
 //
 //  Created by José Ruiz on 16/6/26.
 //
-
 import Foundation
 import Observation
 
 @MainActor
 @Observable
 class SaleDetailViewModel {
-    private(set) var sale: BusinessSale?
+    private var readAccess = BusinessReadAccessState()
+    private var nativeReadLifetime = false
+    private var nativeEpoch: UInt64 = 0
+    private var nativePublishedEpoch: UInt64?
+    private var nativeRequest: UUID?
+    private var nativeCommand: UUID?
+    private var nativePhysicalCommand: UUID?
+    private var nativeUnresolvedCommand: UUID?
+    private var nativeOutcomeReadSnapshot: SaleCommandOutcomeStore.Snapshot?
+    private var activeSaleEditContext: SaleEditContext?
+    @ObservationIgnored private var cancelNativeCommand: (@Sendable () -> Void)?
+    private var nativeSuspended = false
+    private var nativeInvalidated = false
+    private let readBranchId: String?
+    private let scopedReadBranchId: String?
+    private let parentIsCurrent: () -> Bool
+
+    // Each native route owns a fresh model. Legacy callers keep their existing seed contract.
+    func makeNativeReadModel() -> SaleDetailViewModel {
+        let model = SaleDetailViewModel(organizationId: organizationId, saleId: saleId,
+            revisions: revisions, effectivePermissions: effectivePermissions, salesRepository: repository,
+            readBranchId: readBranchId, scopedReadBranchId: scopedReadBranchId, isContextCurrent: parentIsCurrent, onAccessDenied: onAccessDenied)
+        model.nativeReadLifetime = true
+        return model
+    }
+    var contextIsCurrent: Bool {
+        !nativeInvalidated && parentIsCurrent()
+            && [organizationId, saleId].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            && (readBranchId == nil || readBranchId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+    }
+    var hasAuthorizedRead: Bool {
+        if !nativeReadLifetime { return storedSale != nil && !readAccess.isDenied }
+        return contextIsCurrent && !nativeSuspended && nativeRequest == nil
+            && nativePublishedEpoch == nativeEpoch && storedSale != nil && !readAccess.isDenied
+    }
+    func resume() async {
+        guard nativeReadLifetime else { if shouldLoadOnAppear { await load() }; return }
+        guard !nativeInvalidated else { return }
+        nativeSuspended = false
+        if !hasAuthorizedRead && nativeRequest == nil { await loadNative() }
+    }
+    func suspend() {
+        guard nativeReadLifetime else { return }
+        nativeSuspended = true
+        retireNativeRead()
+    }
+    func invalidateContext() {
+        guard nativeReadLifetime else { return }
+        nativeInvalidated = true
+        retireNativeRead()
+    }
+    func finishChild(generation: UInt64) async {
+        guard nativeReadLifetime, canPresentResult(from: generation) else { return }
+        retireNativeRead()
+        await resume()
+    }
+    struct SaleEditContext: Equatable {
+        let id: UUID
+        let sale: BusinessSale
+        fileprivate let generation: UInt64
+        fileprivate let access: UInt64
+    }
+
+    // A launched editor owns its reads. Its route must not depend on the parent's
+    // journal stamp, which the editor or another participating writer can change.
+    func beginSaleEdit(for candidate: BusinessSale) -> SaleEditContext? {
+        guard nativeReadLifetime, !Task.isCancelled, activeSaleEditContext == nil,
+              canEditSale, isCurrentSale(candidate), nativeMatchesScope(candidate),
+              let activity = candidate.activityId, !activity.isEmpty,
+              activity == activity.trimmingCharacters(in: .whitespacesAndNewlines),
+              activity.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        let context = SaleEditContext(id: UUID(), sale: candidate,
+            generation: nativeEpoch, access: readAccess.generation)
+        activeSaleEditContext = context
+        return context
+    }
+    func saleEditContextIsCurrent(_ context: SaleEditContext) -> Bool {
+        nativeReadLifetime && !Task.isCancelled && activeSaleEditContext == context
+            && contextIsCurrent && !nativeSuspended && !readAccess.isDenied
+            && context.generation == nativeEpoch && context.access == readAccess.generation
+            && nativeRequest == nil && nativePhysicalCommand == nil && nativeUnresolvedCommand == nil
+            && nativePublishedEpoch == nativeEpoch && storedSale == context.sale
+            && nativeMatchesScope(context.sale)
+    }
+    func finishSaleEdit(_ context: SaleEditContext) async {
+        guard nativeReadLifetime, activeSaleEditContext == context else { return }
+        let canReload = saleEditContextIsCurrent(context)
+        // Returning a child snapshot is not a fresh read of the parent.
+        retireNativeRead()
+        guard canReload, !Task.isCancelled else { return }
+        await resume()
+    }
+
+    struct SalePaymentContext: Equatable {
+        let id: UUID
+        let sale: BusinessSale
+        fileprivate let generation: UInt64
+        fileprivate let access: UInt64
+    }
+    private(set) var activeSalePaymentContext: SalePaymentContext?
+
+    private func beginSalePayment(for candidate: BusinessSale) -> SalePaymentContext? {
+        guard nativeReadLifetime, !Task.isCancelled, activeSalePaymentContext == nil,
+              canCollect, isCurrentSale(candidate), nativeMatchesScope(candidate) else { return nil }
+        let context = SalePaymentContext(id: UUID(), sale: candidate,
+            generation: nativeEpoch, access: readAccess.generation)
+        activeSalePaymentContext = context
+        return context
+    }
+
+    func salePaymentContextIsCurrent(_ context: SalePaymentContext) -> Bool {
+        nativeReadLifetime && !Task.isCancelled && activeSalePaymentContext == context
+            && contextIsCurrent && !nativeSuspended && !readAccess.isDenied
+            && context.generation == nativeEpoch && context.access == readAccess.generation
+            && nativeRequest == nil && nativePhysicalCommand == nil && nativeUnresolvedCommand == nil
+            && activeSaleEditContext == nil && nativePublishedEpoch == nativeEpoch
+            && storedSale == context.sale && nativeMatchesScope(context.sale)
+    }
+
+    func finishSalePayment(_ context: SalePaymentContext) async {
+        guard nativeReadLifetime, activeSalePaymentContext == context else { return }
+        let canReload = salePaymentContextIsCurrent(context)
+        retireNativeRead()
+        guard canReload, !Task.isCancelled else { return }
+        await resume()
+    }
+
+    struct SaleDocumentsContext: Equatable {
+        let id: UUID
+        let sale: BusinessSale
+        fileprivate let generation: UInt64
+        fileprivate let access: UInt64
+    }
+    private(set) var activeSaleDocumentsContext: SaleDocumentsContext?
+
+    private func beginSaleDocuments(for candidate: BusinessSale) -> SaleDocumentsContext? {
+        guard nativeReadLifetime, !Task.isCancelled, activeSaleDocumentsContext == nil,
+              isCurrentSale(candidate), nativeMatchesScope(candidate) else { return nil }
+        let context = SaleDocumentsContext(id: UUID(), sale: candidate,
+            generation: nativeEpoch, access: readAccess.generation)
+        activeSaleDocumentsContext = context
+        return context
+    }
+
+    // Route ownership survives journal changes; the child verifies its own read.
+    func saleDocumentsContextIsCurrent(_ context: SaleDocumentsContext) -> Bool {
+        nativeReadLifetime && !Task.isCancelled && activeSaleDocumentsContext == context
+            && contextIsCurrent && !nativeSuspended && !readAccess.isDenied
+            && context.generation == nativeEpoch && context.access == readAccess.generation
+            && nativeRequest == nil && nativePhysicalCommand == nil && nativeUnresolvedCommand == nil
+            && activeSaleEditContext == nil && activeSalePaymentContext == nil
+            && nativePublishedEpoch == nativeEpoch && storedSale == context.sale
+            && nativeMatchesScope(context.sale)
+    }
+
+    func finishSaleDocuments(_ context: SaleDocumentsContext) async {
+        guard nativeReadLifetime, activeSaleDocumentsContext == context else { return }
+        let canReload = saleDocumentsContextIsCurrent(context)
+        retireNativeRead()
+        guard canReload, !Task.isCancelled else { return }
+        await resume()
+    }
+
+    struct SaleElectronicDetailContext: Equatable {
+        let id: UUID
+        let sale: BusinessSale
+        let document: BusinessDocument
+        fileprivate let generation: UInt64
+        fileprivate let access: UInt64
+    }
+    private(set) var activeSaleElectronicDetailContext: SaleElectronicDetailContext?
+
+    private func beginSaleElectronicDetail(for document: BusinessDocument) -> SaleElectronicDetailContext? {
+        guard nativeReadLifetime, !Task.isCancelled, activeSaleElectronicDetailContext == nil,
+              canViewElectronicDocumentDetail(document), let sale, nativeMatchesScope(sale),
+              document.saleId == saleId,
+              document.organizationId == nil || document.organizationId == organizationId,
+              document.branchId == nil || document.branchId == sale.branchId else { return nil }
+        let context = SaleElectronicDetailContext(id: UUID(), sale: sale, document: document,
+            generation: nativeEpoch, access: readAccess.generation)
+        activeSaleElectronicDetailContext = context
+        return context
+    }
+
+    // The destination owns a separate read; journal changes do not revoke its route.
+    func saleElectronicDetailContextIsCurrent(_ context: SaleElectronicDetailContext) -> Bool {
+        nativeReadLifetime && !Task.isCancelled && activeSaleElectronicDetailContext == context
+            && contextIsCurrent && !nativeSuspended && !readAccess.isDenied
+            && context.generation == nativeEpoch && context.access == readAccess.generation
+            && nativeRequest == nil && nativePhysicalCommand == nil && nativeUnresolvedCommand == nil
+            && activeSaleEditContext == nil && activeSalePaymentContext == nil && activeSaleDocumentsContext == nil
+            && nativePublishedEpoch == nativeEpoch && storedSale == context.sale
+            && context.sale.primaryElectronicDocument == context.document && nativeMatchesScope(context.sale)
+    }
+
+    func finishSaleElectronicDetail(_ context: SaleElectronicDetailContext) async {
+        guard nativeReadLifetime, activeSaleElectronicDetailContext == context else { return }
+        let canReload = saleElectronicDetailContextIsCurrent(context)
+        retireNativeRead()
+        guard canReload, !Task.isCancelled else { return }
+        await resume()
+    }
+
+    func makeElectronicDocumentDetailViewModel(for document: BusinessDocument,
+        documentsRepository: BusinessDocumentsRepository) -> BusinessElectronicDocumentDetailViewModel? {
+        guard let context = beginSaleElectronicDetail(for: document) else { return nil }
+        return BusinessElectronicDocumentDetailViewModel(
+            organizationId: organizationId, documentId: document.documentId,
+            effectivePermissions: effectivePermissions, documentsRepository: documentsRepository,
+            isContextCurrent: { [weak self] in
+                self?.saleElectronicDetailContextIsCurrent(context) ?? false
+            },
+            onAccessDenied: { [weak self] error in
+                guard let self, self.saleElectronicDetailContextIsCurrent(context) else { return }
+                self.recordAccessFailure(error)
+            })
+    }
+
+    func isCurrentSale(_ candidate: BusinessSale) -> Bool {
+        !nativeReadLifetime || (hasAuthorizedRead && !isBusy && sale == candidate)
+    }
+    private func isCurrentDocument(_ document: BusinessDocument?) -> Bool {
+        guard nativeReadLifetime else { return true }
+        guard hasAuthorizedRead, !isBusy, let document, let current = sale?.primaryElectronicDocument else { return false }
+        return document == current
+    }
+    private func nativeMatchesScope(_ candidate: BusinessSale) -> Bool {
+        candidate.id == saleId && (candidate.organizationId == nil || candidate.organizationId == organizationId)
+            && !candidate.branchId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (readBranchId == nil || candidate.branchId == readBranchId)
+    }
+    private func retireNativeRead() {
+        activeSaleElectronicDetailContext = nil
+        activeSaleDocumentsContext = nil
+        activeSaleEditContext = nil
+        activeSalePaymentContext = nil
+        cancelNativeCommand?()
+        nativeEpoch &+= 1
+        nativePublishedEpoch = nil
+        nativeRequest = nil
+        nativeCommand = nil
+        storedSale = nil
+        isLoading = false
+        isConfirming = false
+        isCanceling = false
+        cancelReason = ""
+        errorMessage = nil
+        infoMessage = nil
+    }
+    private func nativeCurrent(_ request: UUID, generation: UInt64, command: Bool = false) -> Bool {
+        contextIsCurrent && !nativeSuspended && !Task.isCancelled && nativeEpoch == generation
+            && (command ? nativeCommand == request : nativeRequest == request)
+    }
+    private func nativeReadFailed(_ error: Error) {
+        if recordAccessFailure(error) { return }
+        retireNativeRead()
+        hasAttemptedLoad = true
+        errorMessage = "No se pudo verificar la venta. Actualiza para volver a consultar."
+    }
+    private func loadNative() async {
+        guard !nativeSuspended, !Task.isCancelled else { return }
+        guard contextIsCurrent else {
+            retireNativeRead()
+            hasAttemptedLoad = true
+            errorMessage = BusinessReadAccessState.restrictedMessage
+            return
+        }
+        let readPermissions: Set<String> = ["*", "business.sales.view", "sales.view", "business.sales.create", "sales.create"]
+        let permitsScopedRead = scopedReadBranchId != nil && scopedReadBranchId == readBranchId &&
+            scopedReadBranchId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        guard !effectivePermissions.isDisjoint(with: readPermissions) || permitsScopedRead else {
+            readAccess.deny()
+            retireNativeRead()
+            hasAttemptedLoad = true
+            errorMessage = "No tienes permiso para consultar ventas."
+            return
+        }
+        retireNativeRead()
+        let request = UUID(), generation = nativeEpoch, access = readAccess.generation
+        let outcomeSnapshot = currentOutcomeSnapshot
+        nativeRequest = request
+        isLoading = true
+        hasAttemptedLoad = true
+        defer {
+            if nativeRequest == request {
+                nativeRequest = nil
+                isLoading = false
+                if Task.isCancelled || !contextIsCurrent { retireNativeRead() }
+            }
+        }
+        do {
+            let response = try await repository.getSale(organizationId: organizationId, saleId: saleId)
+            guard nativeCurrent(request, generation: generation) else { return }
+            guard nativeMatchesScope(response.sale) else { throw NativeReadFailure.scope }
+            guard outcomeSnapshot == currentOutcomeSnapshot else {
+                retireNativeRead()
+                infoMessage = "La venta cambió mientras se consultaba. Actualiza para continuar."
+                return
+            }
+            guard readAccess.acceptRead(access) else { return }
+            storedSale = response.sale
+            nativeOutcomeReadSnapshot = outcomeSnapshot
+            nativePublishedEpoch = generation
+        } catch {
+            guard nativeCurrent(request, generation: generation), !(error is CancellationError) else { return }
+            nativeReadFailed(error)
+        }
+    }
+    private enum NativeReadFailure: Error { case scope }
+
+    private func performNativeCommand(cancel: Bool) async -> BusinessSale? {
+        guard !hasUnresolvedCommand else { return nil }
+        guard nativePhysicalCommand == nil, !Task.isCancelled, hasAuthorizedRead, let currentSale = sale,
+              (cancel ? canCancel : canConfirm) else { return nil }
+        let request = UUID(), generation = nativeEpoch
+        let reason = cancelReason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let identity = IdempotencyKey.generate(prefix: cancel ? "sale-cancel" : "sale-confirm")
+        nativeCommand = request
+        nativePhysicalCommand = request
+        isCanceling = cancel
+        isConfirming = !cancel
+        errorMessage = nil
+        infoMessage = nil
+        defer {
+            if nativePhysicalCommand == request {
+                nativePhysicalCommand = nil
+                cancelNativeCommand = nil
+            }
+            if nativeCommand == request {
+                nativeCommand = nil
+                isConfirming = false
+                isCanceling = false
+                if Task.isCancelled || !contextIsCurrent { retireNativeRead() }
+            }
+        }
+        do {
+            let updated: BusinessSale
+            let replayed: Bool
+            if cancel {
+                let response = try await awaitNativeCommand(request, generation: generation) { [self] in
+                    // Cancellation has no context GET; invocation is conservatively potentially sent.
+                    try markNativeCommand(request, cancel: true, identity: identity)
+                    return try await repository.cancel(organizationId: organizationId, saleId: currentSale.id,
+                        revisions: revisions, idempotencyKey: identity,
+                        request: CancelSaleRequest(reason: reason.isEmpty ? "Cancelación solicitada desde Nexo Business" : reason))
+                }
+                guard nativeCurrent(request, generation: generation, command: true) else { return nil }
+                updated = response.sale
+                replayed = response.idempotencyReplayed == true
+            } else {
+                let context = SaleConfirmationContext(organizationId: organizationId, saleId: currentSale.id,
+                    branchId: currentSale.branchId, activityId: currentSale.activityId,
+                    onDispatch: { [weak self] in
+                        guard let self else { throw CancellationError() }
+                        try self.markNativeCommand(request, cancel: false, identity: identity)
+                    }, isCurrent: { [weak self] in
+                        guard let self else { return false }
+                        return self.nativeCurrent(request, generation: generation, command: true)
+                            && self.hasAuthorizedRead && self.storedSale == currentSale && self.isOutcomeReadCurrent
+                    })
+                let response = try await awaitNativeCommand(request, generation: generation) { [self] in
+                    try await repository.confirm(organizationId: organizationId, saleId: currentSale.id,
+                        revisions: revisions, idempotencyKey: identity,
+                        request: ConfirmSaleRequest(), context: context)
+                }
+                guard nativeCurrent(request, generation: generation, command: true) else { return nil }
+                updated = response.sale
+                replayed = response.idempotencyReplayed == true
+            }
+            guard nativeMatchesScope(updated), hasAuthorizedRead, isOutcomeReadCurrent,
+                  nativeCommandResponseMatches(updated, original: currentSale, cancel: cancel) else { throw NativeReadFailure.scope }
+            if nativeUnresolvedCommand == request {
+                nativeOutcomeReadSnapshot = try commandOutcomeStore?.complete(organizationId: organizationId, saleId: saleId, owner: request)
+                nativeUnresolvedCommand = nil
+            }
+            storedSale = salePreservingKnownElectronicDocument(updated)
+            infoMessage = cancel
+                ? (replayed ? "Cancelación recuperada de un intento anterior." : "Venta cancelada correctamente.")
+                : (replayed ? "Confirmación recuperada de un intento anterior." : "Venta confirmada correctamente.")
+            return storedSale
+        } catch {
+            guard nativeCurrent(request, generation: generation, command: true) else { return nil }
+            if error is CancellationError {
+                retireNativeRead()
+            } else { nativeReadFailed(error) }
+            return nil
+        }
+    }
+    private func markNativeCommand(_ request: UUID, cancel: Bool, identity: IdempotencyKey) throws {
+        guard commandOutcomeStore == nil || nativeOutcomeReadSnapshot != nil else {
+            throw SaleCommandOutcomeStore.StoreError.unavailable
+        }
+        nativeOutcomeReadSnapshot = try commandOutcomeStore?.begin(organizationId: organizationId, saleId: saleId, owner: request,
+            command: cancel ? .cancel : .confirm, idempotencyKey: identity, expectedSnapshot: nativeOutcomeReadSnapshot)
+        nativeUnresolvedCommand = request
+    }
+
+    private var currentOutcomeSnapshot: SaleCommandOutcomeStore.Snapshot? {
+        try? commandOutcomeStore?.snapshot(organizationId: organizationId, saleId: saleId)
+    }
+    private var isOutcomeReadCurrent: Bool {
+        nativeOutcomeReadSnapshot == currentOutcomeSnapshot
+    }
+
+    private var hasUnresolvedCommand: Bool {
+        nativeUnresolvedCommand != nil
+            || commandOutcomeStore?.isBlocked(organizationId: organizationId, saleId: saleId) == true
+    }
+
+    private func nativeCommandResponseMatches(_ updated: BusinessSale, original: BusinessSale, cancel: Bool) -> Bool {
+        updated.branchId == original.branchId && updated.activityId == original.activityId
+            && (cancel ? updated.isCancelledOperationally : updated.normalizedOperationalStatus == "confirmed")
+    }
+
+    private func awaitNativeCommand<Response: Sendable>(
+        _ request: UUID, generation: UInt64,
+        operation: @escaping @MainActor @Sendable () async throws -> Response
+    ) async throws -> Response {
+        let task = Task {
+            try Task.checkCancellation()
+            guard nativeCurrent(request, generation: generation, command: true) else { throw CancellationError() }
+            return try await operation()
+        }
+        cancelNativeCommand = { task.cancel() }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    var isAccessDenied: Bool { readAccess.isDenied || (nativeReadLifetime && !contextIsCurrent) }
+    var accessGeneration: UInt64 { nativeReadLifetime ? nativeEpoch : readAccess.generation }
+    private var storedSale: BusinessSale?
+    private(set) var sale: BusinessSale? {
+        get { nativeReadLifetime && !hasAuthorizedRead ? nil : storedSale }
+        set { storedSale = newValue }
+    }
     private(set) var isLoading = false
     private(set) var hasAttemptedLoad = false
     private(set) var isConfirming = false
@@ -26,6 +462,8 @@ class SaleDetailViewModel {
     let effectivePermissions: Set<String>
 
     private let repository: SalesRepository
+    private let commandOutcomeStore: SaleCommandOutcomeStore?
+    private let onAccessDenied: (APIError) -> Void
 
     var salesRepositoryForPaymentReadiness: SalesRepository {
         repository
@@ -37,14 +475,23 @@ class SaleDetailViewModel {
         revisions: BusinessRevisions,
         initialSale: BusinessSale? = nil,
         effectivePermissions: Set<String> = [],
-        salesRepository: SalesRepository
+        salesRepository: SalesRepository,
+        readBranchId: String? = nil,
+        scopedReadBranchId: String? = nil,
+        isContextCurrent: @escaping () -> Bool = { true },
+        onAccessDenied: @escaping (APIError) -> Void = { _ in }
     ) {
         self.organizationId = organizationId
         self.saleId = saleId
         self.revisions = revisions
-        self.sale = initialSale
+        self.storedSale = initialSale
+        self.readBranchId = readBranchId ?? initialSale?.branchId
+        self.scopedReadBranchId = scopedReadBranchId
+        self.parentIsCurrent = isContextCurrent
         self.effectivePermissions = effectivePermissions
         self.repository = salesRepository
+        self.commandOutcomeStore = salesRepository.commandOutcomeStore
+        self.onAccessDenied = onAccessDenied
     }
 
     var canEditSale: Bool {
@@ -134,13 +581,33 @@ class SaleDetailViewModel {
     }
 
     var shouldLoadOnAppear: Bool {
+        if nativeReadLifetime { return !hasAuthorizedRead && nativeRequest == nil && !nativeSuspended }
         guard !isLoading else { return false }
         guard let sale else { return true }
         return sale.requiresDetailHydrationForEditingOrPayment
     }
 
+    var commandOutcomeMessage: String? {
+        guard nativeReadLifetime, nativePhysicalCommand == nil,
+              contextIsCurrent, !nativeSuspended, !readAccess.isDenied else { return nil }
+        if hasUnresolvedCommand {
+            if let sale, PaymentStatusPresentation.isCollected(sale.paymentStatus) {
+                return "La venta figura pagada. Queda pendiente verificar una operación anterior; no registres otro cobro."
+            }
+            return "El resultado de la operación está pendiente de verificación. Puedes actualizar la venta para consultar su estado; las acciones siguen bloqueadas."
+        }
+        guard nativePublishedEpoch == nativeEpoch, storedSale != nil, !isOutcomeReadCurrent else { return nil }
+        return "La venta cambió en otra pantalla. Actualiza para continuar."
+    }
+
     private var isBusy: Bool {
-        isLoading || isConfirming || isCanceling
+        isLoading || isConfirming || isCanceling || (nativeReadLifetime && nativePhysicalCommand != nil)
+            || (nativeReadLifetime && hasUnresolvedCommand)
+            || (nativeReadLifetime && !isOutcomeReadCurrent)
+            || (nativeReadLifetime && activeSaleEditContext != nil)
+            || (nativeReadLifetime && activeSalePaymentContext != nil)
+            || (nativeReadLifetime && activeSaleDocumentsContext != nil)
+            || (nativeReadLifetime && activeSaleElectronicDetailContext != nil)
     }
 
     private var hasAnyPaymentCapability: Bool {
@@ -237,6 +704,7 @@ class SaleDetailViewModel {
     }
 
     func canNavigateToDocuments(for sale: BusinessSale) -> Bool {
+        guard isCurrentSale(sale) else { return false }
         if sale.hasElectronicDocumentRegistered {
             return hasPermission(documentViewPermissions)
         }
@@ -246,17 +714,20 @@ class SaleDetailViewModel {
 
 
     func canViewElectronicDocumentDetail(_ document: BusinessDocument?) -> Bool {
+        guard isCurrentDocument(document) else { return false }
         guard document != nil else { return false }
         return hasPermission(documentViewPermissions)
     }
 
     func canDownloadElectronicDocumentRide(_ document: BusinessDocument?) -> Bool {
+        guard isCurrentDocument(document) else { return false }
         guard let document else { return false }
         guard hasPermission(electronicDocumentDownloadRidePermissions) else { return false }
         return document.hasRide || document.availableActions.contains(.downloadRide)
     }
 
     func canDownloadElectronicDocumentXml(_ document: BusinessDocument?) -> Bool {
+        guard isCurrentDocument(document) else { return false }
         guard let document else { return false }
         guard hasPermission(electronicDocumentDownloadXmlPermissions) else { return false }
         return document.hasXml || document.availableActions.contains(.downloadXml)
@@ -294,7 +765,8 @@ class SaleDetailViewModel {
     }
 
     func canIssueElectronicInvoice(for sale: BusinessSale) -> Bool {
-        !sale.hasElectronicDocumentRegistered &&
+        guard isCurrentSale(sale) else { return false }
+        return !sale.hasElectronicDocumentRegistered &&
         BusinessDocumentStatusPresentation.isMissingElectronicDocument(sale.effectiveDocumentStatus) &&
         sale.canStartNewElectronicDocumentUnderPilotPolicy &&
         sale.electronicInvoiceReadiness.canIssue &&
@@ -304,9 +776,11 @@ class SaleDetailViewModel {
     }
 
     func load() async {
+        if nativeReadLifetime { await loadNative(); return }
         guard !isLoading else { return }
 
         isLoading = true
+        let generation = accessGeneration
         errorMessage = nil
         infoMessage = nil
 
@@ -320,11 +794,16 @@ class SaleDetailViewModel {
                 organizationId: organizationId,
                 saleId: saleId
             )
+            guard readAccess.acceptRead(generation) else { return }
             sale = salePreservingKnownElectronicDocument(response.sale)
-        } catch let error as APIError {
-            handle(apiError: error)
         } catch {
-            errorMessage = error.localizedDescription
+            if readAccess.isCurrent(generation), !recordAccessFailure(error) {
+                if let apiError = error as? APIError {
+                    handle(apiError: apiError)
+                } else {
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -332,12 +811,150 @@ class SaleDetailViewModel {
         await load()
     }
 
-    func applySaleUpdate(_ updatedSale: BusinessSale) {
+    @discardableResult
+    func applySaleUpdate(_ updatedSale: BusinessSale, generation: UInt64? = nil) -> Bool {
+        if nativeReadLifetime {
+            guard !Task.isCancelled, hasAuthorizedRead, let generation, generation == nativeEpoch,
+                  activeSaleEditContext == nil, activeSalePaymentContext == nil, activeSaleDocumentsContext == nil, !hasUnresolvedCommand, isOutcomeReadCurrent, nativeMatchesScope(updatedSale), activeSaleElectronicDetailContext == nil else { return false }
+            storedSale = salePreservingKnownElectronicDocument(updatedSale)
+            return true
+        }
+        guard readAccess.acceptsUpdate(generation) else { return false }
         sale = salePreservingKnownElectronicDocument(updatedSale)
+        return true
+    }
+
+    func makeBusinessDocumentsViewModel(documentsRepository: BusinessDocumentsRepository) -> BusinessDocumentsViewModel? {
+        guard !isAccessDenied, let sale, !nativeReadLifetime || !isBusy else { return nil }
+        let generation = accessGeneration
+        let context = nativeReadLifetime ? beginSaleDocuments(for: sale) : nil
+        guard !nativeReadLifetime || context != nil else { return nil }
+        return BusinessDocumentsViewModel(
+            organizationId: organizationId,
+            sale: sale,
+            effectivePermissions: effectivePermissions,
+            branchId: sale.branchId,
+            activityId: sale.activityId,
+            revisions: revisions,
+            documentsRepository: documentsRepository,
+            salesRepository: repository,
+            isContextCurrent: { [weak self] in
+                guard let self else { return false }
+                if let context { return self.saleDocumentsContextIsCurrent(context) }
+                return self.canPresentResult(from: generation)
+            },
+            onAccessDenied: { [weak self] error in
+                guard let self else { return }
+                if let context {
+                    guard self.saleDocumentsContextIsCurrent(context) else { return }
+                } else {
+                    guard self.canPresentResult(from: generation) else { return }
+                }
+                self.recordAccessFailure(error)
+            }
+        )
+    }
+
+    func makePaymentRegisterViewModel(
+        cashRepository: CashRepository,
+        paymentsRepository: PaymentsRepository,
+        receivablesRepository: ReceivablesRepository,
+        documentsRepository: BusinessDocumentsRepository? = nil
+    ) -> PaymentRegisterViewModel? {
+        guard !isAccessDenied, let sale, !nativeReadLifetime || !isBusy else { return nil }
+        let generation = accessGeneration
+        let context = nativeReadLifetime ? beginSalePayment(for: sale) : nil
+        guard !nativeReadLifetime || context != nil else { return nil }
+        return PaymentRegisterViewModel(
+            organizationId: organizationId,
+            branchId: sale.branchId,
+            sale: sale,
+            effectivePermissions: effectivePermissions,
+            cashRepository: cashRepository,
+            paymentsRepository: paymentsRepository,
+            receivablesRepository: receivablesRepository,
+            documentsRepository: documentsRepository,
+            salesRepository: repository,
+            activityId: sale.activityId,
+            revisions: revisions,
+            isContextCurrent: { [weak self] in
+                guard let self else { return false }
+                if let context { return self.salePaymentContextIsCurrent(context) }
+                return self.canPresentResult(from: generation)
+            },
+            onAccessDenied: { [weak self] error in
+                guard let self else { return }
+                if let context {
+                    guard self.salePaymentContextIsCurrent(context) else { return }
+                } else {
+                    guard self.canPresentResult(from: generation) else { return }
+                }
+                self.recordAccessFailure(error)
+            }
+        )
+    }
+
+    func canPresentResult(from generation: UInt64) -> Bool {
+        if nativeReadLifetime { return !Task.isCancelled && hasAuthorizedRead && activeSaleEditContext == nil && activeSalePaymentContext == nil && activeSaleDocumentsContext == nil && generation == nativeEpoch && !hasUnresolvedCommand && isOutcomeReadCurrent && activeSaleElectronicDetailContext == nil }
+        return readAccess.acceptsUpdate(generation)
+    }
+
+    @discardableResult
+    func recordAccessFailure(_ error: Error) -> Bool {
+        if nativeReadLifetime && (Task.isCancelled || !contextIsCurrent || nativeSuspended) { return false }
+        guard let apiError = error as? APIError, BusinessReadAccessState.isDenial(apiError) else { return false }
+        readAccess.deny()
+        if nativeReadLifetime { retireNativeRead() }
+        sale = nil
+        cancelReason = ""
+        hasAttemptedLoad = true
+        infoMessage = nil
+        errorMessage = BusinessReadAccessState.restrictedMessage
+        onAccessDenied(apiError)
+        return true
+    }
+
+    func prepareElectronicDocumentFile(
+        _ document: BusinessDocument,
+        xml: Bool,
+        repository: BusinessDocumentFileDownloadingRepository
+    ) async -> BusinessDocumentDownloadedFile? {
+        guard !isAccessDenied else { return nil }
+        guard xml ? canDownloadElectronicDocumentXml(document) : canDownloadElectronicDocumentRide(document) else {
+            errorMessage = "No tienes permiso para descargar este archivo."
+            return nil
+        }
+        let generation = accessGeneration
+        errorMessage = nil
+        do {
+            let file: BusinessDocumentDownloadedFile
+            if xml {
+                file = try await repository.downloadElectronicDocumentXmlFile(
+                    organizationId: organizationId,
+                    documentId: document.documentId,
+                    authorizedOnly: electronicDocumentXmlAuthorizedOnly(document)
+                )
+            } else {
+                file = try await repository.downloadElectronicDocumentRideFile(
+                    organizationId: organizationId,
+                    documentId: document.documentId
+                )
+            }
+            guard canPresentResult(from: generation), isCurrentDocument(document) else { return nil }
+            return file
+        } catch {
+            guard (nativeReadLifetime ? canPresentResult(from: generation) : readAccess.isCurrent(generation)),
+                  !(error is CancellationError) else { return nil }
+            if !recordAccessFailure(error) {
+                errorMessage = (error as? APIError)?.userMessage ?? error.localizedDescription
+            }
+            return nil
+        }
     }
 
     @discardableResult
     func confirm() async -> BusinessSale? {
+        if nativeReadLifetime { return await performNativeCommand(cancel: false) }
         guard let sale else {
             errorMessage = "No se encontró la venta. Actualiza e inténtalo nuevamente."
             return nil
@@ -349,6 +966,7 @@ class SaleDetailViewModel {
         }
 
         isConfirming = true
+        let generation = accessGeneration
         errorMessage = nil
         infoMessage = nil
 
@@ -364,22 +982,28 @@ class SaleDetailViewModel {
                 idempotencyKey: .generate(prefix: "sale-confirm"),
                 request: ConfirmSaleRequest()
             )
+            guard readAccess.acceptsUpdate(generation) else { return nil }
             let updated = salePreservingKnownElectronicDocument(response.sale)
             self.sale = updated
             infoMessage = response.idempotencyReplayed == true
                 ? "Confirmación recuperada de un intento anterior."
                 : "Venta confirmada correctamente."
             return updated
-        } catch let error as APIError {
-            handle(apiError: error)
         } catch {
-            errorMessage = error.localizedDescription
+            if readAccess.isCurrent(generation), !recordAccessFailure(error) {
+                if let apiError = error as? APIError {
+                    handle(apiError: apiError)
+                } else {
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
 
         return nil
     }
 
     func cancel() async {
+        if nativeReadLifetime { _ = await performNativeCommand(cancel: true); return }
         guard let sale else {
             errorMessage = "No se encontró la venta. Actualiza e inténtalo nuevamente."
             return
@@ -398,6 +1022,7 @@ class SaleDetailViewModel {
             : trimmedReason
 
         isCanceling = true
+        let generation = accessGeneration
         errorMessage = nil
         infoMessage = nil
 
@@ -416,14 +1041,19 @@ class SaleDetailViewModel {
                 )
             )
 
+            guard readAccess.acceptsUpdate(generation) else { return }
             self.sale = salePreservingKnownElectronicDocument(response.sale)
             infoMessage = response.idempotencyReplayed == true
                 ? "Cancelación recuperada de un intento anterior."
                 : "Venta cancelada correctamente."
-        } catch let error as APIError {
-            handle(apiError: error)
         } catch {
-            errorMessage = error.localizedDescription
+            if readAccess.isCurrent(generation), !recordAccessFailure(error) {
+                if let apiError = error as? APIError {
+                    handle(apiError: apiError)
+                } else {
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -443,7 +1073,8 @@ class SaleDetailViewModel {
     }
 
     private func hasPermission(_ permissions: [String]) -> Bool {
-        effectivePermissions.contains("*") || permissions.contains { effectivePermissions.contains($0) }
+        (!nativeReadLifetime || hasAuthorizedRead) && !isAccessDenied
+            && (effectivePermissions.contains("*") || permissions.contains { effectivePermissions.contains($0) })
     }
 
     private func handle(apiError: APIError) {

@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import SwiftUI
 
@@ -13,23 +12,33 @@ struct BusinessSupplierDocumentsView: View {
     @State private var isPresentingCreateForm = false
     private let activeModules: Set<ModuleCode>
     private let effectivePermissions: Set<String>
+    private let readAvailable: Bool
+    private let isContextCurrent: () -> Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     init(
         viewModel: BusinessSupplierDocumentsViewModel,
         activeModules: Set<ModuleCode>,
-        effectivePermissions: Set<String>
+        effectivePermissions: Set<String>,
+        readAvailable: Bool = true,
+        isContextCurrent: @escaping () -> Bool = { true }
     ) {
         self.viewModel = viewModel
         self.activeModules = activeModules
         self.effectivePermissions = effectivePermissions
+        self.readAvailable = readAvailable; self.isContextCurrent = isContextCurrent
     }
 
     var body: some View {
         List {
-            summarySection
-            filtersSection
-            messagesSection
-            documentsSection
+            if viewModel.isScopedRead && (!readAvailable || !isContextCurrent() || scenePhase != .active) {
+                ContentUnavailableView("Consulta no disponible", systemImage: "lock.fill")
+            } else {
+                summarySection
+                filtersSection
+                messagesSection
+                documentsSection
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Documentos de proveedor")
@@ -61,7 +70,7 @@ struct BusinessSupplierDocumentsView: View {
             }
         }
         .sheet(isPresented: $isPresentingCreateForm) {
-            if let branchId = viewModel.branchId {
+            if viewModel.canCreate, let branchId = viewModel.branchId {
                 NavigationStack {
                     BusinessSupplierDocumentFormView(
                         viewModel: BusinessSupplierDocumentFormViewModel(
@@ -70,9 +79,14 @@ struct BusinessSupplierDocumentsView: View {
                             activeModules: activeModules,
                             effectivePermissions: effectivePermissions,
                             initialSupplierId: viewModel.supplierId,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                            accessScope: viewModel.accessScope
                         ),
-                        onSaved: viewModel.replace
+                        onSaved: { document in
+                            guard !viewModel.isAccessDenied else { return }
+                            viewModel.replace(document)
+                            Task { await viewModel.refresh() }
+                        }
                     )
                 }
             }
@@ -80,9 +94,19 @@ struct BusinessSupplierDocumentsView: View {
         .refreshable {
             await viewModel.refresh()
         }
-        .task {
-            await viewModel.loadIfNeeded()
+        .task(id: [readAvailable, isContextCurrent(), scenePhase == .active]) {
+            if viewModel.isScopedRead {
+                await viewModel.resumeScopedRead(contextAvailable: readAvailable && isContextCurrent() && scenePhase == .active)
+            } else { await viewModel.loadIfNeeded() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.suspendScopedRead() }
+        }
+        .onChange(of: isContextCurrent()) { _, current in
+            if !current { viewModel.suspendScopedRead() }
+        }
+        .onDisappear { viewModel.suspendScopedRead() }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in isPresentingCreateForm = false }
     }
 
     private var summarySection: some View {
@@ -242,20 +266,31 @@ struct BusinessSupplierDocumentsView: View {
                 )
             } else {
                 ForEach(viewModel.supplierDocuments) { presentation in
-                    NavigationLink {
-                        BusinessSupplierDocumentDetailView(
-                            viewModel: BusinessSupplierDocumentDetailViewModel(
-                                organizationId: viewModel.organizationId,
-                                activeModules: activeModules,
-                                effectivePermissions: effectivePermissions,
-                                supplierDocument: presentation.document,
-                                supplierName: presentation.supplierName,
-                                repository: viewModel.repository
-                            ),
-                            onDocumentChanged: viewModel.replace
-                        )
-                    } label: {
-                        BusinessSupplierDocumentRow(presentation: presentation)
+                    Group {
+                        if viewModel.canOpenDetail {
+                        NavigationLink {
+                            BusinessSupplierDocumentDetailView(
+                                viewModel: BusinessSupplierDocumentDetailViewModel(
+                                    organizationId: viewModel.organizationId,
+                                    activeModules: activeModules,
+                                    effectivePermissions: effectivePermissions,
+                                    supplierDocument: presentation.document,
+                                    supplierName: presentation.supplierName,
+                                    repository: viewModel.repository,
+                                    accessScope: viewModel.accessScope
+                                ),
+                                onDocumentChanged: { document in
+                                    guard !viewModel.isAccessDenied else { return }
+                                    viewModel.replace(document)
+                                    Task { await viewModel.refresh() }
+                                }
+                            )
+                        } label: {
+                            BusinessSupplierDocumentRow(presentation: presentation)
+                        }
+                        } else {
+                            BusinessSupplierDocumentRow(presentation: presentation)
+                        }
                     }
                     .onAppear {
                         Task {
@@ -295,13 +330,17 @@ struct BusinessSupplierDocumentDetailView: View {
 
     var body: some View {
         List {
-            identitySection
-            datesSection
-            totalsSection
-            linesSection
-            linksSection
-            sourceEvidenceSection
-            payableSection
+            if viewModel.authorizedSupplierDocument != nil {
+                identitySection
+                datesSection
+                totalsSection
+                linesSection
+                linksSection
+                sourceEvidenceSection
+                payableSection
+            } else {
+                Section { ContentUnavailableView(viewModel.isLoading ? "Cargando documento…" : "Consulta el documento", systemImage: "lock.fill") }
+            }
             messagesSection
         }
         .listStyle(.insetGrouped)
@@ -360,6 +399,7 @@ struct BusinessSupplierDocumentDetailView: View {
             }
         }
         .sheet(isPresented: $isPresentingEditForm) {
+            if viewModel.hasLoaded, viewModel.canEdit {
             NavigationStack {
                 BusinessSupplierDocumentFormView(
                     viewModel: BusinessSupplierDocumentFormViewModel(
@@ -369,10 +409,12 @@ struct BusinessSupplierDocumentDetailView: View {
                         effectivePermissions: viewModel.accessPolicy.effectivePermissions,
                         supplierDocument: viewModel.supplierDocument,
                         supplierName: viewModel.businessSupplierName,
-                        repository: viewModel.repository
+                        repository: viewModel.repository,
+                        accessScope: viewModel.accessScope
                     ),
                     onSaved: handleEditedDocument
                 )
+            }
             }
         }
         .sheet(item: $actionToConfirm) { action in
@@ -389,6 +431,9 @@ struct BusinessSupplierDocumentDetailView: View {
         }
         .task {
             await loadDetailIfNeeded()
+        }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in
+            isPresentingEditForm = false; actionToConfirm = nil
         }
     }
 
@@ -409,15 +454,19 @@ struct BusinessSupplierDocumentDetailView: View {
     private func handleDocumentChanged(
         _ document: BusinessProcurementSupplierDocumentResponse
     ) {
-        viewModel.replace(document)
+        guard viewModel.hasLoaded else { return }
         onDocumentChanged(document)
+        viewModel.replace(document)
+        Task { await refreshDetail() }
     }
 
     private func handleEditedDocument(
         _ document: BusinessProcurementSupplierDocumentResponse
     ) {
-        viewModel.recordEditedDocument(document)
+        guard viewModel.hasLoaded else { return }
         onDocumentChanged(document)
+        viewModel.recordEditedDocument(document)
+        Task { await refreshDetail() }
     }
 
     private var identitySection: some View {
@@ -556,6 +605,10 @@ struct BusinessSupplierDocumentDetailView: View {
                (!viewModel.supplierDocument.attachmentIds.isEmpty
                 || viewModel.accessPolicy.allows(BusinessProcurementPermission.attachmentsUpload)) {
                 NavigationLink {
+                    if viewModel.hasLoaded {
+                    let originGeneration = viewModel.accessScope.generation
+                    let originId = viewModel.supplierDocument.id
+                    let originVersion = viewModel.supplierDocument.version
                     BusinessProcurementAttachmentsView(
                         viewModel: BusinessProcurementAttachmentsViewModel(
                             organizationId: viewModel.organizationId,
@@ -566,12 +619,23 @@ struct BusinessSupplierDocumentDetailView: View {
                             attachmentIds: viewModel.supplierDocument.attachmentIds,
                             activeModules: viewModel.accessPolicy.activeModules,
                             effectivePermissions: viewModel.accessPolicy.effectivePermissions,
-                            repository: viewModel.repository
+                            repository: viewModel.repository,
+                            expectedBranchId: viewModel.supplierDocument.branchId,
+                            expectedSupplierId: viewModel.supplierDocument.supplierId,
+                            originIsAuthorized: {
+                                viewModel.hasLoaded && viewModel.accessScope.generation == originGeneration
+                                    && viewModel.supplierDocument.id == originId && viewModel.supplierDocument.version == originVersion
+                            },
+                            onAccessDenied: {
+                                viewModel.accessScope.deny()
+                                viewModel.conceal()
+                            }
                         )
                     )
                     .onDisappear {
-                        Task { await refreshDetail() }
+                        if viewModel.hasLoaded { Task { await refreshDetail() } }
                     }
+                    } else { ContentUnavailableView("Acceso restringido", systemImage: "lock.fill") }
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
@@ -740,9 +804,15 @@ private struct BusinessSupplierDocumentActionView: View {
     @Bindable var viewModel: BusinessSupplierDocumentDetailViewModel
     let onCompleted: (BusinessProcurementSupplierDocumentResponse) -> Void
     @State private var reason = ""
+    @State private var accessGeneration: UInt64?
+    private var canConfirmAction: Bool {
+        viewModel.hasLoaded && !viewModel.isLoading && accessGeneration == viewModel.accessScope.generation &&
+        (action == .confirm ? viewModel.canConfirm : viewModel.canCancel)
+    }
 
     var body: some View {
         Form {
+            if canConfirmAction {
             Section {
                 Text(
                     action.confirmationMessage(
@@ -785,6 +855,9 @@ private struct BusinessSupplierDocumentActionView: View {
                 }
             }
 
+            } else {
+                Section { Label("Actualiza el documento antes de continuar.", systemImage: "lock.fill") }
+            }
             if let errorMessage = viewModel.errorMessage {
                 Section {
                     Label {
@@ -797,6 +870,8 @@ private struct BusinessSupplierDocumentActionView: View {
                 }
             }
         }
+        .onAppear { if accessGeneration == nil { accessGeneration = viewModel.accessScope.generation } }
+        .onChange(of: viewModel.accessScope.generation) { _, _ in reason = ""; dismiss() }
         .navigationTitle(action.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isPerformingAction)
@@ -809,10 +884,11 @@ private struct BusinessSupplierDocumentActionView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button(role: action == .cancel ? .destructive : nil) {
                     Task {
+                        guard canConfirmAction else { return }
                         if let document = await viewModel.perform(
                             action: action,
                             reason: reason
-                        ) {
+                        ), viewModel.hasLoaded, accessGeneration == viewModel.accessScope.generation {
                             onCompleted(document)
                             dismiss()
                         }
@@ -826,7 +902,7 @@ private struct BusinessSupplierDocumentActionView: View {
                     }
                 }
                 .disabled(
-                    viewModel.isPerformingAction ||
+                    !canConfirmAction || viewModel.isPerformingAction ||
                     (action == .cancel && reason
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                         .isEmpty)

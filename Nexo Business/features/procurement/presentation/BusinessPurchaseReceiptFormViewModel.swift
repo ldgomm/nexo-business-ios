@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
 
@@ -168,19 +167,50 @@ struct BusinessPurchaseReceiptLineDraft: Equatable, Identifiable, Sendable {
 @MainActor
 @Observable
 class BusinessPurchaseReceiptFormViewModel {
-    var receivedAt: Date
-    var notes: String
-    var lines: [BusinessPurchaseReceiptLineDraft]
-    private(set) var isSaving = false
-    private(set) var savedPurchaseReceipt: BusinessProcurementPurchaseReceiptResponse?
+    private var stored_receivedAt: Date
+    private var stored_notes: String
+    private var stored_lines: [BusinessPurchaseReceiptLineDraft]
+    private var saving = false
+    private var saveRequest: UUID?
+    private let initialGeneration: UInt64
+    private var retired = false
+    let accessScope: BusinessPurchaseOrderAccessScope
+    var hasCurrentAccess: Bool { !retired && accessScope.organizationId == organizationId && accessScope.accepts(initialGeneration) && accessPolicy.isModuleActive }
+    var isAccessDenied: Bool { !hasCurrentAccess }
+    var isSaving: Bool { saving && hasCurrentAccess }
+    var receivedAt: Date {
+        get { hasCurrentAccess ? stored_receivedAt : Date(timeIntervalSince1970: 0) }
+        set { guard hasCurrentAccess, !isSaving else { return }; stored_receivedAt = newValue }
+    }
+    var notes: String {
+        get { hasCurrentAccess ? stored_notes : "" }
+        set { guard hasCurrentAccess, !isSaving else { return }; stored_notes = newValue }
+    }
+    var lines: [BusinessPurchaseReceiptLineDraft] {
+        get { hasCurrentAccess ? stored_lines : [] }
+        set { guard hasCurrentAccess, !isSaving else { return }; stored_lines = newValue }
+    }
+    var savedPurchaseReceipt: BusinessProcurementPurchaseReceiptResponse? { hasCurrentAccess ? stored_savedPurchaseReceipt : nil }
+    var supplierName: String { hasCurrentAccess ? stored_supplierName : "" }
+    var purchaseOrderNumber: String { hasCurrentAccess ? stored_purchaseOrderNumber : "" }
+    var warehouseDisplayText: String { hasCurrentAccess ? stored_warehouseDisplayText : "" }
+    func concealDraft() {
+        retired = true; saveRequest = nil; saving = false; stored_notes = ""; stored_lines = []
+        stored_receivedAt = Date(timeIntervalSince1970: 0); stored_savedPurchaseReceipt = nil; message = nil
+    }
+    private var stored_savedPurchaseReceipt: BusinessProcurementPurchaseReceiptResponse?
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? {
+        get { hasCurrentAccess ? message : nil }
+        set { message = newValue }
+    }
 
     let organizationId: String
     let branchId: String
-    let supplierName: String
-    let purchaseOrderNumber: String
-    let warehouseDisplayText: String
+    private let stored_supplierName: String
+    private let stored_purchaseOrderNumber: String
+    private let stored_warehouseDisplayText: String
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
 
@@ -205,18 +235,22 @@ class BusinessPurchaseReceiptFormViewModel {
         purchaseReceipt: BusinessProcurementPurchaseReceiptResponse? = nil,
         repository: BusinessProcurementRepository,
         createIdempotencyKey: IdempotencyKey? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        accessScope: BusinessPurchaseOrderAccessScope? = nil
     ) {
         self.organizationId = organizationId
         self.branchId = purchaseReceipt?.branchId ?? branchId
         self.purchaseOrder = purchaseOrder
-        self.supplierName = purchaseOrder.businessSupplierName
-        self.purchaseOrderNumber = purchaseOrder.orderNumber
+        self.stored_supplierName = purchaseOrder.businessSupplierName
+        self.stored_purchaseOrderNumber = purchaseOrder.orderNumber
         self.accessPolicy = BusinessProcurementAccessPolicy(
             activeModules: activeModules,
             effectivePermissions: effectivePermissions
         )
         self.repository = repository
+        let resolvedAccess = accessScope ?? BusinessPurchaseOrderAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess; self.initialGeneration = resolvedAccess.generation
+        self.retired = resolvedAccess.isDenied
         self.purchaseReceiptId = purchaseReceipt?.id
         self.purchaseReceiptStatus = purchaseReceipt?.status
         self.purchaseReceiptContextMatchesOrder = purchaseReceipt == nil || (
@@ -233,8 +267,8 @@ class BusinessPurchaseReceiptFormViewModel {
 
         let parsedReceivedAt = purchaseReceipt.flatMap { Self.parseInstant($0.receivedAt) }
         self.hasValidReceivedAtSnapshot = purchaseReceipt == nil || parsedReceivedAt != nil
-        self.receivedAt = parsedReceivedAt ?? now
-        self.notes = purchaseReceipt?.notes ?? ""
+        self.stored_receivedAt = parsedReceivedAt ?? now
+        self.stored_notes = purchaseReceipt?.notes ?? ""
 
         if let purchaseReceipt {
             let normalizedWarehouse = Self.optional(purchaseReceipt.warehouseId)
@@ -242,8 +276,8 @@ class BusinessPurchaseReceiptFormViewModel {
             self.warehouseIssue = normalizedWarehouse == nil
                 ? "La recepción no contiene una bodega válida y no puede editarse con seguridad."
                 : nil
-            self.warehouseDisplayText = "Bodega de la recepción"
-            self.lines = purchaseReceipt.lines.map { receiptLine in
+            self.stored_warehouseDisplayText = "Bodega de la recepción"
+            self.stored_lines = purchaseReceipt.lines.map { receiptLine in
                 let orderLine = receiptLine.purchaseOrderLineId.flatMap { lineId in
                     purchaseOrder.lines.first { $0.id == lineId }
                 }
@@ -268,8 +302,8 @@ class BusinessPurchaseReceiptFormViewModel {
                 self.warehouseId = distinctWarehouses.first
                 self.warehouseIssue = nil
             }
-            self.warehouseDisplayText = "Bodega definida por la orden"
-            self.lines = purchaseOrder.lines.map { orderLine in
+            self.stored_warehouseDisplayText = "Bodega definida por la orden"
+            self.stored_lines = purchaseOrder.lines.map { orderLine in
                 BusinessPurchaseReceiptLineDraft(
                     orderLine: orderLine,
                     warehouseId: Self.optional(orderLine.targetWarehouseId) ?? ""
@@ -295,6 +329,9 @@ class BusinessPurchaseReceiptFormViewModel {
     }
 
     var accessValidationMessage: String? {
+        guard !retired, accessScope.organizationId == organizationId, accessScope.accepts(initialGeneration) else {
+            return BusinessReadAccessState.restrictedMessage
+        }
         guard accessPolicy.isModuleActive else {
             return "El módulo Compras no está activo para esta organización."
         }
@@ -337,16 +374,17 @@ class BusinessPurchaseReceiptFormViewModel {
     }
 
     var inputValidationMessage: String? {
+        guard hasCurrentAccess else { return BusinessReadAccessState.restrictedMessage }
         guard hasValidReceivedAtSnapshot else {
             return "La fecha original de la recepción no tiene un formato válido. Actualiza el detalle antes de editar."
         }
-        guard !lines.isEmpty else {
+        guard !stored_lines.isEmpty else {
             return "La recepción necesita al menos una línea."
         }
 
         var hasPositiveLine = false
         var trackedUnitKeys = Set<String>()
-        for (index, line) in lines.enumerated() {
+        for (index, line) in stored_lines.enumerated() {
             let lineNumber = index + 1
             guard Self.optional(line.unitCode) != nil else {
                 return "La línea \(lineNumber) no tiene una unidad válida."
@@ -400,17 +438,19 @@ class BusinessPurchaseReceiptFormViewModel {
     }
 
     func addTrackedUnit(to lineId: UUID) {
-        guard let index = lines.firstIndex(where: { $0.id == lineId }) else { return }
-        lines[index].trackedUnits.append(BusinessPurchaseReceiptTrackedUnitDraft())
+        guard hasCurrentAccess, !isSaving else { return }
+        guard let index = stored_lines.firstIndex(where: { $0.id == lineId }) else { return }
+        stored_lines[index].trackedUnits.append(BusinessPurchaseReceiptTrackedUnitDraft())
     }
 
     func removeTrackedUnit(lineId: UUID, trackedUnitId: UUID) {
-        guard let lineIndex = lines.firstIndex(where: { $0.id == lineId }) else { return }
-        lines[lineIndex].trackedUnits.removeAll { $0.id == trackedUnitId }
+        guard hasCurrentAccess, !isSaving else { return }
+        guard let lineIndex = stored_lines.firstIndex(where: { $0.id == lineId }) else { return }
+        stored_lines[lineIndex].trackedUnits.removeAll { $0.id == trackedUnitId }
     }
 
     func save() async -> BusinessProcurementPurchaseReceiptResponse? {
-        guard !isSaving else { return nil }
+        guard !isSaving, !Task.isCancelled else { return nil }
         if let accessValidationMessage {
             errorMessage = accessValidationMessage
             return nil
@@ -420,10 +460,11 @@ class BusinessPurchaseReceiptFormViewModel {
             return nil
         }
 
-        isSaving = true
+        let operation = UUID(); saveRequest = operation; saving = true
+        stored_savedPurchaseReceipt = nil
         errorMessage = nil
         infoMessage = nil
-        defer { isSaving = false }
+        defer { if saveRequest == operation { saveRequest = nil; saving = false } }
 
         let request = makeRequest()
         do {
@@ -442,7 +483,13 @@ class BusinessPurchaseReceiptFormViewModel {
                 )
             }
 
-            savedPurchaseReceipt = response.data
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            guard !response.data.id.isEmpty, (purchaseReceiptId == nil || response.data.id == purchaseReceiptId),
+                  response.data.branchId == branchId, response.data.supplierId == purchaseOrder.supplierId,
+                  response.data.purchaseOrderId == purchaseOrder.id, response.data.warehouseId == warehouseId else {
+                concealDraft(); errorMessage = "El servidor devolvió otra recepción o contexto."; return nil
+            }
+            stored_savedPurchaseReceipt = response.data
             if response.meta.idempotencyReplayed == true {
                 infoMessage = "Recepción recuperada de un intento anterior."
             } else {
@@ -451,17 +498,19 @@ class BusinessPurchaseReceiptFormViewModel {
                     : "Recepción creada como borrador. Todavía no cambia inventario."
             }
             return response.data
-        } catch let error as APIError {
-            errorMessage = purchaseReceiptErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(purchaseReceiptErrorMessage) ?? "No fue posible guardar la recepción."
+            }
             return nil
         }
     }
 
     private func makeRequest() -> BusinessProcurementPurchaseReceiptWriteRequest {
-        let requestLines = isEditing ? lines : lines.filter {
+        let requestLines = isEditing ? stored_lines : stored_lines.filter {
             (decimal($0.receivedQuantity) ?? .zero) > .zero
         }
         return BusinessProcurementPurchaseReceiptWriteRequest(
@@ -469,7 +518,7 @@ class BusinessPurchaseReceiptFormViewModel {
             supplierId: purchaseOrder.supplierId,
             purchaseOrderId: purchaseOrder.id,
             warehouseId: warehouseId ?? "",
-            receivedAt: Self.formatInstant(receivedAt),
+            receivedAt: Self.formatInstant(stored_receivedAt),
             lines: requestLines.map { line in
                 BusinessProcurementPurchaseReceiptLineRequest(
                     id: line.serverId,
@@ -493,7 +542,7 @@ class BusinessPurchaseReceiptFormViewModel {
                     notes: Self.optional(line.notes)
                 )
             },
-            notes: Self.optional(notes),
+            notes: Self.optional(stored_notes),
             attachmentIds: attachmentIds,
             expectedVersion: expectedVersion
         )

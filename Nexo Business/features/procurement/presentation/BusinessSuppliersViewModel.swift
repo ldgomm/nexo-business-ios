@@ -1,24 +1,28 @@
-//
-//  BusinessSuppliersViewModel.swift
-//  Nexo Business
-//
-//  Created by José Ruiz on 15/7/26.
-//
-
 import Foundation
 import Observation
 
 @MainActor
 @Observable
+final class BusinessSupplierAccessScope {
+    let organizationId: String
+    private var state = BusinessReadAccessState()
+    init(organizationId: String) { self.organizationId = organizationId }
+    var generation: UInt64 { state.generation }
+    var isDenied: Bool { state.isDenied }
+    func deny() { state.deny() }
+    func acceptRead(_ generation: UInt64) -> Bool { state.acceptRead(generation) }
+    func accepts(_ generation: UInt64?) -> Bool {
+        guard let generation else { return false }
+        return state.acceptsUpdate(generation)
+    }
+}
+
+@MainActor
+@Observable
 class BusinessSuppliersViewModel {
     enum StatusFilter: String, CaseIterable, Identifiable, Sendable {
-        case all
-        case active
-        case inactive
-        case blocked
-
+        case all, active, inactive, blocked
         var id: String { rawValue }
-
         var title: String {
             switch self {
             case .all: return "Todos"
@@ -27,7 +31,6 @@ class BusinessSuppliersViewModel {
             case .blocked: return "Bloqueados"
             }
         }
-
         var apiValue: BusinessSupplierStatus? {
             switch self {
             case .all: return nil
@@ -38,222 +41,175 @@ class BusinessSuppliersViewModel {
         }
     }
 
-    private(set) var suppliers: [BusinessProcurementSupplierResponse] = []
-    private(set) var isLoading = false
-    private(set) var hasMore = false
-    private(set) var nextCursor: String?
-    private(set) var hasLoaded = false
-    var query = ""
-    var category = ""
-    var statusFilter: StatusFilter = .all
+    private var rows: [BusinessProcurementSupplierResponse] = []
+    private var cursor: String?
+    private var more = false
+    private var readGeneration: UInt64?
+    private var requestID: UUID?
+    private var loadedFilters: BusinessProcurementSupplierFilters?
+    private var loading = false
+    private var requestGeneration: UInt64?
+    var isLoading: Bool { loading && requestGeneration == accessScope.generation }
+    var suppliers: [BusinessProcurementSupplierResponse] { hasLoaded ? rows : [] }
+    var hasLoaded: Bool { canView && accessPolicy.isModuleActive && matchingScope && accessScope.accepts(readGeneration) }
+    var hasMore: Bool { hasLoaded && more }
+    var nextCursor: String? { hasLoaded ? cursor : nil }
+    var isAccessDenied: Bool { !matchingScope || accessScope.isDenied || (readGeneration.map { $0 != accessScope.generation } ?? false) }
+    var query = "" { didSet { if oldValue != query { conceal() } } }
+    var category = "" { didSet { if oldValue != category { conceal() } } }
+    var statusFilter: StatusFilter = .all { didSet { if oldValue != statusFilter { conceal() } } }
     var errorMessage: String?
-    var infoMessage: String?
+    private var message: String?
+    var infoMessage: String? { hasLoaded ? message : nil }
 
     let organizationId: String
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
+    let accessScope: BusinessSupplierAccessScope
+    private var matchingScope: Bool { accessScope.organizationId == organizationId }
 
-    init(
-        organizationId: String,
-        activeModules: Set<ModuleCode>,
-        effectivePermissions: Set<String>,
-        repository: BusinessProcurementRepository
-    ) {
+    init(organizationId: String, activeModules: Set<ModuleCode>, effectivePermissions: Set<String>,
+         repository: BusinessProcurementRepository, accessScope: BusinessSupplierAccessScope? = nil) {
         self.organizationId = organizationId
-        self.accessPolicy = BusinessProcurementAccessPolicy(
-            activeModules: activeModules,
-            effectivePermissions: effectivePermissions
-        )
+        self.accessPolicy = BusinessProcurementAccessPolicy(activeModules: activeModules, effectivePermissions: effectivePermissions)
         self.repository = repository
+        self.accessScope = accessScope ?? BusinessSupplierAccessScope(organizationId: organizationId)
     }
+    var canView: Bool { accessPolicy.allows(BusinessProcurementPermission.suppliersView) }
+    var canCreate: Bool { hasLoaded && !isLoading && accessPolicy.canCreateSupplier }
+    var hasActiveFilters: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || statusFilter != .all }
 
-    var canView: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.suppliersView)
+    func conceal() {
+        requestID = nil; readGeneration = nil; loadedFilters = nil; rows = []; cursor = nil; more = false
+        loading = false; errorMessage = nil; message = nil
     }
-
-    var canCreate: Bool {
-        accessPolicy.canCreateSupplier
-    }
-
-    var hasActiveFilters: Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-        !category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-        statusFilter != .all
-    }
-
-    func loadIfNeeded() async {
-        guard !hasLoaded else { return }
-        await load(reset: true)
-    }
-
-    func refresh() async {
-        await load(reset: true)
-    }
-
-    func search() async {
-        await load(reset: true)
-    }
-
-    func clearFilters() async {
-        query = ""
-        category = ""
-        statusFilter = .all
-        await load(reset: true)
-    }
-
+    func loadIfNeeded() async { if !hasLoaded { await load(reset: true) } }
+    func refresh() async { await load(reset: true) }
+    func search() async { await load(reset: true) }
+    func clearFilters() async { query = ""; category = ""; statusFilter = .all; await load(reset: true) }
     func loadNextPageIfNeeded(currentSupplier: BusinessProcurementSupplierResponse) async {
-        guard currentSupplier.id == suppliers.last?.id else { return }
-        guard hasLoaded, hasMore, nextCursor != nil else { return }
+        guard hasLoaded, hasMore, nextCursor != nil, currentSupplier.id == suppliers.last?.id else { return }
         await load(reset: false)
     }
-
     func replace(_ supplier: BusinessProcurementSupplierResponse) {
-        if let index = suppliers.firstIndex(where: { $0.id == supplier.id }) {
-            suppliers[index] = supplier
-        } else {
-            suppliers.insert(supplier, at: 0)
-        }
+        // A write acknowledgement cannot recover access or establish filter membership.
+        guard hasLoaded, !isLoading, rows.contains(where: { $0.id == supplier.id }) else { return }
+        conceal()
     }
-
+    private var filters: BusinessProcurementSupplierFilters {
+        BusinessProcurementSupplierFilters(query: query.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            status: statusFilter.apiValue, category: category.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, limit: 50)
+    }
     private func load(reset: Bool) async {
-        guard validateAccess() else { return }
-        guard !isLoading else { return }
-
-        isLoading = true
-        errorMessage = nil
-        infoMessage = nil
-        defer { isLoading = false }
-
+        guard !Task.isCancelled else { return }
+        if reset { conceal() }
+        else { guard hasLoaded, !isLoading, loadedFilters == filters else { return } }
+        guard accessPolicy.isModuleActive else { errorMessage = "El módulo Compras no está activo para esta organización."; return }
+        guard canView else { errorMessage = "No tienes permiso para consultar proveedores."; return }
+        guard matchingScope, !organizationId.isEmpty else { errorMessage = "Selecciona una organización válida."; return }
+        var requestedFilters = filters
+        requestedFilters.cursor = reset ? nil : cursor
+        let request = UUID(); let generation = accessScope.generation
+        requestID = request; requestGeneration = generation; loading = true; errorMessage = nil; message = nil
+        defer { if requestID == request { requestID = nil; loading = false } }
         do {
-            let response = try await repository.listSuppliers(
-                organizationId: organizationId,
-                filters: BusinessProcurementSupplierFilters(
-                    query: query.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-                    status: statusFilter.apiValue,
-                    category: category.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-                    updatedFrom: nil,
-                    updatedTo: nil,
-                    limit: 50,
-                    cursor: reset ? nil : nextCursor
-                )
-            )
-
-            if reset {
-                suppliers = response.suppliers
-            } else {
-                appendUnique(response.suppliers)
+            let response = try await repository.listSuppliers(organizationId: organizationId, filters: requestedFilters)
+            guard current(request, generation) else { return }
+            guard response.suppliers.allSatisfy({ !$0.id.isEmpty }), Set(response.suppliers.map(\.id)).count == response.suppliers.count else {
+                errorMessage = "El servidor devolvió un listado de proveedores no válido."; return
             }
-            nextCursor = response.nextCursor
-            hasMore = response.hasMore
-            hasLoaded = true
-            infoMessage = suppliers.isEmpty ? "No encontramos proveedores con estos filtros." : nil
-        } catch let error as APIError {
-            errorMessage = error.userMessage
+            if reset {
+                guard accessScope.acceptRead(generation) else { return }
+                rows = response.suppliers; readGeneration = generation; loadedFilters = filters
+            } else {
+                guard hasLoaded else { return }
+                var known = Set(rows.map(\.id))
+                rows += response.suppliers.filter { known.insert($0.id).inserted }
+            }
+            cursor = response.nextCursor; more = response.hasMore
+            message = rows.isEmpty ? "No encontramos proveedores con estos filtros." : nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard current(request, generation) else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) { errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar proveedores." }
         }
     }
-
-    private func validateAccess() -> Bool {
-        guard accessPolicy.isModuleActive else {
-            errorMessage = "El módulo Compras no está activo para esta organización."
-            infoMessage = nil
-            return false
-        }
-        guard canView else {
-            errorMessage = "No tienes permiso para consultar proveedores."
-            infoMessage = nil
-            return false
-        }
-        return true
-    }
-
-    private func appendUnique(_ page: [BusinessProcurementSupplierResponse]) {
-        var knownIds = Set(suppliers.map(\.id))
-        for supplier in page where knownIds.insert(supplier.id).inserted {
-            suppliers.append(supplier)
-        }
+    private func current(_ request: UUID, _ generation: UInt64) -> Bool {
+        requestID == request && matchingScope && generation == accessScope.generation && !Task.isCancelled
     }
 }
 
 @MainActor
 @Observable
 class BusinessSupplierDetailViewModel {
-    private(set) var supplier: BusinessProcurementSupplierResponse
-    private(set) var isLoading = false
-    private(set) var hasLoaded = false
+    private var row: BusinessProcurementSupplierResponse?
+    private var readGeneration: UInt64?
+    private var requestID: UUID?
+    private let supplierId: String
+    private var loading = false
+    private var requestGeneration: UInt64?
+    var isLoading: Bool { loading && requestGeneration == accessScope.generation }
     var errorMessage: String?
-
     let organizationId: String
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
-
-    init(
-        organizationId: String,
-        activeModules: Set<ModuleCode>,
-        effectivePermissions: Set<String>,
-        supplier: BusinessProcurementSupplierResponse,
-        repository: BusinessProcurementRepository
-    ) {
-        self.organizationId = organizationId
-        self.accessPolicy = BusinessProcurementAccessPolicy(
-            activeModules: activeModules,
-            effectivePermissions: effectivePermissions
-        )
-        self.supplier = supplier
-        self.repository = repository
+    let accessScope: BusinessSupplierAccessScope
+    var canView: Bool { accessPolicy.allows(BusinessProcurementPermission.suppliersView) }
+    var hasLoaded: Bool { authorizedSupplier != nil }
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || (readGeneration.map { $0 != accessScope.generation } ?? false) }
+    var authorizedSupplier: BusinessProcurementSupplierResponse? {
+        canView && accessPolicy.isModuleActive && accessScope.organizationId == organizationId && accessScope.accepts(readGeneration) ? row : nil
     }
-
-    var canView: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.suppliersView)
+    // Keep the existing nonoptional presentation API without retaining a visible seed snapshot.
+    // The view renders supplier sections only while authorizedSupplier exists.
+    var supplier: BusinessProcurementSupplierResponse {
+        authorizedSupplier ?? BusinessProcurementSupplierResponse(id: "", legalName: "Proveedor", tradeName: nil,
+            identificationType: nil, identificationNumber: nil, email: nil, phone: nil, address: nil,
+            categories: [], contacts: nil, paymentTerms: BusinessProcurementPaymentTermsResponse(mode: "IMMEDIATE", netDays: nil, label: nil, notes: nil),
+            defaultCurrency: "", status: .inactive, notes: nil, createdAt: "", createdBy: "", updatedAt: "", updatedBy: "", version: 0)
     }
-
     var canEdit: Bool {
-        hasLoaded &&
-        accessPolicy.allows(BusinessProcurementPermission.suppliersUpdate) &&
-        accessPolicy.allows(BusinessProcurementPermission.suppliersSensitiveView) &&
-        supplier.contacts != nil
+        hasLoaded && !isLoading && accessPolicy.allows(BusinessProcurementPermission.suppliersUpdate) &&
+        accessPolicy.allows(BusinessProcurementPermission.suppliersSensitiveView) && authorizedSupplier?.contacts != nil
     }
-
+    init(organizationId: String, activeModules: Set<ModuleCode>, effectivePermissions: Set<String>,
+         supplier: BusinessProcurementSupplierResponse, repository: BusinessProcurementRepository,
+         accessScope: BusinessSupplierAccessScope? = nil) {
+        self.organizationId = organizationId; self.supplierId = supplier.id
+        self.accessPolicy = BusinessProcurementAccessPolicy(activeModules: activeModules, effectivePermissions: effectivePermissions)
+        self.repository = repository
+        self.accessScope = accessScope ?? BusinessSupplierAccessScope(organizationId: organizationId)
+    }
+    func conceal() { requestID = nil; readGeneration = nil; row = nil; loading = false; errorMessage = nil }
     func replace(_ supplier: BusinessProcurementSupplierResponse) {
-        guard supplier.id == self.supplier.id else { return }
-        self.supplier = supplier
-        hasLoaded = true
-        errorMessage = nil
+        guard hasLoaded, !isLoading, supplier.id == supplierId else { return }
+        conceal()
     }
-
-    func loadIfNeeded() async {
-        guard !hasLoaded else { return }
-        await refresh()
-    }
-
+    func loadIfNeeded() async { if !hasLoaded { await refresh() } }
     func refresh() async {
-        guard accessPolicy.isModuleActive else {
-            errorMessage = "El módulo Compras no está activo para esta organización."
-            return
-        }
-        guard canView else {
-            errorMessage = "No tienes permiso para consultar este proveedor."
-            return
-        }
-        guard !isLoading else { return }
-
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-
+        guard !Task.isCancelled else { return }
+        conceal()
+        guard accessPolicy.isModuleActive else { errorMessage = "El módulo Compras no está activo para esta organización."; return }
+        guard canView else { errorMessage = "No tienes permiso para consultar proveedores."; return }
+        guard !organizationId.isEmpty, !supplierId.isEmpty, accessScope.organizationId == organizationId else { errorMessage = "Selecciona un proveedor válido."; return }
+        let request = UUID(); let generation = accessScope.generation
+        requestID = request; requestGeneration = generation; loading = true
+        defer { if requestID == request { requestID = nil; loading = false } }
         do {
-            let response = try await repository.getSupplier(
-                organizationId: organizationId,
-                supplierId: supplier.id
-            )
-            supplier = response.data
-            hasLoaded = true
-        } catch let error as APIError {
-            errorMessage = error.userMessage
+            let response = try await repository.getSupplier(organizationId: organizationId, supplierId: supplierId)
+            guard current(request, generation) else { return }
+            guard response.data.id == supplierId else { errorMessage = "El servidor devolvió otro proveedor."; return }
+            guard accessScope.acceptRead(generation) else { return }
+            row = response.data; readGeneration = generation
         } catch {
-            errorMessage = error.localizedDescription
+            guard current(request, generation) else { return }
+            if BusinessReadAccessState.isDenial(error) { accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage }
+            else if !(error is CancellationError) { errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar el proveedor." }
         }
+    }
+    private func current(_ request: UUID, _ generation: UInt64) -> Bool {
+        requestID == request && generation == accessScope.generation && !Task.isCancelled
     }
 }
 

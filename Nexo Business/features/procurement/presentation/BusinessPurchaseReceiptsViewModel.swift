@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import Observation
 
@@ -60,17 +59,27 @@ class BusinessPurchaseReceiptsViewModel {
         }
     }
 
-    private(set) var purchaseReceipts: [BusinessPurchaseReceiptPresentation] = []
-    private(set) var isLoading = false
-    private(set) var hasMore = false
-    private(set) var nextCursor: String?
-    private(set) var hasLoaded = false
-    var receivedFrom = ""
-    var receivedTo = ""
-    var statusFilter: StatusFilter = .all
+    private var stored_purchaseReceipts: [BusinessPurchaseReceiptPresentation] = []
+    private var loading = false
+    private var requestGeneration: UInt64?
+    var isLoading: Bool { loading && requestGeneration == accessScope.generation }
+    private var stored_hasMore = false
+    private var stored_nextCursor: String?
+    private var stored_hasLoaded = false
+    var receivedFrom = "" { didSet { if oldValue != receivedFrom { conceal() } } }
+    var receivedTo = "" { didSet { if oldValue != receivedTo { conceal() } } }
+    var statusFilter: StatusFilter = .all { didSet { if oldValue != statusFilter { conceal() } } }
     var errorMessage: String?
-    var infoMessage: String?
-    var referenceWarning: String?
+    private var stored_infoMessage: String?
+    var infoMessage: String? {
+        get { hasLoaded ? stored_infoMessage : nil }
+        set { stored_infoMessage = newValue }
+    }
+    private var stored_referenceWarning: String?
+    var referenceWarning: String? {
+        get { hasLoaded ? stored_referenceWarning : nil }
+        set { stored_referenceWarning = newValue }
+    }
 
     let organizationId: String
     let branchId: String?
@@ -78,6 +87,28 @@ class BusinessPurchaseReceiptsViewModel {
     let purchaseOrderId: String?
     let accessPolicy: BusinessProcurementAccessPolicy
     let repository: BusinessProcurementRepository
+    let accessScope: BusinessPurchaseOrderAccessScope
+    let scopedReadBranchId: String?
+    private var scopedVisible = false
+    private var scopedContextAvailable = true
+    var isScopedRead: Bool { scopedReadBranchId != nil }
+    var canOpenDetail: Bool { !isScopedRead && hasLoaded }
+    private var readGeneration: UInt64?
+    private var requestID: UUID?
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || (readGeneration.map { $0 != accessScope.generation } ?? false) }
+    var hasLoaded: Bool { stored_hasLoaded && canView && (!isScopedRead || (scopedVisible && scopedContextAvailable)) && accessPolicy.isModuleActive && !isAccessDenied && accessScope.accepts(readGeneration) }
+    var purchaseReceipts: [BusinessPurchaseReceiptPresentation] { hasLoaded ? stored_purchaseReceipts : [] }
+    var hasMore: Bool { hasLoaded && stored_hasMore }
+    var nextCursor: String? { hasLoaded ? stored_nextCursor : nil }
+    func conceal() {
+        requestID = nil; readGeneration = nil; loading = false; stored_purchaseReceipts = []
+        stored_nextCursor = nil; stored_hasMore = false; stored_hasLoaded = false
+        errorMessage = nil; stored_infoMessage = nil; stored_referenceWarning = nil
+    }
+    private func isCurrent(_ operation: UUID, _ generation: UInt64) -> Bool {
+        requestID == operation && generation == accessScope.generation && !Task.isCancelled &&
+            (!isScopedRead || (scopedVisible && scopedContextAvailable))
+    }
 
     init(
         organizationId: String,
@@ -86,8 +117,11 @@ class BusinessPurchaseReceiptsViewModel {
         purchaseOrderId: String? = nil,
         activeModules: Set<ModuleCode>,
         effectivePermissions: Set<String>,
-        repository: BusinessProcurementRepository
+        repository: BusinessProcurementRepository,
+        accessScope: BusinessPurchaseOrderAccessScope? = nil,
+        scopedReadBranchId: String? = nil
     ) {
+        self.scopedReadBranchId = scopedReadBranchId
         self.organizationId = organizationId
         self.branchId = branchId?.trimmingCharacters(in: .whitespacesAndNewlines).receiptNilIfEmpty
         self.supplierId = supplierId?.trimmingCharacters(in: .whitespacesAndNewlines).receiptNilIfEmpty
@@ -97,10 +131,15 @@ class BusinessPurchaseReceiptsViewModel {
             effectivePermissions: effectivePermissions
         )
         self.repository = repository
+        self.accessScope = accessScope ?? BusinessPurchaseOrderAccessScope(organizationId: organizationId)
     }
 
     var canView: Bool {
-        accessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView)
+        if let scopedReadBranchId {
+            return accessPolicy.isModuleActive && BusinessPurchaseReadsContract.identifier(scopedReadBranchId) &&
+                branchId == scopedReadBranchId && repository is any BusinessPurchaseReceiptsScopedReadRepository
+        }
+        return accessPolicy.allows(BusinessProcurementPermission.purchaseReceiptsView)
     }
 
     var hasActiveFilters: Bool {
@@ -109,6 +148,16 @@ class BusinessPurchaseReceiptsViewModel {
         statusFilter != .all
     }
 
+    func resumeScopedRead(contextAvailable: Bool) async {
+        guard isScopedRead else { await loadIfNeeded(); return }
+        scopedContextAvailable = contextAvailable; scopedVisible = contextAvailable
+        conceal()
+        if contextAvailable { await load(reset: true) }
+    }
+    func suspendScopedRead() {
+        guard isScopedRead else { return }
+        scopedVisible = false; conceal()
+    }
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
         await load(reset: true)
@@ -130,92 +179,35 @@ class BusinessPurchaseReceiptsViewModel {
     }
 
     func loadNextPageIfNeeded(currentReceipt: BusinessPurchaseReceiptPresentation) async {
-        guard currentReceipt.id == purchaseReceipts.last?.id else { return }
+        guard currentReceipt.id == stored_purchaseReceipts.last?.id else { return }
         guard hasLoaded, hasMore, nextCursor != nil else { return }
         await load(reset: false)
     }
 
     func replace(_ receipt: BusinessProcurementPurchaseReceiptResponse) {
-        let existingIndex = purchaseReceipts.firstIndex { $0.id == receipt.id }
-        guard matchesCurrentFilters(receipt) else {
-            if let existingIndex {
-                purchaseReceipts.remove(at: existingIndex)
-                infoMessage = purchaseReceipts.isEmpty
-                    ? "No encontramos recepciones de compra con estos filtros."
-                    : nil
-            }
-            return
-        }
-
-        guard let index = existingIndex else {
-            purchaseReceipts.insert(
-                BusinessPurchaseReceiptPresentation(
-                    receipt: receipt,
-                    supplierName: nil,
-                    purchaseOrderNumber: nil
-                ),
-                at: 0
-            )
-            infoMessage = nil
-            return
-        }
-
-        let current = purchaseReceipts[index]
-        purchaseReceipts[index] = BusinessPurchaseReceiptPresentation(
-            receipt: receipt,
-            supplierName: current.supplierName,
-            purchaseOrderNumber: current.purchaseOrderNumber
-        )
-        infoMessage = nil
-    }
-
-    private func matchesCurrentFilters(
-        _ receipt: BusinessProcurementPurchaseReceiptResponse
-    ) -> Bool {
-        if let branchId, receipt.branchId != branchId { return false }
-        if let supplierId, receipt.supplierId != supplierId { return false }
-        if let purchaseOrderId, receipt.purchaseOrderId != purchaseOrderId { return false }
-        if !statusFilter.apiValues.isEmpty,
-           !statusFilter.apiValues.contains(receipt.status) {
-            return false
-        }
-
-        guard let receivedAt = Self.parseInstant(receipt.receivedAt) else {
-            return true
-        }
-        let from = receivedFrom.trimmingCharacters(in: .whitespacesAndNewlines).receiptNilIfEmpty
-        let to = receivedTo.trimmingCharacters(in: .whitespacesAndNewlines).receiptNilIfEmpty
-        if let from, let lowerBound = Self.utcDate(from), receivedAt < lowerBound {
-            return false
-        }
-        if let to,
-           let startOfFinalDay = Self.utcDate(to),
-           let exclusiveUpperBound = Calendar.businessProcurementUTC.date(
-               byAdding: .day,
-               value: 1,
-               to: startOfFinalDay
-           ),
-           receivedAt >= exclusiveUpperBound {
-            return false
-        }
-        return true
+        // Filter membership must come from a new authorized list read.
+        guard hasLoaded, !isLoading else { return }
+        conceal()
     }
 
     private func load(reset: Bool) async {
+        guard !Task.isCancelled, !isScopedRead || (scopedVisible && scopedContextAvailable) else { return }
+        if reset { conceal() } else { guard hasLoaded, !isLoading else { return } }
         guard validateAccess() else { return }
-        guard !isLoading else { return }
+        guard accessScope.organizationId == organizationId, !organizationId.isEmpty else {
+            errorMessage = "Selecciona una organización válida."; return
+        }
         guard let receivedRange = validatedReceivedRange() else { return }
 
-        isLoading = true
+        let operation = UUID(); let generation = accessScope.generation
+        requestID = operation; requestGeneration = generation; loading = true
         errorMessage = nil
         infoMessage = nil
         referenceWarning = nil
-        defer { isLoading = false }
+        defer { if requestID == operation { requestID = nil; loading = false } }
 
         do {
-            let response = try await repository.listPurchaseReceipts(
-                organizationId: organizationId,
-                filters: BusinessProcurementPurchaseReceiptFilters(
+            let requestFilters = BusinessProcurementPurchaseReceiptFilters(
                     branchId: branchId,
                     supplierId: supplierId,
                     purchaseOrderId: purchaseOrderId,
@@ -223,26 +215,49 @@ class BusinessPurchaseReceiptsViewModel {
                     receivedFrom: receivedRange.from,
                     receivedTo: receivedRange.to,
                     limit: 50,
-                    cursor: reset ? nil : nextCursor
+                    cursor: reset ? nil : stored_nextCursor
                 )
-            )
-
-            let page = await presentations(for: response.purchaseReceipts)
+            let response: BusinessProcurementPurchaseReceiptListResponse
+            if let scopedReadBranchId, let scoped = repository as? any BusinessPurchaseReceiptsScopedReadRepository {
+                response = try await scoped.listScopedPurchaseReceipts(organizationId: organizationId, branchId: scopedReadBranchId, filters: requestFilters)
+            } else {
+                response = try await repository.listPurchaseReceipts(organizationId: organizationId, filters: requestFilters)
+            }
+            guard isCurrent(operation, generation) else { return }
+            guard response.purchaseReceipts.allSatisfy({ !$0.id.isEmpty && !$0.branchId.isEmpty && !$0.supplierId.isEmpty &&
+                (branchId == nil || $0.branchId == branchId) && (supplierId == nil || $0.supplierId == supplierId) &&
+                (purchaseOrderId == nil || $0.purchaseOrderId == purchaseOrderId) }) else {
+                conceal(); errorMessage = "El servidor devolvió recepciones de otro contexto."; return
+            }
+            if let scopedReadBranchId, !BusinessPurchaseReadsContract.matches(response, organizationId: organizationId,
+                    branchId: scopedReadBranchId, filters: requestFilters) {
+                conceal(); errorMessage = "La respuesta no corresponde a la sucursal y los filtros solicitados."; return
+            }
+            if isScopedRead && !reset && !Set(stored_purchaseReceipts.map(\.id)).isDisjoint(with: response.purchaseReceipts.map(\.id)) {
+                conceal(); errorMessage = "La lista cambió durante la consulta. Actualiza para continuar."; return
+            }
+            let page = try await presentations(for: response.purchaseReceipts, operation: operation, generation: generation)
+            guard isCurrent(operation, generation) else { return }
             if reset {
-                purchaseReceipts = page
+                guard accessScope.acceptRead(generation) else { return }
+                readGeneration = generation
+                stored_purchaseReceipts = page
             } else {
                 appendUnique(page)
             }
-            nextCursor = response.nextCursor
-            hasMore = response.hasMore
-            hasLoaded = true
-            infoMessage = purchaseReceipts.isEmpty
+            stored_nextCursor = response.nextCursor
+            stored_hasMore = response.hasMore
+            stored_hasLoaded = true
+            infoMessage = stored_purchaseReceipts.isEmpty
                 ? "No encontramos recepciones de compra con estos filtros."
                 : nil
-        } catch let error as APIError {
-            errorMessage = error.userMessage
         } catch {
-            errorMessage = error.localizedDescription
+            guard isCurrent(operation, generation) else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar las recepciones de compra."
+            }
         }
     }
 
@@ -282,7 +297,7 @@ class BusinessPurchaseReceiptsViewModel {
 
         return (
             from.map { "\($0)T00:00:00Z" },
-            to.map { "\($0)T23:59:59Z" }
+            to.map { "\($0)T23:59:59.999999Z" }
         )
     }
 
@@ -319,8 +334,8 @@ class BusinessPurchaseReceiptsViewModel {
     }
 
     private func presentations(
-        for receipts: [BusinessProcurementPurchaseReceiptResponse]
-    ) async -> [BusinessPurchaseReceiptPresentation] {
+        for receipts: [BusinessProcurementPurchaseReceiptResponse], operation: UUID, generation: UInt64
+    ) async throws -> [BusinessPurchaseReceiptPresentation] {
         var supplierNames: [String: String] = [:]
         var orderNumbers: [String: String] = [:]
         for presentation in purchaseReceipts {
@@ -337,7 +352,8 @@ class BusinessPurchaseReceiptsViewModel {
         var unresolvedReferenceCount = 0
 
         for receipt in receipts {
-            if accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView),
+            guard isCurrent(operation, generation) else { throw CancellationError() }
+            if !isScopedRead, accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView),
                let orderId = receipt.purchaseOrderId,
                orderNumbers[orderId] == nil,
                 attemptedOrderIds.insert(orderId).inserted {
@@ -346,17 +362,23 @@ class BusinessPurchaseReceiptsViewModel {
                         organizationId: organizationId,
                         orderId: orderId
                     )
+                    guard isCurrent(operation, generation) else { throw CancellationError() }
                     let order = response.data
+                    guard order.id == orderId, order.branchId == receipt.branchId, order.supplierId == receipt.supplierId else {
+                        unresolvedReferenceCount += 1; continue
+                    }
                     orderNumbers[orderId] = order.orderNumber
                     if order.supplierId == receipt.supplierId {
                         supplierNames[receipt.supplierId] = order.businessSupplierName
                     }
                 } catch {
+                    guard isCurrent(operation, generation) else { throw CancellationError() }
+                    if BusinessReadAccessState.isDenial(error) || error is CancellationError { throw error }
                     unresolvedReferenceCount += 1
                 }
             }
 
-            if accessPolicy.allows(BusinessProcurementPermission.suppliersView),
+            if !isScopedRead, accessPolicy.allows(BusinessProcurementPermission.suppliersView),
                supplierNames[receipt.supplierId] == nil,
                attemptedSupplierIds.insert(receipt.supplierId).inserted {
                 do {
@@ -364,14 +386,19 @@ class BusinessPurchaseReceiptsViewModel {
                         organizationId: organizationId,
                         supplierId: receipt.supplierId
                     )
+                    guard isCurrent(operation, generation) else { throw CancellationError() }
                     let supplier = response.data
+                    guard supplier.id == receipt.supplierId else { unresolvedReferenceCount += 1; continue }
                     supplierNames[receipt.supplierId] = supplier.businessDisplayName
                 } catch {
+                    guard isCurrent(operation, generation) else { throw CancellationError() }
+                    if BusinessReadAccessState.isDenial(error) || error is CancellationError { throw error }
                     unresolvedReferenceCount += 1
                 }
             }
         }
 
+        guard isCurrent(operation, generation) else { throw CancellationError() }
         let hasUnavailableReference = receipts.contains { receipt in
             supplierNames[receipt.supplierId] == nil ||
             (receipt.purchaseOrderId != nil && receipt.purchaseOrderId.flatMap { orderNumbers[$0] } == nil)
@@ -390,9 +417,9 @@ class BusinessPurchaseReceiptsViewModel {
     }
 
     private func appendUnique(_ page: [BusinessPurchaseReceiptPresentation]) {
-        var knownIds = Set(purchaseReceipts.map(\.id))
+        var knownIds = Set(stored_purchaseReceipts.map(\.id))
         for receipt in page where knownIds.insert(receipt.id).inserted {
-            purchaseReceipts.append(receipt)
+            stored_purchaseReceipts.append(receipt)
         }
     }
 }
@@ -412,17 +439,61 @@ struct BusinessPurchaseReceiptActionIdempotencyKeys: Equatable, Sendable {
 @MainActor
 @Observable
 class BusinessPurchaseReceiptDetailViewModel {
-    private(set) var purchaseReceipt: BusinessProcurementPurchaseReceiptResponse
-    private(set) var supplierName: String?
-    private(set) var purchaseOrder: BusinessProcurementPurchaseOrderResponse?
-    private(set) var purchaseOrderNumber: String?
-    private(set) var isLoading = false
-    private(set) var isPerformingAction = false
-    private(set) var activeAction: BusinessPurchaseReceiptAction?
-    private(set) var hasLoaded = false
+    private var snapshot: BusinessProcurementPurchaseReceiptResponse?
+    private var snapshotGeneration: UInt64
+    private var readGeneration: UInt64?
+    private var readRequest: UUID?
+    private var actionRequest: UUID?
+    private var loading = false
+    private var performingAction = false
+    private var readRequestGeneration: UInt64?
+    private var actionGeneration: UInt64?
+    private var pendingAction: BusinessPurchaseReceiptAction?
+    private let receiptId: String
+    private let branchId: String
+    private let supplierId: String
+    private let purchaseOrderId: String?
+    private var referenceOrder: BusinessProcurementPurchaseOrderResponse?
+    private var referenceSupplier: String?
+    private var referenceGeneration: UInt64?
+    private var message: String?
+    private var warning: String?
     var errorMessage: String?
-    var infoMessage: String?
-    var referenceWarning: String?
+    let accessScope: BusinessPurchaseOrderAccessScope
+    var isLoading: Bool { loading && readRequestGeneration == accessScope.generation }
+    var isPerformingAction: Bool { performingAction && actionGeneration == accessScope.generation }
+    var activeAction: BusinessPurchaseReceiptAction? { isPerformingAction ? pendingAction : nil }
+    var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || snapshotGeneration != accessScope.generation }
+    private var actionSnapshot: BusinessProcurementPurchaseReceiptResponse? {
+        !isAccessDenied && accessPolicy.isModuleActive && !organizationId.isEmpty && !receiptId.isEmpty && !branchId.isEmpty ? snapshot : nil
+    }
+    var authorizedPurchaseReceipt: BusinessProcurementPurchaseReceiptResponse? {
+        canView && accessScope.accepts(readGeneration) ? actionSnapshot : nil
+    }
+    var hasLoaded: Bool { authorizedPurchaseReceipt != nil }
+    var purchaseReceipt: BusinessProcurementPurchaseReceiptResponse {
+        authorizedPurchaseReceipt ?? BusinessProcurementPurchaseReceiptResponse(id: "", branchId: "", supplierId: "", purchaseOrderId: nil,
+            receiptNumber: "Recepción de compra", status: .draft, warehouseId: "", receivedAt: "", lines: [], inventoryMovementIds: [],
+            attachmentIds: [], notes: nil, createdAt: "", createdBy: "", updatedAt: "", updatedBy: "", confirmedAt: nil, confirmedBy: nil,
+            cancelledAt: nil, cancelledBy: nil, cancellationReason: nil, version: 0)
+    }
+    var supplierName: String? { accessScope.accepts(referenceGeneration) && !isAccessDenied ? referenceSupplier : nil }
+    var purchaseOrder: BusinessProcurementPurchaseOrderResponse? { accessScope.accepts(referenceGeneration) && !isAccessDenied ? referenceOrder : nil }
+    var purchaseOrderNumber: String? { purchaseOrder?.orderNumber }
+    var infoMessage: String? {
+        get { actionSnapshot != nil ? message : nil }
+        set { message = newValue }
+    }
+    var referenceWarning: String? { hasLoaded ? warning : nil }
+    func conceal() {
+        snapshot = nil; readGeneration = nil; readRequest = nil; actionRequest = nil
+        loading = false; performingAction = false; pendingAction = nil
+        clearReferences(); errorMessage = nil; message = nil
+    }
+    private func clearReferences() { referenceOrder = nil; referenceSupplier = nil; referenceGeneration = nil; warning = nil }
+    private func matches(_ receipt: BusinessProcurementPurchaseReceiptResponse) -> Bool {
+        receipt.id == receiptId && receipt.branchId == branchId && receipt.supplierId == supplierId && receipt.purchaseOrderId == purchaseOrderId
+    }
 
     let organizationId: String
     let accessPolicy: BusinessProcurementAccessPolicy
@@ -437,18 +508,21 @@ class BusinessPurchaseReceiptDetailViewModel {
         supplierName: String? = nil,
         purchaseOrderNumber: String? = nil,
         repository: BusinessProcurementRepository,
-        actionIdempotencyKeys: BusinessPurchaseReceiptActionIdempotencyKeys = .generate()
+        actionIdempotencyKeys: BusinessPurchaseReceiptActionIdempotencyKeys? = nil,
+        accessScope: BusinessPurchaseOrderAccessScope? = nil
     ) {
         self.organizationId = organizationId
         self.accessPolicy = BusinessProcurementAccessPolicy(
             activeModules: activeModules,
             effectivePermissions: effectivePermissions
         )
-        self.purchaseReceipt = purchaseReceipt
-        self.supplierName = supplierName
-        self.purchaseOrderNumber = purchaseOrderNumber
+        let resolvedAccess = accessScope ?? BusinessPurchaseOrderAccessScope(organizationId: organizationId)
+        self.accessScope = resolvedAccess; self.snapshotGeneration = resolvedAccess.generation
+        self.receiptId = purchaseReceipt.id; self.branchId = purchaseReceipt.branchId
+        self.supplierId = purchaseReceipt.supplierId; self.purchaseOrderId = purchaseReceipt.purchaseOrderId
+        self.snapshot = purchaseReceipt
         self.repository = repository
-        self.actionIdempotencyKeys = actionIdempotencyKeys
+        self.actionIdempotencyKeys = actionIdempotencyKeys ?? .generate()
     }
 
     var canView: Bool {
@@ -456,22 +530,25 @@ class BusinessPurchaseReceiptDetailViewModel {
     }
 
     var canEdit: Bool {
-        accessPolicy.canEditPurchaseReceipt(status: purchaseReceipt.status) &&
+        guard let purchaseReceipt = actionSnapshot else { return false }
+        return accessPolicy.canEditPurchaseReceipt(status: purchaseReceipt.status) &&
         accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersCostView) &&
         purchaseOrder != nil &&
         purchaseReceipt.lines.allSatisfy { $0.unitCost != nil }
     }
 
     var canConfirm: Bool {
-        accessPolicy.canConfirmPurchaseReceipt(status: purchaseReceipt.status)
+        guard let purchaseReceipt = actionSnapshot else { return false }
+        return accessPolicy.canConfirmPurchaseReceipt(status: purchaseReceipt.status)
     }
 
     var canCancel: Bool {
-        accessPolicy.canCancelPurchaseReceipt(status: purchaseReceipt.status)
+        guard let purchaseReceipt = actionSnapshot else { return false }
+        return accessPolicy.canCancelPurchaseReceipt(status: purchaseReceipt.status)
     }
 
     var hasAvailableActions: Bool {
-        canEdit || canConfirm || canCancel
+        hasLoaded && (canEdit || canConfirm || canCancel)
     }
 
     var businessSupplierName: String {
@@ -492,6 +569,11 @@ class BusinessPurchaseReceiptDetailViewModel {
     }
 
     func refresh() async {
+        guard !Task.isCancelled else { return }
+        conceal()
+        guard !receiptId.isEmpty, !branchId.isEmpty, !organizationId.isEmpty, accessScope.organizationId == organizationId else {
+            errorMessage = "Selecciona una recepción válida."; return
+        }
         guard accessPolicy.isModuleActive else {
             errorMessage = "El módulo Compras no está activo para esta organización."
             return
@@ -502,45 +584,52 @@ class BusinessPurchaseReceiptDetailViewModel {
         }
         guard !isLoading else { return }
 
-        isLoading = true
+        let operation = UUID(); let generation = accessScope.generation
+        readRequest = operation; readRequestGeneration = generation; loading = true
         errorMessage = nil
         infoMessage = nil
-        referenceWarning = nil
-        defer { isLoading = false }
+        warning = nil
+        defer { if readRequest == operation { readRequest = nil; loading = false } }
 
         do {
             let response = try await repository.getPurchaseReceipt(
                 organizationId: organizationId,
-                receiptId: purchaseReceipt.id
+                receiptId: receiptId
             )
-            purchaseReceipt = response.data
-            await hydrateReferences()
-            hasLoaded = true
-        } catch let error as APIError {
-            errorMessage = error.userMessage
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            guard matches(response.data) else { errorMessage = "El servidor devolvió otra recepción o contexto."; return }
+            let references = try await hydrateReferences(for: response.data) {
+                self.readRequest == operation && generation == self.accessScope.generation && !Task.isCancelled
+            }
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            guard accessScope.acceptRead(generation) else { return }
+            snapshot = response.data; snapshotGeneration = generation; readGeneration = generation
+            referenceOrder = references.order; referenceSupplier = references.supplier; warning = references.warning; referenceGeneration = generation
         } catch {
-            errorMessage = error.localizedDescription
+            guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError)?.userMessage ?? "No fue posible consultar la recepción."
+            }
         }
     }
 
     func replace(_ receipt: BusinessProcurementPurchaseReceiptResponse) {
-        guard receipt.id == purchaseReceipt.id else { return }
-        purchaseReceipt = receipt
-        hasLoaded = true
-        errorMessage = nil
+        guard hasLoaded, matches(receipt) else { return }
+        conceal()
     }
 
     func recordEditedReceipt(_ receipt: BusinessProcurementPurchaseReceiptResponse) {
-        guard receipt.id == purchaseReceipt.id else { return }
         replace(receipt)
-        infoMessage = "Recepción actualizada correctamente."
     }
 
     func perform(
         action: BusinessPurchaseReceiptAction,
         reason: String? = nil
     ) async -> BusinessProcurementPurchaseReceiptResponse? {
-        guard !isPerformingAction else { return nil }
+        guard !isPerformingAction, !isLoading, !Task.isCancelled else { return nil }
+        guard let purchaseReceipt = actionSnapshot else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
         guard isActionAllowed(action) else {
             errorMessage = "La acción ya no está disponible para el estado actual o tus permisos."
             return nil
@@ -558,14 +647,13 @@ class BusinessPurchaseReceiptDetailViewModel {
             return nil
         }
 
-        isPerformingAction = true
-        activeAction = action
+        let operation = UUID(); let generation = accessScope.generation
+        actionRequest = operation; actionGeneration = generation; performingAction = true; pendingAction = action
         errorMessage = nil
         infoMessage = nil
-        referenceWarning = nil
+        clearReferences()
         defer {
-            activeAction = nil
-            isPerformingAction = false
+            if actionRequest == operation { actionRequest = nil; performingAction = false; pendingAction = nil }
         }
 
         do {
@@ -579,22 +667,31 @@ class BusinessPurchaseReceiptDetailViewModel {
                     reason: action == .cancel ? normalizedReason : nil
                 )
             )
-            purchaseReceipt = response.data
+            guard actionRequest == operation, accessScope.accepts(generation), !Task.isCancelled else { return nil }
+            guard matches(response.data) else { conceal(); errorMessage = "El servidor devolvió otra recepción o contexto."; return nil }
+            // A mutation acknowledgement updates state, but never grants read access.
             if action == .confirm {
-                await hydrateReferences()
+                let references = try await hydrateReferences(for: response.data) {
+                    self.actionRequest == operation && self.accessScope.accepts(generation) && !Task.isCancelled
+                }
+                guard actionRequest == operation, accessScope.accepts(generation), !Task.isCancelled else { return nil }
+                referenceOrder = references.order; referenceSupplier = references.supplier; warning = references.warning; referenceGeneration = generation
             }
-            hasLoaded = true
+            guard actionRequest == operation, accessScope.accepts(generation), !Task.isCancelled else { return nil }
+            snapshot = response.data
             infoMessage = actionSuccessMessage(
                 action,
                 status: response.data.status,
                 replayed: response.meta.idempotencyReplayed == true
             )
             return response.data
-        } catch let error as APIError {
-            errorMessage = purchaseReceiptActionErrorMessage(error)
-            return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard actionRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return nil }
+            if BusinessReadAccessState.isDenial(error) {
+                accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
+            } else if !(error is CancellationError) {
+                errorMessage = (error as? APIError).map(purchaseReceiptActionErrorMessage) ?? "No fue posible completar la acción de la recepción."
+            }
             return nil
         }
     }
@@ -602,11 +699,12 @@ class BusinessPurchaseReceiptDetailViewModel {
     func linkedOrderLine(
         for receiptLine: BusinessProcurementPurchaseReceiptLineResponse
     ) -> BusinessProcurementPurchaseOrderLineResponse? {
-        guard let orderLineId = receiptLine.purchaseOrderLineId else { return nil }
+        guard hasLoaded, let orderLineId = receiptLine.purchaseOrderLineId else { return nil }
         return purchaseOrder?.lines.first { $0.id == orderLineId }
     }
 
     func itemName(for line: BusinessProcurementPurchaseReceiptLineResponse) -> String {
+        guard hasLoaded, purchaseReceipt.lines.contains(where: { $0.id == line.id }) else { return "Artículo sin nombre disponible" }
         if let snapshotName = line.itemSnapshot?.localName
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .receiptNilIfEmpty {
@@ -669,51 +767,38 @@ class BusinessPurchaseReceiptDetailViewModel {
         }
     }
 
-    private func hydrateReferences() async {
-        var unresolvedReferenceCount = 0
-        purchaseOrder = nil
-
-        if accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView),
-           let orderId = purchaseReceipt.purchaseOrderId {
+    private func hydrateReferences(
+        for receipt: BusinessProcurementPurchaseReceiptResponse, isCurrent: () -> Bool
+    ) async throws -> (order: BusinessProcurementPurchaseOrderResponse?, supplier: String?, warning: String?) {
+        var order: BusinessProcurementPurchaseOrderResponse?
+        var supplier: String?
+        guard isCurrent() else { throw CancellationError() }
+        if accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersView), let orderId = receipt.purchaseOrderId {
             do {
-                let response = try await repository.getPurchaseOrder(
-                    organizationId: organizationId,
-                    orderId: orderId
-                )
-                let order = response.data
-                purchaseOrder = order
-                purchaseOrderNumber = order.orderNumber
-                if order.supplierId == purchaseReceipt.supplierId {
-                    supplierName = order.businessSupplierName
+                let response = try await repository.getPurchaseOrder(organizationId: organizationId, orderId: orderId)
+                guard isCurrent() else { throw CancellationError() }
+                if response.data.id == orderId, response.data.branchId == receipt.branchId, response.data.supplierId == receipt.supplierId {
+                    order = response.data; supplier = response.data.businessSupplierName
                 }
             } catch {
-                unresolvedReferenceCount += 1
+                guard isCurrent() else { throw CancellationError() }
+                if BusinessReadAccessState.isDenial(error) || error is CancellationError { throw error }
             }
-        } else if purchaseReceipt.purchaseOrderId == nil {
-            purchaseOrderNumber = nil
         }
-
-        if accessPolicy.allows(BusinessProcurementPermission.suppliersView),
-           supplierName?.trimmingCharacters(in: .whitespacesAndNewlines).receiptNilIfEmpty == nil {
+        if accessPolicy.allows(BusinessProcurementPermission.suppliersView), supplier == nil {
             do {
-                let response = try await repository.getSupplier(
-                    organizationId: organizationId,
-                    supplierId: purchaseReceipt.supplierId
-                )
-                let supplier = response.data
-                supplierName = supplier.businessDisplayName
+                let response = try await repository.getSupplier(organizationId: organizationId, supplierId: receipt.supplierId)
+                guard isCurrent() else { throw CancellationError() }
+                if response.data.id == receipt.supplierId { supplier = response.data.businessDisplayName }
             } catch {
-                unresolvedReferenceCount += 1
+                guard isCurrent() else { throw CancellationError() }
+                if BusinessReadAccessState.isDenial(error) || error is CancellationError { throw error }
             }
         }
-
-        let hasUnavailableReference = supplierName?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .receiptNilIfEmpty == nil ||
-            (purchaseReceipt.purchaseOrderId != nil && purchaseOrderNumber == nil)
-        if unresolvedReferenceCount > 0 || hasUnavailableReference {
-            referenceWarning = "Parte del contexto de proveedor u orden está protegida o no disponible. El contenido de la recepción proviene del servidor."
-        }
+        guard isCurrent() else { throw CancellationError() }
+        let warning = supplier == nil || (receipt.purchaseOrderId != nil && order == nil)
+            ? "Parte del contexto de proveedor u orden está protegida o no disponible. El contenido de la recepción proviene del servidor." : nil
+        return (order, supplier, warning)
     }
 }
 

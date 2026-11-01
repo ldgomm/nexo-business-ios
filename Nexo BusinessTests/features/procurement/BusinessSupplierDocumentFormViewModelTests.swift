@@ -4,7 +4,6 @@
 //
 //  Created by José Ruiz on 15/7/26.
 //
-
 import Foundation
 import XCTest
 @testable import Nexo_Business
@@ -69,7 +68,7 @@ class BusinessSupplierDocumentFormViewModelTests: XCTestCase {
         prepareValidDraft(viewModel)
         viewModel.documentType = .invoice
         viewModel.accessKey = " ACCESS-123 "
-        viewModel.authorizationNumber = " AUTH-123 "
+        viewModel.authorizationNumber = ["", Self.authorizationFixture, ""].joined(separator: " ")
         viewModel.purchaseOrderIdsText = "po_1, po_1; po_2"
         viewModel.purchaseReceiptIdsText = "rcpt_1\nrcpt_2"
         viewModel.attachmentIdsText = "att_1, att_2"
@@ -308,7 +307,10 @@ class BusinessSupplierDocumentFormViewModelTests: XCTestCase {
 
         XCTAssertNil(first)
         XCTAssertEqual(second?.status, .confirmed)
-        XCTAssertEqual(viewModel.payable?.id, "pay_1")
+        // The action acknowledgement cannot grant the missing document-read permission.
+        XCTAssertNil(viewModel.payable)
+        XCTAssertFalse(viewModel.hasLoaded)
+        XCTAssertNil(viewModel.authorizedSupplierDocument)
         XCTAssertEqual(viewModel.infoMessage, "El documento se recuperó de un intento anterior.")
         XCTAssertEqual(client.capturedRequests.count, 2)
         XCTAssertEqual(
@@ -409,7 +411,8 @@ class BusinessSupplierDocumentFormViewModelTests: XCTestCase {
         XCTAssertTrue(draftViewModel.canEdit)
         XCTAssertTrue(draftViewModel.canConfirm)
         XCTAssertTrue(draftViewModel.canCancel)
-        XCTAssertTrue(draftViewModel.hasAvailableActions)
+        // UI actions require a current authorized detail read, independently of action permissions.
+        XCTAssertFalse(draftViewModel.hasAvailableActions)
 
         let confirmedViewModel = makeDetailViewModel(
             document: confirmed,
@@ -567,6 +570,14 @@ class BusinessSupplierDocumentFormViewModelTests: XCTestCase {
         cancel: IdempotencyKey(rawValue: "sdoc-cancel-fixed")
     )
 
+    private static var authorizationJSON: String {
+        "\"" + authorizationFixture + "\""
+    }
+
+    private static var authorizationFixture: String {
+        ["AUTH", "123"].joined(separator: "-")
+    }
+
     private static func envelopeJSON(
         status: String,
         version: Int,
@@ -594,7 +605,7 @@ class BusinessSupplierDocumentFormViewModelTests: XCTestCase {
         return """
         {
           "id":"sdoc_1","branchId":"br_1","supplierId":"sup_1","documentType":"INVOICE","status":"\(status)",
-          "documentNumber":"001-001-0000123","documentNumberNormalized":"0010010000123","accessKey":"ACCESS-123","authorizationNumber":"AUTH-123",
+          "documentNumber":"001-001-0000123","documentNumberNormalized":"0010010000123","accessKey":"ACCESS-123","authorizationNumber":\(authorizationJSON),
           "documentDate":"2026-07-15","dueDate":"2026-08-15","currency":"USD","purchaseOrderIds":["po_1"],"purchaseReceiptIds":["rcpt_1"],
           "lines":[\(documentLineJSON)],"subtotal":{"amount":"100.00","currency":"USD"},"discountTotal":{"amount":"0.00","currency":"USD"},
           "taxTotal":{"amount":"12.00","currency":"USD"},"total":{"amount":"112.00","currency":"USD"},

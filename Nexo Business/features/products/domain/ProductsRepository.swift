@@ -287,3 +287,9 @@ private extension String {
         return trimmed.isEmpty ? nil : trimmed
     }
 }
+
+// A navigation hint can only be consumed by a repository that performs the strict scoped read.
+protocol ProductsScopedReadRepository: Sendable {
+    func listScopedProducts(organizationId: String, branchId: String, activityId: String, catalogRevision: String,
+        query: String, status: String?, limit: Int) async throws -> BusinessProductsResponse
+}

@@ -765,6 +765,7 @@ extension BusinessCatalogItem {
 struct CatalogSearchResponse: Decodable, Equatable, Sendable {
     let items: [BusinessCatalogItem]
     let catalogRevision: String?
+    let readBinding: BusinessCatalogReadBinding?
 
     init(
         items: [BusinessCatalogItem],
@@ -772,6 +773,7 @@ struct CatalogSearchResponse: Decodable, Equatable, Sendable {
     ) {
         self.items = items
         self.catalogRevision = catalogRevision
+        self.readBinding = nil
     }
 
     fileprivate enum CodingKeys: String, CodingKey {
@@ -791,6 +793,7 @@ struct CatalogSearchResponse: Decodable, Equatable, Sendable {
             ?? container.decodeIfPresent([BusinessCatalogItem].self, forKey: .data)
             ?? []
         catalogRevision = try container.decodeIfPresent(String.self, forKey: .catalogRevision)
+        readBinding = try? BusinessCatalogReadBinding(from: decoder)
     }
 }
 
@@ -891,5 +894,118 @@ private extension String {
     var nilIfEmptyForCatalog: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+
+// Strict metadata is used only for a fresh branch-bound read. Legacy constructors do not create this proof.
+struct BusinessCatalogReadBinding: Decodable, Equatable, Sendable {
+    struct Amount: Decodable, Equatable, Sendable {
+        let amount: String
+        let currency: String
+    }
+    struct Row: Decodable, Equatable, Sendable {
+        let id, organizationId, activityId, name, localName, searchableText, status, type, updatedAt: String
+        let branchId: String?
+        let displayName, sku, shortDescription, description: String?
+        let price, localPrice: Amount
+        private enum CodingKeys: String, CodingKey {
+            case id, organizationId, branchId, activityId, name, localName, searchableText, status, type, updatedAt
+            case displayName, sku, shortDescription, description, price, localPrice
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard c.contains(.branchId) else {
+                throw DecodingError.keyNotFound(CodingKeys.branchId, .init(codingPath: decoder.codingPath, debugDescription: "Missing branch binding"))
+            }
+            id = try c.decode(String.self, forKey: .id)
+            organizationId = try c.decode(String.self, forKey: .organizationId)
+            branchId = try c.decodeIfPresent(String.self, forKey: .branchId)
+            activityId = try c.decode(String.self, forKey: .activityId)
+            name = try c.decode(String.self, forKey: .name)
+            localName = try c.decode(String.self, forKey: .localName)
+            searchableText = try c.decode(String.self, forKey: .searchableText)
+            status = try c.decode(String.self, forKey: .status)
+            type = try c.decode(String.self, forKey: .type)
+            updatedAt = try c.decode(String.self, forKey: .updatedAt)
+            displayName = try c.decodeIfPresent(String.self, forKey: .displayName)
+            sku = try c.decodeIfPresent(String.self, forKey: .sku)
+            shortDescription = try c.decodeIfPresent(String.self, forKey: .shortDescription)
+            description = try c.decodeIfPresent(String.self, forKey: .description)
+            price = try c.decode(Amount.self, forKey: .price)
+            localPrice = try c.decode(Amount.self, forKey: .localPrice)
+        }
+    }
+    let rows: [Row]
+    let aliasesMatch: Bool
+    let total: Int
+    let hasMore: Bool
+    let currency: String
+    private enum CodingKeys: String, CodingKey { case items, products, total, hasMore, currency }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rows = try c.decode([Row].self, forKey: .items)
+        let other = try c.decode([Row].self, forKey: .products)
+        let items = try c.decode([BusinessCatalogItem].self, forKey: .items)
+        let products = try c.decode([BusinessCatalogItem].self, forKey: .products)
+        aliasesMatch = rows == other && items == products
+        total = try c.decode(Int.self, forKey: .total)
+        hasMore = try c.decode(Bool.self, forKey: .hasMore)
+        currency = try c.decode(String.self, forKey: .currency)
+    }
+    func matches(_ items: [BusinessCatalogItem], organizationId: String, branchId: String, activityId: String,
+                 query: String, status: String?, limit: Int) -> Bool {
+        guard BusinessCatalogReadContract.request(organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: status, limit: limit), aliasesMatch, total >= 0, rows.count == min(total, limit),
+            rows.count == items.count, hasMore == (total > rows.count),
+            currency.range(of: "^[A-Z]{3}$", options: .regularExpression) != nil,
+            Set(rows.map(\.id)).count == rows.count else { return false }
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filter = status?.lowercased() ?? "all"
+        let fractional = ISO8601DateFormatter(); fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let ordinary = ISO8601DateFormatter()
+        return zip(items, rows).allSatisfy { item, row in
+            guard BusinessCatalogReadContract.identifier(row.id), row.id == item.id,
+                row.organizationId == organizationId, row.activityId == activityId,
+                row.branchId == nil || row.branchId == branchId,
+                !row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                row.name == item.name, row.sku == item.sku, row.status == item.status, row.type == item.type,
+                ["active", "draft", "paused", "out_of_stock"].contains(row.status),
+                ["product", "service", "package", "rental", "fee", "part", "labor", "kit", "combo"].contains(row.type),
+                filter == "all" || (filter == "disabled" ? row.status != "active" : row.status == filter),
+                fractional.date(from: row.updatedAt) != nil || ordinary.date(from: row.updatedAt) != nil,
+                let value = BusinessCatalogReadContract.amount(row.price.amount), value >= .zero,
+                value == BusinessCatalogReadContract.amount(row.localPrice.amount),
+                value == BusinessCatalogReadContract.amount(item.price?.amount),
+                row.price.currency == currency, row.localPrice.currency == currency, item.price?.currency == currency
+            else { return false }
+            let haystack = [row.displayName, row.localName, row.sku, row.searchableText, row.shortDescription, row.description]
+                .map { $0 ?? "" }.joined(separator: " ").lowercased()
+            return normalizedQuery.isEmpty || haystack.contains(normalizedQuery)
+        }
+    }
+}
+
+enum BusinessCatalogReadContract {
+    static func identifier(_ value: String) -> Bool {
+        !value.isEmpty && value.utf16.count <= 128 && !value.unicodeScalars.contains {
+            CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+        }
+    }
+    static func amount(_ value: String?) -> Decimal? {
+        guard let value, value.range(of: "^[0-9]+(?:\\.[0-9]+)?$", options: .regularExpression) != nil else { return nil }
+        return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
+    }
+    static func request(organizationId: String, branchId: String, activityId: String, query: String, status: String?, limit: Int) -> Bool {
+        [organizationId, branchId, activityId].allSatisfy(identifier) && (1...250).contains(limit) && query.utf16.count <= 256
+            && !query.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            && (status == nil || ["all", "active", "disabled", "draft", "paused", "out_of_stock"].contains(status!.lowercased()))
+    }
+}
+
+extension CatalogSearchResponse {
+    func isBoundCatalogRead(organizationId: String, branchId: String, activityId: String, query: String, status: String? = "active", limit: Int) -> Bool {
+        readBinding?.matches(items, organizationId: organizationId, branchId: branchId, activityId: activityId,
+            query: query, status: status, limit: limit) == true
     }
 }

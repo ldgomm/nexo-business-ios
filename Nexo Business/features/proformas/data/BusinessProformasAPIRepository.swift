@@ -44,6 +44,7 @@ enum BusinessProformaRoutes {
 }
 
 class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Sendable {
+    @MainActor let commandOutcomeStore: SaleCommandOutcomeStore?
     private let apiClient: APIClient
     private let dataClient: APIDataClient?
     private let fileManager: FileManager
@@ -52,8 +53,10 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
     init(
         apiClient: APIClient,
         fileManager: FileManager = .default,
-        documentsDirectory: URL? = nil
+        documentsDirectory: URL? = nil,
+        commandOutcomeStore: SaleCommandOutcomeStore? = nil
     ) {
+        self.commandOutcomeStore = commandOutcomeStore
         self.apiClient = apiClient
         self.dataClient = apiClient as? APIDataClient
         self.fileManager = fileManager
@@ -130,7 +133,8 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
                     activityId: body.activityId,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -153,7 +157,8 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -206,7 +211,8 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -244,7 +250,8 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -266,7 +273,8 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
 
@@ -293,19 +301,13 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
             )
         )
 
-        try fileManager.createDirectory(at: documentsDirectory, withIntermediateDirectories: true)
+        try Task.checkCancellation()
         let disposition = response.headerValue("Content-Disposition")
         let fileName = Self.fileName(fromContentDisposition: disposition) ?? "proforma-\(proformaId).html"
-        let safeFileName = Self.safeFileName(fileName, fallback: "proforma-\(proformaId).html")
-        let localURL = uniqueURL(for: safeFileName)
-        try response.data.write(to: localURL, options: [.atomic])
-
-        return BusinessProformaDownloadedDocument(
-            localURL: localURL,
-            fileName: safeFileName,
+        let safeFileName = Self.safeFileName(fileName, fallback: "proforma.html")
+        return try BusinessProformaTemporaryDocuments.write(data: response.data, fileName: safeFileName,
             contentType: response.headerValue("Content-Type") ?? "text/html",
-            sizeBytes: response.data.count
-        )
+            directory: documentsDirectory, fileManager: fileManager)
     }
 
     private func mutationWithoutBody(
@@ -325,7 +327,8 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
                     activityId: nil,
                     revisions: revisions,
                     idempotencyKey: idempotencyKey
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
     }
@@ -365,21 +368,6 @@ class BusinessProformasAPIRepository: BusinessProformasRepository, @unchecked Se
         )
         headers[BusinessHeaders.idempotencyKey] = idempotencyKey.rawValue
         return headers
-    }
-
-    private func uniqueURL(for fileName: String) -> URL {
-        let candidate = documentsDirectory.appendingPathComponent(fileName, isDirectory: false)
-        guard fileManager.fileExists(atPath: candidate.path) else { return candidate }
-
-        let nsName = fileName as NSString
-        let base = nsName.deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "proforma"
-            : nsName.deletingPathExtension
-        let ext = nsName.pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
-        let unique = ext.isEmpty
-            ? "\(base)-\(UUID().uuidString)"
-            : "\(base)-\(UUID().uuidString).\(ext)"
-        return documentsDirectory.appendingPathComponent(unique, isDirectory: false)
     }
 
     private static func fileName(fromContentDisposition value: String?) -> String? {
