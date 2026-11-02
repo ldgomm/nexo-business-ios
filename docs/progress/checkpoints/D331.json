@@ -1,0 +1,37 @@
+{
+  "D": {
+    "accepted": false,
+    "configuration_and_control": "PARTIAL",
+    "identifier": "D",
+    "new_manual_steps": 0,
+    "observation_workspace": "PASS",
+    "status": "GROUPED_DEFINITIONS_PASS"
+  },
+  "accepted": [
+    "A",
+    "B",
+    "C"
+  ],
+  "active_context_captured_without_prior_content_hash": {},
+  "cause": "D_GROUPED_DEFINITIONS_HTTP_POSTGRESQL_NATIVE_PASS",
+  "checkpoint": "D331",
+  "close_allowed": false,
+  "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
+  "completed": 3,
+  "evidence_archive": "nexo_d331_validation_db011210bf2949c188e19f1c4647d545.zip",
+  "evidence_sha256": "dce679508dee3802adbcf32506a7a3e7a02beead9dff4c9c4312da4a51eb102b",
+  "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
+  "programme": "31RPG",
+  "programme_status": "OPEN",
+  "remaining_d": "F01 native grouped manual acceptance; F03 owner-bound reservation/commitment actions and grouped native manual acceptance; F04/F05 bounded configuration-integrity controls validated; autonomous dispatch, remaining domain jobs, external adapters and native discovery/manual acceptance pending; F06 import/merge; F08 native discovery/manual acceptance and additional source adapters; F08 policy/note/reference controls automated; F10 grouped manual acceptance; F11 native discovery/manual acceptance and additional data-class adapters; immutable configuration archive/hold/restore automated; F02/F07/F09 definition controls automated; item assignment, operational allocator integration and grouped native manual acceptance remain pending.",
+  "repository": "business",
+  "schema_version": 1,
+  "total": 11,
+  "validation": {
+    "admin_native": 131,
+    "http": 69,
+    "server_jvm": 1824,
+    "swift_postgresql": 41
+  },
+  "verified_at": "2026-11-02T16:47:25.724537+00:00"
+}
