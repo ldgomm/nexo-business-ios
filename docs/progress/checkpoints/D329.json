@@ -1,0 +1,37 @@
+{
+  "D": {
+    "accepted": false,
+    "configuration_and_control": "PARTIAL",
+    "identifier": "D",
+    "new_manual_steps": 0,
+    "observation_workspace": "PASS",
+    "status": "GROUPED_EVIDENCE_PASS"
+  },
+  "accepted": [
+    "A",
+    "B",
+    "C"
+  ],
+  "active_context_captured_without_prior_content_hash": {},
+  "cause": "D_GROUPED_EVIDENCE_HTTP_POSTGRESQL_NATIVE_PASS",
+  "checkpoint": "D329",
+  "close_allowed": false,
+  "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
+  "completed": 3,
+  "evidence_archive": "nexo_d329_validation_d492d36126634e2c9dae8b240f5a8c32.zip",
+  "evidence_sha256": "653432fb155646b33d73a28998d586d00ea2a29faea9cc89ae57c1472e8e5d98",
+  "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
+  "programme": "31RPG",
+  "programme_status": "OPEN",
+  "remaining_d": "F01 native grouped manual acceptance; F03 owner-bound reservation/commitment actions and grouped native manual acceptance; F04 recurrence and controlled completion; F05 controlled consumer execution; F06 import/merge; F08 native discovery/manual acceptance and additional source adapters; F08 policy/note/reference controls automated; F10 grouped manual acceptance; F11 native discovery/manual acceptance and additional data-class adapters; immutable configuration archive/hold/restore automated; remaining F02/F07/F09 controls and grouped native manual acceptance.",
+  "repository": "business",
+  "schema_version": 1,
+  "total": 11,
+  "validation": {
+    "admin_native": 107,
+    "http": 52,
+    "server_jvm": 1705,
+    "swift_postgresql": 25
+  },
+  "verified_at": "2026-11-02T00:12:01.464284+00:00"
+}
