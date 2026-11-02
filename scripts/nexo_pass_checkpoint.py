@@ -211,6 +211,14 @@ class CheckpointSet:
                 'THREE_SEPARATE_REPOSITORIES_REQUIRED')
         for label in ['server', 'business', 'admin']:
             self.plans[label] = self.prepare_repo(label)
+        for label, plan in self.plans.items():
+            for rel in plan['paths']:
+                raw = plan['docs'].get(rel)
+                if raw is None:
+                    raw = regular(plan['root'], rel).read_bytes()
+                previous = git(plan['root'], 'show', plan['before'] + ':' + rel, raw=True, accepted=(0, 128))
+                if previous != raw:
+                    content_check(rel, raw)
         common = [p['common'] for p in self.plans.values()]
         require(len(set(common)) == 3, 'REPOSITORIES_SHARE_GIT_STORAGE')
         self.write('git/PLAN.json', {k: {f: p[f] for f in ['before', 'branch', 'source_hashes', 'context_hashes', 'paths', 'already_committed', 'outside_paths']} for k, p in self.plans.items()})
