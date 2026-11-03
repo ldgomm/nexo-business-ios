@@ -1,0 +1,86 @@
+{
+  "D": {
+    "accepted": false,
+    "checkpoint": "D335",
+    "historical_open_items": [
+      {
+        "code": "COMMITMENT_POLICY_OPEN_NOT_CANONICAL",
+        "historical_rows_rewritten": false,
+        "migration": "V202",
+        "status": "VERIFIED_FIXED_D327"
+      },
+      {
+        "code": "F03_DOMAIN_OWNER_OPERATIONS_PENDING",
+        "note": "Canonical resource owners retain execution; D327 verified their configuration states.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F11_ADDITIONAL_DATA_CLASSES_AND_NATIVE_DISCOVERY_PENDING",
+        "note": "D328 implements controlled immutable copies of administration configuration snapshots, holds, restore and byte-verified export. Other data-class adapters and native discovery/manual acceptance remain open.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F08_NATIVE_DISCOVERY_AND_ADDITIONAL_SOURCE_ADAPTERS_PENDING",
+        "note": "D329 controls policies, note edits and approved EvidenceVault reference links for administration configuration. Other source adapters, discovery/manual acceptance and actual binary upload/scanner execution are not claimed.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F04_F05_ADDITIONAL_EXECUTION_AND_NATIVE_ACCEPTANCE_PENDING",
+        "note": "D330 validates bounded schedules, authorized due-task execution and consumer/replay for administration.configuration.integrity.v1. Autonomous dispatch, remaining F04 domain jobs, external consumer adapters and grouped native discovery/manual acceptance remain pending.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F02_F07_F09_ASSIGNMENTS_ALLOCATOR_AND_NATIVE_ACCEPTANCE_PENDING",
+        "note": "D331 adds versioned packaging with product conversion, scoped sequence definitions, typed field definitions and tags. Value/tag assignments, canonical scoped-number allocation integration and grouped native discovery/manual acceptance are not claimed.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F06_OTHER_MASTER_ADAPTERS_AND_NATIVE_ACCEPTANCE_PENDING",
+        "note": "D332 adds reviewed unit-definition import through foundation.data_quality and foundation.quantity. Original UTF-8 bytes, exact row errors, explicit identical-unit alias linking, canonical provenance, atomic application, rejection and idempotent receipts are automated. Other master adapters and grouped native manual acceptance remain open.",
+        "status": "OPEN"
+      },
+      {
+        "code": "GROUPED_FOUNDATION_HISTORY_AND_NAVIGATION",
+        "note": "D333 adds grouped entry points for all eleven foundations and paginated immutable configuration metadata. Canonical owner-specific resource selectors and grouped native manual acceptance remain pending. The new history does not expose payloads, replace owner modules or reactivate old versions.",
+        "status": "DELIVERED_AUTOMATED_VALIDATION_PENDING_ON_MAC"
+      }
+    ],
+    "identifier": "D",
+    "manual_acceptance": "PASS_USER_ATTESTED",
+    "manual_scope": [
+      "Eleven group navigation",
+      "Unit cancel and confirm",
+      "Unit history",
+      "Reviewed unit import and export"
+    ],
+    "manual_session": "D334",
+    "status": "GROUPED_MANUAL_PASS_COVERAGE_RECONCILIATION_PENDING"
+  },
+  "accepted": [
+    "A",
+    "B",
+    "C"
+  ],
+  "active_context_captured_without_prior_content_hash": {},
+  "cause": "D_MANUAL_VERIFIED_RETIRED",
+  "checkpoint": "D335",
+  "close_allowed": false,
+  "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
+  "completed": 3,
+  "evidence_archive": "nexo_d335_validation_bc70fcf03e5f4eb985296c8fa6f41be3.zip",
+  "evidence_sha256": "758bca3049686b96daf45fb594eee7df74a53830104b442959b552cb1bb9ed60",
+  "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
+  "programme": "31RPG",
+  "programme_status": "OPEN",
+  "remaining_d": "Reconcile remaining F01-F11 control coverage and historical open items before formal D acceptance.",
+  "repository": "business",
+  "schema_version": 1,
+  "total": 11,
+  "validation": {
+    "admin_native": 153,
+    "http": 25,
+    "server_jvm": 1901,
+    "swift_postgresql": 13
+  },
+  "verified_at": "2026-11-03T23:15:38.279523+00:00"
+}
