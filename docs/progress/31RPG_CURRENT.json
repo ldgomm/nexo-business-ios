@@ -5,7 +5,7 @@
     "identifier": "D",
     "new_manual_steps": 0,
     "observation_workspace": "PASS",
-    "status": "GROUPED_IMPORTS_PASS"
+    "status": "GROUPED_HISTORY_PASS"
   },
   "accepted": [
     "A",
@@ -13,13 +13,13 @@
     "C"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "D_GROUPED_IMPORTS_HTTP_POSTGRESQL_NATIVE_PASS",
-  "checkpoint": "D332",
+  "cause": "D_GROUPED_HISTORY_HTTP_POSTGRESQL_NATIVE_PASS",
+  "checkpoint": "D333",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 3,
-  "evidence_archive": "nexo_d332_validation_c57e42a1ff294d61a1c76ea3c4b624f6.zip",
-  "evidence_sha256": "7910ab01e31da8f4be2ad51f266f0a06b81a1815204eb2c6e48381dbe23f5c7b",
+  "evidence_archive": "nexo_d333_validation_06f31df6f637407583217410985324d6.zip",
+  "evidence_sha256": "5be383084459c94e03647da1d2cad8c531ae867f7031f1eb04f1df21c778e12d",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "programme": "31RPG",
   "programme_status": "OPEN",
@@ -28,10 +28,10 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 140,
-    "http": 45,
-    "server_jvm": 1870,
-    "swift_postgresql": 21
+    "admin_native": 153,
+    "http": 124,
+    "server_jvm": 1901,
+    "swift_postgresql": 85
   },
-  "verified_at": "2026-11-03T15:42:53.367373+00:00"
+  "verified_at": "2026-11-03T16:53:30.949944+00:00"
 }
