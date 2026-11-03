@@ -1,0 +1,37 @@
+{
+  "D": {
+    "accepted": false,
+    "configuration_and_control": "PARTIAL",
+    "identifier": "D",
+    "new_manual_steps": 0,
+    "observation_workspace": "PASS",
+    "status": "GROUPED_IMPORTS_PASS"
+  },
+  "accepted": [
+    "A",
+    "B",
+    "C"
+  ],
+  "active_context_captured_without_prior_content_hash": {},
+  "cause": "D_GROUPED_IMPORTS_HTTP_POSTGRESQL_NATIVE_PASS",
+  "checkpoint": "D332",
+  "close_allowed": false,
+  "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
+  "completed": 3,
+  "evidence_archive": "nexo_d332_validation_c57e42a1ff294d61a1c76ea3c4b624f6.zip",
+  "evidence_sha256": "7910ab01e31da8f4be2ad51f266f0a06b81a1815204eb2c6e48381dbe23f5c7b",
+  "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
+  "programme": "31RPG",
+  "programme_status": "OPEN",
+  "remaining_d": "F01 native grouped manual acceptance; F03 owner-bound reservation/commitment actions and grouped native manual acceptance; F04/F05 bounded configuration-integrity controls validated; autonomous dispatch, remaining domain jobs, external adapters and native discovery/manual acceptance pending; F06 reviewed unit imports and source-alias linking automated; other master adapters and grouped native manual acceptance pending; F08 native discovery/manual acceptance and additional source adapters; F08 policy/note/reference controls automated; F10 grouped manual acceptance; F11 native discovery/manual acceptance and additional data-class adapters; immutable configuration archive/hold/restore automated; F02/F07/F09 definition controls automated; item assignment, operational allocator integration and grouped native manual acceptance remain pending.",
+  "repository": "business",
+  "schema_version": 1,
+  "total": 11,
+  "validation": {
+    "admin_native": 140,
+    "http": 45,
+    "server_jvm": 1870,
+    "swift_postgresql": 21
+  },
+  "verified_at": "2026-11-03T15:42:53.367373+00:00"
+}
