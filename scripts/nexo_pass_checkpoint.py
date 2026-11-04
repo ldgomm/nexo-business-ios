@@ -186,6 +186,12 @@ def checkpoint_docs(spec, repo, context):
             '`CheckpointSet.prepare()` y `CheckpointSet.commit_all()` antes de anunciar el registro de commits. '
             'Debe adaptar `verify_proof` a sus comprobaciones concretas y usar los HEAD del último registro como base. '
             'Este mecanismo no observa ni ejecuta scripts antiguos por sí solo.\n')
+    if 'E' in spec['ledger']:
+        current['E'] = spec['ledger']['E']
+        current['remaining_e'] = proof['summary']['remaining_e']
+        current['next_allowed_literal'] = 'E'
+        policy['precedence'] = 'Explicit user authorization: local commits record each verified sub-block; acceptance and programme closure are separate gates.'
+        note = note.replace('todo D', 'todo el literal activo')
     return {'docs/progress/31RPG_CURRENT.json': encode(current),
             'docs/progress/checkpoints/' + spec['checkpoint'] + '.json': encode(current),
             'docs/progress/AUTOMATIC_COMMITS.json': encode(policy),

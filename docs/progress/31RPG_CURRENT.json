@@ -176,6 +176,24 @@
     "scope": "F01-F11 administration configuration and bounded controls, as defined in 31RPG section 16",
     "status": "LITERAL_ACCEPTED"
   },
+  "E": {
+    "accepted": false,
+    "automated_subblock": "PASS",
+    "checkpoint": "E337",
+    "identifier": "E",
+    "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
+    "remaining": [
+      "Catalogue commands, adoption and publication",
+      "Categories, effective price changes and canonical UoM conversions",
+      "Warehouses, locations, branch permissions and lots/serials where supported",
+      "Customers, suppliers, reviewed matching/merge and imports with provenance",
+      "Order/fulfilment policies, procurement, partial receipts and tolerances",
+      "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
+      "Grouped native manual acceptance and E closure"
+    ],
+    "scope": "Canonical read-only catalogue list/detail and independent price history",
+    "status": "IN_PROGRESS"
+  },
   "accepted": [
     "A",
     "B",
@@ -183,25 +201,35 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "D_FOUNDATION_CONTROL_ACCEPTED",
-  "checkpoint": "D336",
+  "cause": "E_CATALOG_READ_CONTROL_VERIFIED_COMMITTED",
+  "checkpoint": "E337",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_d336_validation_4c3df19f246242c5a9619c7063cd8cb5.zip",
-  "evidence_sha256": "80a8a1aa9deb8eb7d7d4a74055c664cecfde01d4aa22a1a395f79def38d90c0d",
+  "evidence_archive": "nexo_e337_validation_db34fbbd96a047ec887a2e8a66080ff4.zip",
+  "evidence_sha256": "6b9e7044caf4d0510dc06812f25031c2a22625882d02a1b3ede5704287fdc2a5",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
+  "next_allowed_literal": "E",
   "programme": "31RPG",
   "programme_status": "OPEN",
-  "remaining_d": "No blocking items within the accepted 31RPG.D config/control scope. Broader owner work is explicitly retained in the coverage matrix; E-K remain unaccepted.",
+  "remaining_d": "D336 configuration/control acceptance preserved; broader owner work remains in its ledger.",
+  "remaining_e": [
+    "Catalogue commands, adoption and publication",
+    "Categories, effective price changes and canonical UoM conversions",
+    "Warehouses, locations, branch permissions and lots/serials where supported",
+    "Customers, suppliers, reviewed matching/merge and imports with provenance",
+    "Order/fulfilment policies, procurement, partial receipts and tolerances",
+    "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
+    "Grouped native manual acceptance and E closure"
+  ],
   "repository": "business",
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 153,
-    "http": 124,
-    "server_jvm": 1901,
-    "swift_postgresql": 85
+    "admin_native": 168,
+    "http": 24,
+    "server_jvm": 1941,
+    "swift_postgresql": 6
   },
-  "verified_at": "2026-11-04T00:27:36.525703+00:00"
+  "verified_at": "2026-11-04T20:08:11.503353+00:00"
 }
