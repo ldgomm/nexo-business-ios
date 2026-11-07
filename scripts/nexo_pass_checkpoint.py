@@ -186,6 +186,13 @@ def checkpoint_docs(spec, repo, context):
             '`CheckpointSet.prepare()` y `CheckpointSet.commit_all()` antes de anunciar el registro de commits. '
             'Debe adaptar `verify_proof` a sus comprobaciones concretas y usar los HEAD del último registro como base. '
             'Este mecanismo no observa ni ejecuta scripts antiguos por sí solo.\n')
+    if 'jvm_fresh' in proof:
+        current['validation'].update(server_jvm_fresh=proof['jvm_fresh'],
+                                     server_jvm_reused=proof['jvm_reused'],
+                                     server_jvm_execution=proof['jvm_execution'])
+    if 'native_fresh' in proof:
+        current['validation'].update(admin_native_fresh=proof['native_fresh'],
+                                     admin_native_reused=proof['native_reused'])
     if 'E' in spec['ledger']:
         current['E'] = spec['ledger']['E']
         current['remaining_e'] = proof['summary']['remaining_e']

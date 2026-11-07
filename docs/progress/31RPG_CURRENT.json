@@ -179,19 +179,21 @@
   "E": {
     "accepted": false,
     "automated_subblock": "PASS",
-    "checkpoint": "E337",
+    "checkpoint": "E338",
     "identifier": "E",
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
+    "previous_checkpoint": "E337",
+    "previous_scope": "Canonical read-only catalogue list/detail and independent price history",
     "remaining": [
-      "Catalogue commands, adoption and publication",
-      "Categories, effective price changes and canonical UoM conversions",
+      "Further catalogue commands, adoption and publication",
+      "Categories, scheduled price changes and canonical UoM conversions",
       "Warehouses, locations, branch permissions and lots/serials where supported",
       "Customers, suppliers, reviewed matching/merge and imports with provenance",
       "Order/fulfilment policies, procurement, partial receipts and tolerances",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "Canonical read-only catalogue list/detail and independent price history",
+    "scope": "Reviewed current-price command, canonical history/revision and native Admin confirmation",
     "status": "IN_PROGRESS"
   },
   "accepted": [
@@ -201,21 +203,21 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_READ_CONTROL_VERIFIED_COMMITTED",
-  "checkpoint": "E337",
+  "cause": "E_CATALOG_PRICE_COMMAND_VERIFIED_COMMITTED",
+  "checkpoint": "E338",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e337_validation_db34fbbd96a047ec887a2e8a66080ff4.zip",
-  "evidence_sha256": "6b9e7044caf4d0510dc06812f25031c2a22625882d02a1b3ede5704287fdc2a5",
+  "evidence_archive": "nexo_e338_validation_7cc9b502dfec4a2cb8b11cfcd8da7213.zip",
+  "evidence_sha256": "b0182058638da8faf4dde737b89b84559aa16268483ee1acef0799e73f624453",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
   "programme_status": "OPEN",
   "remaining_d": "D336 configuration/control acceptance preserved; broader owner work remains in its ledger.",
   "remaining_e": [
-    "Catalogue commands, adoption and publication",
-    "Categories, effective price changes and canonical UoM conversions",
+    "Further catalogue commands, adoption and publication",
+    "Categories, scheduled price changes and canonical UoM conversions",
     "Warehouses, locations, branch permissions and lots/serials where supported",
     "Customers, suppliers, reviewed matching/merge and imports with provenance",
     "Order/fulfilment policies, procurement, partial receipts and tolerances",
@@ -226,10 +228,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 168,
-    "http": 24,
-    "server_jvm": 1941,
-    "swift_postgresql": 6
+    "admin_native": 31,
+    "admin_native_fresh": 0,
+    "admin_native_reused": 31,
+    "http": 38,
+    "server_jvm": 165,
+    "server_jvm_execution": "REUSED_VERIFIED_E338_JVM_GATE",
+    "server_jvm_fresh": 0,
+    "server_jvm_reused": 165,
+    "swift_postgresql": 10
   },
-  "verified_at": "2026-11-04T20:08:11.503353+00:00"
+  "verified_at": "2026-11-07T22:18:48.776985+00:00"
 }
