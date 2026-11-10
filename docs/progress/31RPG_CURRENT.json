@@ -179,21 +179,21 @@
   "E": {
     "accepted": false,
     "automated_subblock": "PASS",
-    "checkpoint": "E342",
+    "checkpoint": "E343",
     "identifier": "E",
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E341",
-    "previous_scope": "Reviewed retirement of private simple products and services; preserved fields and history with an idempotent receipt",
+    "previous_checkpoint": "E342",
+    "previous_scope": "Canonical platform category read control, bounded hierarchy and tenant-local assignment counts",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
-      "Reviewed category assignment and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
+      "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
       "Warehouses, locations, branch permissions and lots/serials where supported",
       "Customers, suppliers, reviewed matching/merge and imports with provenance",
       "Order/fulfilment policies, procurement, partial receipts and tolerances",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "Canonical platform category read control, bounded hierarchy and tenant-local assignment counts",
+    "scope": "Reviewed category assignment for simple private manual items, preserving all other canonical fields with an idempotent receipt",
     "status": "IN_PROGRESS"
   },
   "accepted": [
@@ -203,13 +203,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_CATEGORIES_CONTROL_VERIFIED_COMMITTED",
-  "checkpoint": "E342",
+  "cause": "E_CATALOG_CLASSIFICATION_VERIFIED_COMMITTED",
+  "checkpoint": "E343",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e342_validation_fe14b53c5a974825bac3fe08c48d6455.zip",
-  "evidence_sha256": "9bce58143a12aed2c86c2452226fa47d972b974775600ad6df15fe76bf8fd871",
+  "evidence_archive": "nexo_e343_validation_4b4a181430d74ed5bbaddeb34d0e95f0.zip",
+  "evidence_sha256": "a62bcc8380d534c952785936b666f67041d7d1e53654cbe5d519849548df0517",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -217,7 +217,7 @@
   "remaining_d": "D336 configuration/control acceptance preserved; broader owner work remains in its ledger.",
   "remaining_e": [
     "External publication/moderation and remaining catalogue commands",
-    "Reviewed category assignment and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
+    "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
     "Warehouses, locations, branch permissions and lots/serials where supported",
     "Customers, suppliers, reviewed matching/merge and imports with provenance",
     "Order/fulfilment policies, procurement, partial receipts and tolerances",
@@ -228,15 +228,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 103,
-    "admin_native_fresh": 103,
+    "admin_native": 128,
+    "admin_native_fresh": 128,
     "admin_native_reused": 0,
-    "http": 31,
-    "server_jvm": 347,
+    "http": 48,
+    "server_jvm": 437,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 347,
+    "server_jvm_fresh": 437,
     "server_jvm_reused": 0,
-    "swift_postgresql": 6
+    "swift_postgresql": 10
   },
-  "verified_at": "2026-11-10T03:10:34.550586+00:00"
+  "verified_at": "2026-11-10T10:35:46.960220+00:00"
 }
