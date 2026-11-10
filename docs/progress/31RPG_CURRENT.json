@@ -179,11 +179,11 @@
   "E": {
     "accepted": false,
     "automated_subblock": "PASS",
-    "checkpoint": "E340",
+    "checkpoint": "E341",
     "identifier": "E",
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E339",
-    "previous_scope": "Reviewed master adoption into a private draft; canonical provenance, idempotent receipt and Admin confirmation",
+    "previous_checkpoint": "E340",
+    "previous_scope": "Reviewed activation of an adopted private draft; preserved fields, inventory controls and idempotent receipt",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Categories, scheduled price changes and canonical UoM conversions",
@@ -193,7 +193,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "Reviewed activation of an adopted private draft; preserved fields, inventory controls and idempotent receipt",
+    "scope": "Reviewed retirement of private simple products and services; preserved fields and history with an idempotent receipt",
     "status": "IN_PROGRESS"
   },
   "accepted": [
@@ -203,13 +203,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_PUBLICATION_VERIFIED_COMMITTED",
-  "checkpoint": "E340",
+  "cause": "E_CATALOG_ARCHIVE_VERIFIED_COMMITTED",
+  "checkpoint": "E341",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e340_validation_0320fa3ed08d4132a8ef4fc03eca7213.zip",
-  "evidence_sha256": "b872628c4fc99a5995e0088addb498c9cad414bb0dc27131b3de267cf410d416",
+  "evidence_archive": "nexo_e341_validation_18324735d88542c1bb9d5f3312669b57.zip",
+  "evidence_sha256": "5be82b0866a35ab282f385a944570acd4f50504a764a4aa0f2e7d3ac0a4648b0",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -228,15 +228,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 66,
-    "admin_native_fresh": 66,
+    "admin_native": 85,
+    "admin_native_fresh": 85,
     "admin_native_reused": 0,
     "http": 40,
-    "server_jvm": 250,
+    "server_jvm": 309,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 250,
+    "server_jvm_fresh": 309,
     "server_jvm_reused": 0,
     "swift_postgresql": 5
   },
-  "verified_at": "2026-11-09T23:40:13.612883+00:00"
+  "verified_at": "2026-11-10T02:06:25.187522+00:00"
 }
