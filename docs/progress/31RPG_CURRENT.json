@@ -179,11 +179,11 @@
   "E": {
     "accepted": false,
     "automated_subblock": "PASS",
-    "checkpoint": "E343",
+    "checkpoint": "E344",
     "identifier": "E",
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E342",
-    "previous_scope": "Canonical platform category read control, bounded hierarchy and tenant-local assignment counts",
+    "previous_checkpoint": "E343",
+    "previous_scope": "Reviewed category assignment for simple private manual items, preserving all other canonical fields with an idempotent receipt",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
@@ -193,7 +193,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "Reviewed category assignment for simple private manual items, preserving all other canonical fields with an idempotent receipt",
+    "scope": "Canonical tenant units and product packaging read control with exact decimals, version history and validity diagnostics",
     "status": "IN_PROGRESS"
   },
   "accepted": [
@@ -203,13 +203,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_CLASSIFICATION_VERIFIED_COMMITTED",
-  "checkpoint": "E343",
+  "cause": "E_CATALOG_QUANTITY_CONTROL_VERIFIED_COMMITTED",
+  "checkpoint": "E344",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e343_validation_4b4a181430d74ed5bbaddeb34d0e95f0.zip",
-  "evidence_sha256": "a62bcc8380d534c952785936b666f67041d7d1e53654cbe5d519849548df0517",
+  "evidence_archive": "nexo_e344_validation_550a7ae343464146ba0eb906da357092.zip",
+  "evidence_sha256": "814d6d6ec88efa02e3284510f81e9ad315181256fc6035603eb6d16a4dacfce5",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -228,15 +228,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 128,
-    "admin_native_fresh": 128,
+    "admin_native": 149,
+    "admin_native_fresh": 149,
     "admin_native_reused": 0,
-    "http": 48,
-    "server_jvm": 437,
+    "http": 44,
+    "server_jvm": 475,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 437,
+    "server_jvm_fresh": 475,
     "server_jvm_reused": 0,
-    "swift_postgresql": 10
+    "swift_postgresql": 13
   },
-  "verified_at": "2026-11-10T10:35:46.960220+00:00"
+  "verified_at": "2026-11-30T00:43:41.122618+00:00"
 }
