@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E349",
+    "checkpoint": "E350",
     "identifier": "E",
     "inventory_context": {
       "ios": "27.0",
@@ -190,6 +190,16 @@
       "native_cases": 18,
       "regressions": 8,
       "verified_at": "2026-11-30T03:01:30.761261+00:00"
+    },
+    "inventory_pagination": {
+      "ios": "27.0",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "model": "iPhone 17 Pro Max",
+      "native_cases": 35,
+      "pilot_requests": 2,
+      "pilot_rows": 1,
+      "regressions": 8,
+      "verified_at": "2026-11-30T20:57:22.772475+00:00"
     },
     "inventory_pilot": {
       "activity": "act_staging_restaurant",
@@ -206,8 +216,8 @@
       "verified_at": "2026-11-30T20:25:28.868497+00:00"
     },
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E348",
-    "previous_scope": "31RPG.E: la consulta de existencias del servidor aplica la sucursal y actividad seleccionadas antes de paginar.",
+    "previous_checkpoint": "E349",
+    "previous_scope": "31RPG.E: filtros de existencias activos en el staging de Altos del Murco, verificados con el cliente Swift de Admin y la lectura canónica de PostgreSQL.",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
@@ -217,7 +227,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E: filtros de existencias activos en el staging de Altos del Murco, verificados con el cliente Swift de Admin y la lectura canónica de PostgreSQL.",
+    "scope": "31RPG.E: Admin recorre todas las páginas de existencias conservando sucursal, actividad, búsqueda y sesión.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -252,13 +262,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_INVENTORY_STOCK_FILTERS_STAGING_VERIFIED_COMMITTED",
-  "checkpoint": "E349",
+  "cause": "E_ADMIN_INVENTORY_PAGINATION_VERIFIED_COMMITTED",
+  "checkpoint": "E350",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e349_validation_614603ff1b0e4fa4a1a9dd7b54f31083.zip",
-  "evidence_sha256": "0312d5573c8c149027dfcaa3fe451b1722a331f9f5828f4ed3fe6a4f3f099859",
+  "evidence_archive": "nexo_e350_validation_18698c53f3264737b4c872c9729ba466.zip",
+  "evidence_sha256": "4e9a1344f08bf5447c1343e8b2dc433ef1f78a2c92ac0a47ceb8cb5733688683",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -277,12 +287,12 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 0,
-    "admin_native_fresh": 0,
+    "admin_native": 35,
+    "admin_native_fresh": 35,
     "admin_native_reused": 0,
-    "http": 10,
+    "http": 2,
     "server_jvm": 0,
-    "swift_postgresql": 4
+    "swift_postgresql": 2
   },
-  "verified_at": "2026-11-30T20:25:28.868497+00:00"
+  "verified_at": "2026-11-30T20:57:22.772475+00:00"
 }
