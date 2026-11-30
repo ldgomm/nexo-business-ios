@@ -178,22 +178,24 @@
   },
   "E": {
     "accepted": false,
+    "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
+    "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E344",
+    "checkpoint": "E345",
     "identifier": "E",
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E343",
-    "previous_scope": "Reviewed category assignment for simple private manual items, preserving all other canonical fields with an idempotent receipt",
+    "previous_checkpoint": "E344",
+    "previous_scope": "Canonical tenant units and product packaging read control with exact decimals, version history and validity diagnostics",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
-      "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
+      "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
       "Warehouses, locations, branch permissions and lots/serials where supported",
       "Customers, suppliers, reviewed matching/merge and imports with provenance",
       "Order/fulfilment policies, procurement, partial receipts and tolerances",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "Canonical tenant units and product packaging read control with exact decimals, version history and validity diagnostics",
+    "scope": "Read-only whole-package quantity preview with canonical rounding and product-specific validity",
     "status": "IN_PROGRESS"
   },
   "accepted": [
@@ -203,13 +205,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_QUANTITY_CONTROL_VERIFIED_COMMITTED",
-  "checkpoint": "E344",
+  "cause": "E_PACKAGING_QUANTITY_PREVIEW_VERIFIED_COMMITTED",
+  "checkpoint": "E345",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e344_validation_550a7ae343464146ba0eb906da357092.zip",
-  "evidence_sha256": "814d6d6ec88efa02e3284510f81e9ad315181256fc6035603eb6d16a4dacfce5",
+  "evidence_archive": "nexo_e345_validation_57332201b114439fa49ddfbef7c874c8.zip",
+  "evidence_sha256": "6e0277f95d5fc9ec4afc552baf77b7f6358f37fff9a909fa556b861482cc2fec",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -217,7 +219,7 @@
   "remaining_d": "D336 configuration/control acceptance preserved; broader owner work remains in its ledger.",
   "remaining_e": [
     "External publication/moderation and remaining catalogue commands",
-    "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled price changes and canonical UoM conversions",
+    "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
     "Warehouses, locations, branch permissions and lots/serials where supported",
     "Customers, suppliers, reviewed matching/merge and imports with provenance",
     "Order/fulfilment policies, procurement, partial receipts and tolerances",
@@ -228,15 +230,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 149,
-    "admin_native_fresh": 149,
+    "admin_native": 154,
+    "admin_native_fresh": 154,
     "admin_native_reused": 0,
-    "http": 44,
-    "server_jvm": 475,
+    "http": 65,
+    "server_jvm": 478,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 475,
+    "server_jvm_fresh": 478,
     "server_jvm_reused": 0,
-    "swift_postgresql": 13
+    "swift_postgresql": 20
   },
-  "verified_at": "2026-11-30T00:43:41.122618+00:00"
+  "verified_at": "2026-11-30T02:20:26.804847+00:00"
 }
