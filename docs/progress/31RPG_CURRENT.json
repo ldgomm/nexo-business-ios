@@ -181,11 +181,19 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E346",
+    "checkpoint": "E347",
     "identifier": "E",
+    "inventory_context": {
+      "ios": "27.0",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "model": "iPhone 17 Pro Max",
+      "native_cases": 18,
+      "regressions": 8,
+      "verified_at": "2026-11-30T03:01:30.761261+00:00"
+    },
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E345",
-    "previous_scope": "Read-only whole-package quantity preview with canonical rounding and product-specific validity",
+    "previous_checkpoint": "E346",
+    "previous_scope": "31RPG.E: integridad de las referencias entre sucursales, bodegas, saldos y movimientos de Altos del Murco en staging.",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
@@ -195,7 +203,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E: integridad de las referencias entre sucursales, bodegas, saldos y movimientos de Altos del Murco en staging.",
+    "scope": "31RPG.E: la pantalla de inventario de Admin mantiene productos, movimientos y exportaciones en la sucursal y actividad seleccionadas.",
     "status": "IN_PROGRESS",
     "warehouse_integrity": {
       "checked_at": "2026-11-30T02:43:44.197939+00:00",
@@ -223,13 +231,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_WAREHOUSE_BRANCH_INTEGRITY_VERIFIED_COMMITTED",
-  "checkpoint": "E346",
+  "cause": "E_ADMIN_INVENTORY_CONTEXT_VERIFIED_COMMITTED",
+  "checkpoint": "E347",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e346_validation_1be96c312154465689b00f249d8649d1.zip",
-  "evidence_sha256": "8ce5dba8ad3467bc1166b357c15868925371721f29e5d84c629ccd5240164546",
+  "evidence_archive": "nexo_e347_validation_dd0682bccae04cbb84ef8bad1fe09c1d.zip",
+  "evidence_sha256": "387ff94b8c5032634e18ecbecea57435b051609bd133a0e0d4b7afdef1134b26",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -248,10 +256,12 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 0,
+    "admin_native": 18,
+    "admin_native_fresh": 18,
+    "admin_native_reused": 0,
     "http": 0,
     "server_jvm": 0,
     "swift_postgresql": 0
   },
-  "verified_at": "2026-11-30T02:43:44.197939+00:00"
+  "verified_at": "2026-11-30T03:01:30.761261+00:00"
 }
