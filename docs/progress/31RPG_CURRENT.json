@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E366",
+    "checkpoint": "E367",
     "customer_directory": {
       "manual": "PENDING_GROUPED_E_SESSION",
       "native_cases": 185,
@@ -201,6 +201,25 @@
         "next"
       ],
       "verified_at": "2026-12-01T23:05:47.118682+00:00"
+    },
+    "customer_match_review": {
+      "isolated_keep_separate_replay": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 193,
+      "new_native": 8,
+      "new_server": 6,
+      "pilot_customer_writes": 0,
+      "pilot_decision_writes": 0,
+      "server_cases": 84,
+      "server_execution": "FRESH",
+      "staging_access": "ALLOWED",
+      "staging_comparisons": [
+        "subject_1",
+        "subject_2"
+      ],
+      "staging_decision_permission": true,
+      "staging_subjects": 2,
+      "verified_at": "2026-12-01T23:30:49.216274+00:00"
     },
     "identifier": "E",
     "inventory_adjustment_retry": {
@@ -259,8 +278,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E365",
-    "previous_scope": "31RPG.E. Preview and confirm logical reversal of eligible supplier imports, with protected purchasing history and a durable receipt for each reversed row.",
+    "previous_checkpoint": "E366",
+    "previous_scope": "31RPG.E. Read current customer masters in Admin by name, reference and status, with organisation-scoped access and cursor pagination.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -297,12 +316,12 @@
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
       "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
-      "Customer master maintenance, reviewed party matching and merges, and customer imports with logical reversal",
+      "Customer master maintenance, approved customer merges with provenance, and customer imports with logical reversal",
       "Order and fulfilment policies and remaining procurement controls",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Read current customer masters in Admin by name, reference and status, with organisation-scoped access and cursor pagination.",
+    "scope": "31RPG.E. Compare current customer records and record an explicit keep-separate decision with F06 evidence and retry protection.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -485,13 +504,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CUSTOMER_DIRECTORY_VERIFIED_COMMITTED",
-  "checkpoint": "E366",
+  "cause": "E_CUSTOMER_MATCH_REVIEW_VERIFIED_COMMITTED",
+  "checkpoint": "E367",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e366_validation_05b768c4fe174600a8adca442c262c32.zip",
-  "evidence_sha256": "a69c87194886e19a783269dc0580510058f43fed1f8de42065434f9b29b0f163",
+  "evidence_archive": "nexo_e367_validation_7fc688a3dd904f03a8cade2d95f84a20.zip",
+  "evidence_sha256": "e0af6ce7a25cd7e1559e8be675c142f1d086fd5534e44bc3a89dee9e042749ad",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -501,7 +520,7 @@
     "External publication/moderation and remaining catalogue commands",
     "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
     "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
-    "Customer master maintenance, reviewed party matching and merges, and customer imports with logical reversal",
+    "Customer master maintenance, approved customer merges with provenance, and customer imports with logical reversal",
     "Order and fulfilment policies and remaining procurement controls",
     "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
     "Grouped native manual acceptance and E closure"
@@ -510,15 +529,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 185,
-    "admin_native_fresh": 185,
+    "admin_native": 193,
+    "admin_native_fresh": 193,
     "admin_native_reused": 0,
-    "http": 11,
-    "server_jvm": 78,
+    "http": 20,
+    "server_jvm": 84,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 78,
+    "server_jvm_fresh": 84,
     "server_jvm_reused": 0,
-    "swift_postgresql": 7
+    "swift_postgresql": 9
   },
-  "verified_at": "2026-12-01T23:05:47.118682+00:00"
+  "verified_at": "2026-12-01T23:30:49.216274+00:00"
 }
