@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E363",
+    "checkpoint": "E364",
     "identifier": "E",
     "inventory_adjustment_retry": {
       "isolated_postgresql": true,
@@ -239,8 +239,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E362",
-    "previous_scope": "31RPG.E. Whole-order delivery review in Admin. Compare confirmed deliveries, rejected units and outstanding quantities by linked order line and unit.",
+    "previous_checkpoint": "E363",
+    "previous_scope": "31RPG.E. Supplier CSV preview in Admin. Check source rows and directory matches, export a redacted report linked to the original bytes, and preserve supplier records.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -277,12 +277,12 @@
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
       "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
-      "Customers, suppliers, reviewed matching/merge and imports with provenance",
+      "Customer master data, reviewed party matching and merges, customer imports and logical reversal of completed imports",
       "Order and fulfilment policies and remaining procurement controls",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Supplier CSV preview in Admin. Check source rows and directory matches, export a redacted report linked to the original bytes, and preserve supplier records.",
+    "scope": "31RPG.E. Register clear supplier CSV rows in Admin with explicit confirmation, rechecked matches and an organisation-scoped audit receipt per source file and physical line.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -319,6 +319,20 @@
       "server_execution": "REUSED_E361",
       "verified_at": "2026-12-01T21:41:59.141974+00:00",
       "verified_source_lines": true
+    },
+    "supplier_import_registration": {
+      "directory_previews": 2,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 170,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_supplier_writes": 0,
+      "rejected_create_requests": 2,
+      "server_cases": 67,
+      "server_execution": "FRESH",
+      "source_receipts_verified_in_isolated_database": true,
+      "staging_rows": 5,
+      "verified_at": "2026-12-01T22:11:11.011989+00:00"
     },
     "supplier_payment_terms": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -438,13 +452,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_IMPORT_PREVIEW_VERIFIED_COMMITTED",
-  "checkpoint": "E363",
+  "cause": "E_SUPPLIER_IMPORT_REGISTRATION_VERIFIED_COMMITTED",
+  "checkpoint": "E364",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e363_validation_7104b49ff115488a83058cdaeed954a4.zip",
-  "evidence_sha256": "d53a274cc7acd71174548eecd0a285811dec6b9e124b5830163d05eafa126f06",
+  "evidence_archive": "nexo_e364_validation_88e0c4ae3f8241e9a98887c1bbaf83c5.zip",
+  "evidence_sha256": "5f06c0b2881201f874ca01521f30a10ed95712be676f14d32662e2b13cf8e8e8",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -454,7 +468,7 @@
     "External publication/moderation and remaining catalogue commands",
     "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
     "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
-    "Customers, suppliers, reviewed matching/merge and imports with provenance",
+    "Customer master data, reviewed party matching and merges, customer imports and logical reversal of completed imports",
     "Order and fulfilment policies and remaining procurement controls",
     "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
     "Grouped native manual acceptance and E closure"
@@ -463,15 +477,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 164,
-    "admin_native_fresh": 164,
+    "admin_native": 170,
+    "admin_native_fresh": 170,
     "admin_native_reused": 0,
-    "http": 5,
-    "server_jvm": 61,
-    "server_jvm_execution": "REUSED_E361",
-    "server_jvm_fresh": 0,
-    "server_jvm_reused": 61,
+    "http": 7,
+    "server_jvm": 67,
+    "server_jvm_execution": "FRESH",
+    "server_jvm_fresh": 67,
+    "server_jvm_reused": 0,
     "swift_postgresql": 2
   },
-  "verified_at": "2026-12-01T21:41:59.141974+00:00"
+  "verified_at": "2026-12-01T22:11:11.011989+00:00"
 }
