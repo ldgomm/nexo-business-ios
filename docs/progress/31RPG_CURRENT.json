@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E357",
+    "checkpoint": "E358",
     "identifier": "E",
     "inventory_adjustment_retry": {
       "isolated_postgresql": true,
@@ -226,8 +226,8 @@
       "verified_at": "2026-11-30T20:25:28.868497+00:00"
     },
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E356",
-    "previous_scope": "31RPG.E. Directorio y ficha de proveedores por organización, con búsqueda, filtros, paginación y permisos en Admin.",
+    "previous_checkpoint": "E357",
+    "previous_scope": "31RPG.E. Alta auditable de proveedores, revisión de coincidencias por nombre e identificación y recuperación de reintentos desde Admin.",
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
@@ -237,7 +237,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Alta auditable de proveedores, revisión de coincidencias por nombre e identificación y recuperación de reintentos desde Admin.",
+    "scope": "31RPG.E. Revisión, bloqueo, inactivación y reactivación de proveedores con motivo, versión, auditoría e historial de compras.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -275,6 +275,21 @@
       "staging_requests": 12,
       "suppliers": 3,
       "verified_at": "2026-12-01T00:12:03.746334+00:00"
+    },
+    "supplier_status": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 96,
+      "new_native": 5,
+      "new_server": 6,
+      "pilot_authorized": true,
+      "pilot_confirmations": 0,
+      "pilot_deployed": true,
+      "pilot_preview_http": 200,
+      "positive_write": "ISOLATED_POSTGRESQL",
+      "purchase_order_history_preserved": true,
+      "server_cases": 47,
+      "staging_requests": 17,
+      "verified_at": "2026-12-01T00:44:25.332993+00:00"
     },
     "warehouse_adjustment": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -349,13 +364,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_REGISTRATION_VERIFIED_COMMITTED",
-  "checkpoint": "E357",
+  "cause": "E_SUPPLIER_STATUS_VERIFIED_COMMITTED",
+  "checkpoint": "E358",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e357_validation_f6d4a116edf8499399a729dc02cfdecf.zip",
-  "evidence_sha256": "eff1f4d4008216e51bc5c4f123c34bd660e0774fefeba7038d74a1e113765a61",
+  "evidence_archive": "nexo_e358_validation_f0c2407abf8e4855942ea08165d73eed.zip",
+  "evidence_sha256": "0a087bb547f875c5a82fc67e0f30f856ce8176a52335247d3895ade4bd6c0eec",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -374,12 +389,12 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 91,
-    "admin_native_fresh": 91,
+    "admin_native": 96,
+    "admin_native_fresh": 96,
     "admin_native_reused": 0,
-    "http": 12,
-    "server_jvm": 41,
-    "swift_postgresql": 5
+    "http": 17,
+    "server_jvm": 47,
+    "swift_postgresql": 6
   },
-  "verified_at": "2026-12-01T00:12:03.746334+00:00"
+  "verified_at": "2026-12-01T00:44:25.332993+00:00"
 }
