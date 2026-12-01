@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E361",
+    "checkpoint": "E362",
     "identifier": "E",
     "inventory_adjustment_retry": {
       "isolated_postgresql": true,
@@ -226,8 +226,21 @@
       "verified_at": "2026-11-30T20:25:28.868497+00:00"
     },
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E360",
-    "previous_scope": "31RPG.E. Purchase order receiving in Admin. Ordered, accepted and outstanding quantities by line, over-receipt protection, retries and branch access.",
+    "order_delivery_review": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 150,
+      "new_native": 11,
+      "orders_requiring_review": 0,
+      "orders_reviewed": 3,
+      "pilot_orders": 3,
+      "pilot_writes": 0,
+      "server_cases": 61,
+      "server_execution": "REUSED_E361",
+      "verified_at": "2026-12-01T17:19:38.054283+00:00",
+      "visible_receipts": 3
+    },
+    "previous_checkpoint": "E361",
+    "previous_scope": "31RPG.E. Purchase receipt history in Admin. Accepted and rejected deliveries, independently recorded stock movements, valuation evidence and branch permissions.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -269,7 +282,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Purchase receipt history in Admin. Accepted and rejected deliveries, independently recorded stock movements, valuation evidence and branch permissions.",
+    "scope": "31RPG.E. Whole-order delivery review in Admin. Compare confirmed deliveries, rejected units and outstanding quantities by linked order line and unit.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -411,13 +424,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_PURCHASE_RECEIPT_TRACE_VERIFIED_COMMITTED",
-  "checkpoint": "E361",
+  "cause": "E_ORDER_DELIVERY_REVIEW_VERIFIED_COMMITTED",
+  "checkpoint": "E362",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e361_validation_24c1db5a188a482cbb17429252da21e4.zip",
-  "evidence_sha256": "36b5dcae78e69dfd63a436cf3ec31ec7b9b81b19d2ff82e57609a6258cad837e",
+  "evidence_archive": "nexo_e362_validation_241f44a52a21494cb8a34a1ea7a1b6c0.zip",
+  "evidence_sha256": "d6972585e5c66807c6ae336520fb21e476af2b7e572de9196d1240f7559cf74a",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -436,12 +449,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 139,
-    "admin_native_fresh": 139,
+    "admin_native": 150,
+    "admin_native_fresh": 150,
     "admin_native_reused": 0,
-    "http": 37,
+    "http": 15,
     "server_jvm": 61,
-    "swift_postgresql": 10
+    "server_jvm_execution": "REUSED_E361",
+    "server_jvm_fresh": 0,
+    "server_jvm_reused": 61,
+    "swift_postgresql": 3
   },
-  "verified_at": "2026-12-01T04:32:15.971155+00:00"
+  "verified_at": "2026-12-01T17:19:38.054283+00:00"
 }
