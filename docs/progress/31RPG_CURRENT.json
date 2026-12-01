@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E359",
+    "checkpoint": "E360",
     "identifier": "E",
     "inventory_adjustment_retry": {
       "isolated_postgresql": true,
@@ -226,18 +226,34 @@
       "verified_at": "2026-11-30T20:25:28.868497+00:00"
     },
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
-    "previous_checkpoint": "E358",
-    "previous_scope": "31RPG.E. Revisión, bloqueo, inactivación y reactivación de proveedores con motivo, versión, auditoría e historial de compras.",
+    "previous_checkpoint": "E359",
+    "previous_scope": "31RPG.E. Condiciones de pago de proveedores para nuevas órdenes. Revisión, versión, reintento auditable y conservación de compras y cuentas por pagar previas.",
+    "purchase_order_receiving": {
+      "accepted_excess_per_linked_line": "0",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 106,
+      "new_native": 5,
+      "new_server": 4,
+      "pilot_confirmations": 0,
+      "pilot_deployed": true,
+      "pilot_list_http": 200,
+      "pilot_partial": 0,
+      "pilot_sample_orders": 3,
+      "positive_receipts": "ISOLATED_POSTGRESQL",
+      "server_cases": 56,
+      "staging_requests": 28,
+      "verified_at": "2026-12-01T01:46:35.644925+00:00"
+    },
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
       "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
       "Customers, suppliers, reviewed matching/merge and imports with provenance",
-      "Order/fulfilment policies, procurement, partial receipts and tolerances",
+      "Order and fulfilment policies and remaining procurement controls",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Condiciones de pago de proveedores para nuevas órdenes. Revisión, versión, reintento auditable y conservación de compras y cuentas por pagar previas.",
+    "scope": "31RPG.E. Purchase order receiving in Admin. Ordered, accepted and outstanding quantities by line, over-receipt protection, retries and branch access.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -379,13 +395,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_PAYMENT_TERMS_VERIFIED_COMMITTED",
-  "checkpoint": "E359",
+  "cause": "E_PURCHASE_ORDER_RECEIVING_VERIFIED_COMMITTED",
+  "checkpoint": "E360",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e359_validation_3468b7ed4bad4182b3b8f289cb98605d.zip",
-  "evidence_sha256": "9a31f7d539047893903ac790cc82e76060bdadc940fc56e29b4600cb0af24f07",
+  "evidence_archive": "nexo_e360_validation_f60b505959b24f019896fcf028104c72.zip",
+  "evidence_sha256": "457da15d37bbc378cb157de97dd7591c61c59fce6155036b1abe6aa35e5abfe6",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -396,7 +412,7 @@
     "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
     "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
     "Customers, suppliers, reviewed matching/merge and imports with provenance",
-    "Order/fulfilment policies, procurement, partial receipts and tolerances",
+    "Order and fulfilment policies and remaining procurement controls",
     "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
     "Grouped native manual acceptance and E closure"
   ],
@@ -404,12 +420,12 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 101,
-    "admin_native_fresh": 101,
+    "admin_native": 106,
+    "admin_native_fresh": 106,
     "admin_native_reused": 0,
-    "http": 22,
-    "server_jvm": 52,
-    "swift_postgresql": 7
+    "http": 28,
+    "server_jvm": 56,
+    "swift_postgresql": 8
   },
-  "verified_at": "2026-12-01T01:06:41.677857+00:00"
+  "verified_at": "2026-12-01T01:46:35.644925+00:00"
 }
