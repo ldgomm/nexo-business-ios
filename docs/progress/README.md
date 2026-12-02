@@ -1,9 +1,5 @@
-# Registro automático de avances
+# Automatic progress commits and pushes
 
-Autorizado por el usuario el 1 de noviembre de 2026. Cada ejecutor nuevo debe incorporar el registro al finalizar un PASS verificado y crear commits locales separados en Server, Business y Admin. Los repositorios sin cambios no necesitan un commit vacío.
+For each verified pass, record the scoped changes separately in Server, Business iOS and Admin iOS. Use José Ruiz for the author and committer. Use the repository email configured for José Ruiz.
 
-El estado actual está en `31RPG_CURRENT.json`; los registros de cada hito están en `checkpoints/`. Un PASS de un bloque no equivale a la aceptación de todo el literal activo. Los registros históricos de aceptación se conservan.
-
-Los commits contienen fuentes, pruebas, configuración activa y registros de avance del alcance aprobado. El índice de archivos ajenos a ese alcance se conserva. Los identificadores de los tres commits quedan en la evidencia del ejecutor y en su estado local.
-
-Integración: el siguiente ejecutor debe producir su manifiesto de fuentes, validar su evidencia y llamar `CheckpointSet.prepare()` y `CheckpointSet.commit_all()` antes de anunciar el registro de commits. Debe adaptar `verify_proof` a sus comprobaciones concretas y usar los HEAD del último registro como base. Este mecanismo no observa ni ejecuta scripts antiguos por sí solo.
+CheckpointSet.prepare() prepares all local commits. CheckpointSet.commit_all() commits and publishes them. A runner with a persistent journal can request local commits first and call publish_verified() after checking their receipts. Verify each commit on its named origin branch before announcing completion. The evidence records the branch, checkpoint commit and observed remote head. Resume partially completed pushes using the same IDs.

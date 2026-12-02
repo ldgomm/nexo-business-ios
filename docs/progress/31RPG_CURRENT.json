@@ -181,7 +181,19 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E372",
+    "checkpoint": "E373",
+    "customer_credit_preview": {
+      "limit_persisted": false,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 225,
+      "new_native": 4,
+      "new_server": 3,
+      "pilot_financial_writes": 0,
+      "server_cases": 116,
+      "staging_comparisons": 3,
+      "staging_customers_with_debt": 0,
+      "verified_at": "2026-12-02T22:29:52.703152+00:00"
+    },
     "customer_details": {
       "contact_history_and_sale_snapshots_verified_in_isolation": true,
       "editable_customer_compared_in_staging": true,
@@ -366,8 +378,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E371",
-    "previous_scope": "31RPG.E. Reviewed suspension and restoration of customer profiles in Admin, with organisation-scoped permission and separate audit receipts.",
+    "previous_checkpoint": "E372",
+    "previous_scope": "31RPG.E. Reviewed corrections to customer display names, primary contact details, billing address lines and notes, with scoped access, conflict detection and preserved sale history.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -408,7 +420,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Reviewed corrections to customer display names, primary contact details, billing address lines and notes, with scoped access, conflict detection and preserved sale history.",
+    "scope": "31RPG.E. Customer credit limit preview by currency from current receivables, with remote checkpoint verification in all three repositories.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -591,13 +603,21 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CUSTOMER_DETAILS_VERIFIED_COMMITTED",
-  "checkpoint": "E372",
+  "cause": "E_CUSTOMER_CREDIT_PREVIEW_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E373",
   "close_allowed": false,
-  "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
+  "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e372_validation_0875b3f4331f4f97bc1b609acbbb65d5.zip",
-  "evidence_sha256": "627f69704747715fd7f895df05f10f356d2da136790cc6538e47f164593c4089",
+  "evidence_archive": "nexo_e373_validation_b58fb09dbdc5498dab6a14c546389d44.zip",
+  "evidence_sha256": "281b49f17ae3ef003106791ba3797d178b36209da920ed3320d46facc6ea7aa9",
+  "git_publication": {
+    "author": "José Ruiz",
+    "committer": "José Ruiz",
+    "fast_forward": true,
+    "publisher_sha256": "c97118fe4d16e45f41ed6fac7f449c93f393a8c0ef6029ee870ad98eaa9ae509",
+    "remote": "origin",
+    "required": true
+  },
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -615,15 +635,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 221,
-    "admin_native_fresh": 221,
+    "admin_native": 225,
+    "admin_native_fresh": 225,
     "admin_native_reused": 0,
-    "http": 62,
-    "server_jvm": 113,
+    "http": 69,
+    "server_jvm": 116,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 113,
+    "server_jvm_fresh": 116,
     "server_jvm_reused": 0,
-    "swift_postgresql": 22
+    "swift_postgresql": 25
   },
-  "verified_at": "2026-12-02T22:07:28.631138+00:00"
+  "verified_at": "2026-12-02T22:29:52.703152+00:00"
 }

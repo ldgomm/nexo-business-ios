@@ -9,6 +9,7 @@ import stat
 import subprocess
 import tempfile
 import zipfile
+import nexo_publish_checkpoint as publication
 
 
 class CheckpointError(RuntimeError):
@@ -199,7 +200,26 @@ def checkpoint_docs(spec, repo, context):
         current['next_allowed_literal'] = 'E'
         policy['precedence'] = 'Explicit user authorization: local commits record each verified sub-block; acceptance and programme closure are separate gates.'
         note = note.replace('todo D', 'todo el literal activo')
-    return {'docs/progress/31RPG_CURRENT.json': encode(current),
+    extra = {}
+    if spec.get('git_publication'):
+        publication_policy = spec['git_publication']
+        current['commit_policy'] = 'Commit each validated change as José Ruiz and verify it on the configured remote branch.'
+        current['git_publication'] = publication_policy
+        policy.update(push=True,author=publication.AUTHOR,committer=publication.AUTHOR,approved_on='2026-12-02',
+                      commits='separate-repositories',precedence='Explicit author and push instructions from José Ruiz.',
+                      integration='Release executors commit each repository, then verify its checkpoint on origin.',
+                      recovery='Resume missing pushes with the same verified commit IDs.')
+        note = ('# Automatic progress commits and pushes\n\n'
+                'For each verified pass, record the scoped changes separately in Server, Business iOS and Admin iOS. '
+                'Use José Ruiz for the author and committer. Use the repository email configured for José Ruiz.\n\n'
+                'CheckpointSet.prepare() prepares all local commits. CheckpointSet.commit_all() commits and publishes them. '
+                'A runner with a persistent journal can request local commits first and call publish_verified() after checking their receipts. '
+                'Verify each commit on its named origin branch before announcing completion. '
+                'The evidence records the branch, checkpoint commit and observed remote head. Resume partially completed pushes using the same IDs.\n')
+        helper = Path(__file__).with_name('nexo_publish_checkpoint.py').read_bytes()
+        require(sha(helper)==publication_policy['publisher_sha256'],'PUBLICATION_HELPER_CHANGED')
+        extra['scripts/nexo_publish_checkpoint.py'] = helper
+    return {**extra,'docs/progress/31RPG_CURRENT.json': encode(current),
             'docs/progress/checkpoints/' + spec['checkpoint'] + '.json': encode(current),
             'docs/progress/AUTOMATIC_COMMITS.json': encode(policy),
             'docs/progress/README.md': note.encode()}
@@ -250,6 +270,7 @@ class CheckpointSet:
         require(branch == 'refs/heads/' + expected['branch'], 'REPOSITORY_BRANCH_CHANGED:' + label)
         remotes = {r['name']: normalized_remote(r['url']) for r in expected['remotes']}
         require(remotes and all(normalized_remote(git(root, 'remote', 'get-url', name)) == value for name, value in remotes.items()), 'REPOSITORY_REMOTE_MISMATCH:' + label)
+        publication.identity(root)
         git(root, 'var', 'GIT_AUTHOR_IDENT')
         git(root, 'var', 'GIT_COMMITTER_IDENT')
         require(not git(root, 'config', '--get', 'core.sparseCheckout', accepted=(0, 1)).lower() == 'true', 'SPARSE_CHECKOUT_REVIEW_REQUIRED:' + label)
@@ -380,7 +401,7 @@ class CheckpointSet:
                 atomic(p['state_path'], encode(dict(status='PREPARED', repository=label, checkpoint=self.spec['checkpoint'],
                                                    checkpoint_parent=p['before'], expected_tree=tree)))
                 # Normal git commit honors the configured identity, hooks and signing settings.
-                git(root, 'commit', '-F', str(msg), index=idx)
+                git(root, '-c', 'author.name='+publication.AUTHOR, '-c', 'committer.name='+publication.AUTHOR, 'commit', '-F', str(msg), index=idx)
                 commit = git(root, 'rev-parse', 'HEAD')
                 preliminary = dict(status='COMMITTED_INDEX_SYNC_PENDING', repository=label, before=p['before'], after=commit,
                                    tree=git(root, 'rev-parse', 'HEAD^{tree}'), expected_tree=tree, checkpoint_parent=p['before'],
@@ -402,11 +423,25 @@ class CheckpointSet:
         self.write('git/COMMITS.json', self.results)
         return record
 
-    def commit_all(self):
+    def commit_all(self, defer_publication=False):
         require(set(self.plans) == {'server', 'business', 'admin'}, 'ALL_REPOSITORIES_MUST_BE_PREPARED')
         try:
             for label in ['server', 'business', 'admin']:
                 self.commit_repo(label)
+            if not defer_publication:
+                publish_verified(self.roots,self.results,self.spec['checkpoint'],lambda rows:self.write('git/PUSHES.json',rows))
             return self.results
         finally:
             self.close()
+
+def publish_verified(roots, records, checkpoint, save):
+    receipts=publication.publish(roots,records,checkpoint,save)
+    for label,root in roots.items():
+        common=Path(git(root,'rev-parse','--git-common-dir'))
+        path=root/common/'nexo-pass-checkpoints'/(checkpoint+'.json')
+        entry=load(path)
+        require(entry['after']==receipts[label]['checkpoint_commit'],'PUBLISHED_RECEIPT_DIFFERS:'+label)
+        entry.update(pushed=True,publication=receipts[label])
+        atomic(path,encode(entry))
+        records[label]=entry
+    return receipts
