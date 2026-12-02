@@ -181,7 +181,25 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E371",
+    "checkpoint": "E372",
+    "customer_details": {
+      "contact_history_and_sale_snapshots_verified_in_isolation": true,
+      "editable_customer_compared_in_staging": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 221,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_detail_changes": 0,
+      "reviewed_edits_and_conflict_retries_verified_in_isolation": true,
+      "server_cases": 113,
+      "server_execution": "FRESH",
+      "staging_cases": [
+        "missing",
+        "sample_1",
+        "sample_2"
+      ],
+      "verified_at": "2026-12-02T22:07:28.631138+00:00"
+    },
     "customer_directory": {
       "manual": "PENDING_GROUPED_E_SESSION",
       "native_cases": 185,
@@ -348,8 +366,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E370",
-    "previous_scope": "31RPG.E. Reviewed whole-file reversal of registered customer imports, protected customer history and an auditable receipt in Admin.",
+    "previous_checkpoint": "E371",
+    "previous_scope": "31RPG.E. Reviewed suspension and restoration of customer profiles in Admin, with organisation-scoped permission and separate audit receipts.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -386,12 +404,11 @@
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
       "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
-      "Customer master details and contact maintenance",
       "Order and fulfilment policies and remaining procurement controls",
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Reviewed suspension and restoration of customer profiles in Admin, with organisation-scoped permission and separate audit receipts.",
+    "scope": "31RPG.E. Reviewed corrections to customer display names, primary contact details, billing address lines and notes, with scoped access, conflict detection and preserved sale history.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -574,13 +591,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CUSTOMER_STATUS_VERIFIED_COMMITTED",
-  "checkpoint": "E371",
+  "cause": "E_CUSTOMER_DETAILS_VERIFIED_COMMITTED",
+  "checkpoint": "E372",
   "close_allowed": false,
   "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
   "completed": 4,
-  "evidence_archive": "nexo_e371_validation_71ac208538704fc8a508f07fcbe73403.zip",
-  "evidence_sha256": "b3727fd86d99dd3647f2a274eae2773c59561bb768a1560c36e98144e7f7ac81",
+  "evidence_archive": "nexo_e372_validation_0875b3f4331f4f97bc1b609acbbb65d5.zip",
+  "evidence_sha256": "627f69704747715fd7f895df05f10f356d2da136790cc6538e47f164593c4089",
   "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
   "next_allowed_literal": "E",
   "programme": "31RPG",
@@ -590,7 +607,6 @@
     "External publication/moderation and remaining catalogue commands",
     "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
     "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
-    "Customer master details and contact maintenance",
     "Order and fulfilment policies and remaining procurement controls",
     "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
     "Grouped native manual acceptance and E closure"
@@ -599,15 +615,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 215,
-    "admin_native_fresh": 215,
+    "admin_native": 221,
+    "admin_native_fresh": 221,
     "admin_native_reused": 0,
-    "http": 53,
-    "server_jvm": 107,
+    "http": 62,
+    "server_jvm": 113,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 107,
+    "server_jvm_fresh": 113,
     "server_jvm_reused": 0,
-    "swift_postgresql": 19
+    "swift_postgresql": 22
   },
-  "verified_at": "2026-12-02T21:44:42.987687+00:00"
+  "verified_at": "2026-12-02T22:07:28.631138+00:00"
 }

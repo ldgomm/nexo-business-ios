@@ -1,0 +1,629 @@
+{
+  "D": {
+    "accepted": true,
+    "broader_owner_work_accepted": false,
+    "checkpoint": "D336",
+    "coverage_status": "CONFIG_CONTROL_RUNTIME_PASS",
+    "foundations": [
+      "F01",
+      "F02",
+      "F03",
+      "F04",
+      "F05",
+      "F06",
+      "F07",
+      "F08",
+      "F09",
+      "F10",
+      "F11"
+    ],
+    "historical_dispositions": [
+      {
+        "blocking_D": false,
+        "broader_work_accepted": null,
+        "disposition": "FIXED_D327",
+        "original": {
+          "code": "COMMITMENT_POLICY_OPEN_NOT_CANONICAL",
+          "historical_rows_rewritten": false,
+          "migration": "V202",
+          "status": "VERIFIED_FIXED_D327"
+        },
+        "owner": "31RPG.D",
+        "rationale": "Estados canónicos corregidos en V202; los recibos históricos no se reescriben."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "OUTSIDE_D_RETAINED",
+        "original": {
+          "code": "F03_DOMAIN_OWNER_OPERATIONS_PENDING",
+          "note": "Canonical resource owners retain execution; D327 verified their configuration states.",
+          "status": "OPEN"
+        },
+        "owner": "29RPG.X.C-H / 30RPG; configuración de dominio 31RPG.E-H",
+        "rationale": "Operar reservas y compromisos corresponde a sus propietarios. D acepta sus políticas; no certifica operaciones no probadas."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "SPLIT_RESOLVED_AND_RETAINED",
+        "original": {
+          "code": "F11_ADDITIONAL_DATA_CLASSES_AND_NATIVE_DISCOVERY_PENDING",
+          "note": "D328 implements controlled immutable copies of administration configuration snapshots, holds, restore and byte-verified export. Other data-class adapters and native discovery/manual acceptance remain open.",
+          "status": "OPEN"
+        },
+        "owner": "31RPG.E-I / 29RPG.X.B,L",
+        "rationale": "Descubrimiento agrupado validado D333-D335. Adaptadores para otras clases siguen sin aceptación en este cierre; D cubre configuración administrativa."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "SPLIT_RESOLVED_AND_RETAINED",
+        "original": {
+          "code": "F08_NATIVE_DISCOVERY_AND_ADDITIONAL_SOURCE_ADAPTERS_PENDING",
+          "note": "D329 controls policies, note edits and approved EvidenceVault reference links for administration configuration. Other source adapters, discovery/manual acceptance and actual binary upload/scanner execution are not claimed.",
+          "status": "OPEN"
+        },
+        "owner": "31RPG.E-I / EvidenceVault, 29RPG.X.B,L",
+        "rationale": "Navegación resuelta. Otras fuentes y carga/escaneo binario conservan su responsable; no se declaran implementados por D."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "SPLIT_RESOLVED_AND_RETAINED",
+        "original": {
+          "code": "F04_F05_ADDITIONAL_EXECUTION_AND_NATIVE_ACCEPTANCE_PENDING",
+          "note": "D330 validates bounded schedules, authorized due-task execution and consumer/replay for administration.configuration.integrity.v1. Autonomous dispatch, remaining F04 domain jobs, external consumer adapters and grouped native discovery/manual acceptance remain pending.",
+          "status": "OPEN"
+        },
+        "owner": "29RPG.X.B,L / 31RPG.E-I",
+        "rationale": "Navegación y ejecución acotada de configuración verificadas. Dispatch autónomo, otros jobs y consumidores externos siguen fuera de la aceptación D."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "SPLIT_RESOLVED_AND_RETAINED",
+        "original": {
+          "code": "F02_F07_F09_ASSIGNMENTS_ALLOCATOR_AND_NATIVE_ACCEPTANCE_PENDING",
+          "note": "D331 adds versioned packaging with product conversion, scoped sequence definitions, typed field definitions and tags. Value/tag assignments, canonical scoped-number allocation integration and grouped native discovery/manual acceptance are not claimed.",
+          "status": "OPEN"
+        },
+        "owner": "29RPG.X.C-J / 30RPG; gobierno de dominio 31RPG.E-H",
+        "rationale": "Definiciones y navegación aceptadas. Asignación de valores/etiquetas y uso del asignador por cada agregado requieren su evidencia de dominio."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "SPLIT_RESOLVED_AND_RETAINED",
+        "original": {
+          "code": "F06_OTHER_MASTER_ADAPTERS_AND_NATIVE_ACCEPTANCE_PENDING",
+          "note": "D332 adds reviewed unit-definition import through foundation.data_quality and foundation.quantity. Original UTF-8 bytes, exact row errors, explicit identical-unit alias linking, canonical provenance, atomic application, rejection and idempotent receipts are automated. Other master adapters and grouped native manual acceptance remain open.",
+          "status": "OPEN"
+        },
+        "owner": "31RPG.E; otros dominios F-H",
+        "rationale": "Importación revisada de unidades y navegación verificadas. Productos, clientes y proveedores están expresamente en E; los otros maestros permanecen en sus dominios."
+      },
+      {
+        "blocking_D": false,
+        "broader_work_accepted": false,
+        "disposition": "DELIVERED_D333_D335_WITH_OWNER_FOLLOWUP",
+        "original": {
+          "code": "GROUPED_FOUNDATION_HISTORY_AND_NAVIGATION",
+          "note": "D333 adds grouped entry points for all eleven foundations and paginated immutable configuration metadata. Canonical owner-specific resource selectors and grouped native manual acceptance remain pending. The new history does not expose payloads, replace owner modules or reactivate old versions.",
+          "status": "DELIVERED_AUTOMATED_VALIDATION_PENDING_ON_MAC"
+        },
+        "owner": "31RPG.D; selectores de dominio 31RPG.E-H",
+        "rationale": "Once entradas y consultas de historial verificadas, aceptación humana agrupada registrada. Selectores específicos de recursos se conservan como mejora de sus superficies propietarias."
+      }
+    ],
+    "historical_open_items": [
+      {
+        "code": "COMMITMENT_POLICY_OPEN_NOT_CANONICAL",
+        "historical_rows_rewritten": false,
+        "migration": "V202",
+        "status": "VERIFIED_FIXED_D327"
+      },
+      {
+        "code": "F03_DOMAIN_OWNER_OPERATIONS_PENDING",
+        "note": "Canonical resource owners retain execution; D327 verified their configuration states.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F11_ADDITIONAL_DATA_CLASSES_AND_NATIVE_DISCOVERY_PENDING",
+        "note": "D328 implements controlled immutable copies of administration configuration snapshots, holds, restore and byte-verified export. Other data-class adapters and native discovery/manual acceptance remain open.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F08_NATIVE_DISCOVERY_AND_ADDITIONAL_SOURCE_ADAPTERS_PENDING",
+        "note": "D329 controls policies, note edits and approved EvidenceVault reference links for administration configuration. Other source adapters, discovery/manual acceptance and actual binary upload/scanner execution are not claimed.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F04_F05_ADDITIONAL_EXECUTION_AND_NATIVE_ACCEPTANCE_PENDING",
+        "note": "D330 validates bounded schedules, authorized due-task execution and consumer/replay for administration.configuration.integrity.v1. Autonomous dispatch, remaining F04 domain jobs, external consumer adapters and grouped native discovery/manual acceptance remain pending.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F02_F07_F09_ASSIGNMENTS_ALLOCATOR_AND_NATIVE_ACCEPTANCE_PENDING",
+        "note": "D331 adds versioned packaging with product conversion, scoped sequence definitions, typed field definitions and tags. Value/tag assignments, canonical scoped-number allocation integration and grouped native discovery/manual acceptance are not claimed.",
+        "status": "OPEN"
+      },
+      {
+        "code": "F06_OTHER_MASTER_ADAPTERS_AND_NATIVE_ACCEPTANCE_PENDING",
+        "note": "D332 adds reviewed unit-definition import through foundation.data_quality and foundation.quantity. Original UTF-8 bytes, exact row errors, explicit identical-unit alias linking, canonical provenance, atomic application, rejection and idempotent receipts are automated. Other master adapters and grouped native manual acceptance remain open.",
+        "status": "OPEN"
+      },
+      {
+        "code": "GROUPED_FOUNDATION_HISTORY_AND_NAVIGATION",
+        "note": "D333 adds grouped entry points for all eleven foundations and paginated immutable configuration metadata. Canonical owner-specific resource selectors and grouped native manual acceptance remain pending. The new history does not expose payloads, replace owner modules or reactivate old versions.",
+        "status": "DELIVERED_AUTOMATED_VALIDATION_PENDING_ON_MAC"
+      }
+    ],
+    "identifier": "D",
+    "manual_acceptance": "PASS_USER_ATTESTED",
+    "manual_scope": [
+      "Eleven group navigation",
+      "Unit cancel and confirm",
+      "Unit history",
+      "Reviewed unit import and export"
+    ],
+    "manual_session": "D334",
+    "manual_verification": "D335",
+    "next_allowed_literal": "E",
+    "open_D_blockers": [],
+    "operations": 38,
+    "programme_closed": false,
+    "scope": "F01-F11 administration configuration and bounded controls, as defined in 31RPG section 16",
+    "status": "LITERAL_ACCEPTED"
+  },
+  "E": {
+    "accepted": false,
+    "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
+    "admin_minimum_ios": "27.0",
+    "automated_subblock": "PASS",
+    "checkpoint": "E372",
+    "customer_details": {
+      "contact_history_and_sale_snapshots_verified_in_isolation": true,
+      "editable_customer_compared_in_staging": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 221,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_detail_changes": 0,
+      "reviewed_edits_and_conflict_retries_verified_in_isolation": true,
+      "server_cases": 113,
+      "server_execution": "FRESH",
+      "staging_cases": [
+        "missing",
+        "sample_1",
+        "sample_2"
+      ],
+      "verified_at": "2026-12-02T22:07:28.631138+00:00"
+    },
+    "customer_directory": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 185,
+      "new_native": 9,
+      "new_server": 5,
+      "pilot_customer_writes": 0,
+      "server_cases": 78,
+      "server_execution": "FRESH",
+      "staging_access": "ALLOWED",
+      "staging_comparisons": [
+        "active",
+        "blocked",
+        "first",
+        "inactive",
+        "known_reference",
+        "literal_search",
+        "next"
+      ],
+      "verified_at": "2026-12-01T23:05:47.118682+00:00"
+    },
+    "customer_import_registration": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 205,
+      "new_native": 6,
+      "new_server": 7,
+      "original_source_and_provenance_verified_in_isolation": true,
+      "pilot_registrations": 0,
+      "server_cases": 97,
+      "server_execution": "FRESH",
+      "staging_access": "ALLOWED",
+      "staging_previews": [
+        "clear",
+        "duplicates",
+        "existing_name",
+        "wrong_columns"
+      ],
+      "transactional_retry_verified_in_isolation": true,
+      "verified_at": "2026-12-02T02:13:09.226496+00:00"
+    },
+    "customer_import_reversal": {
+      "audited_atomic_reversal_verified_in_isolation": true,
+      "history_and_retry_verified_in_isolation": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 210,
+      "new_native": 5,
+      "new_server": 5,
+      "pilot_reversals": 0,
+      "server_cases": 102,
+      "server_execution": "FRESH",
+      "staging_receipts": [
+        "missing"
+      ],
+      "verified_at": "2026-12-02T21:23:47.502834+00:00"
+    },
+    "customer_match_review": {
+      "isolated_keep_separate_replay": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 193,
+      "new_native": 8,
+      "new_server": 6,
+      "pilot_customer_writes": 0,
+      "pilot_decision_writes": 0,
+      "server_cases": 84,
+      "server_execution": "FRESH",
+      "staging_access": "ALLOWED",
+      "staging_comparisons": [
+        "subject_1",
+        "subject_2"
+      ],
+      "staging_decision_permission": true,
+      "staging_subjects": 2,
+      "verified_at": "2026-12-01T23:30:49.216274+00:00"
+    },
+    "customer_merge": {
+      "immutable_provenance_verified_in_isolation": true,
+      "lineage_comparisons": [
+        "customer_1",
+        "customer_2"
+      ],
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 199,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_customer_writes": 0,
+      "pilot_merges": 0,
+      "server_cases": 90,
+      "server_execution": "FRESH",
+      "staging_access": "ALLOWED",
+      "staging_merge_permission": true,
+      "staging_subjects": 2,
+      "verified_at": "2026-12-01T23:51:39.547074+00:00"
+    },
+    "customer_status": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 215,
+      "new_native": 5,
+      "new_server": 5,
+      "pilot_status_changes": 0,
+      "protected_customers_verified_in_isolation": true,
+      "server_cases": 107,
+      "server_execution": "FRESH",
+      "staging_cases": [
+        "missing",
+        "sample_1",
+        "sample_2"
+      ],
+      "suspension_restore_audit_and_retry_verified_in_isolation": true,
+      "verified_at": "2026-12-02T21:44:42.987687+00:00"
+    },
+    "identifier": "E",
+    "inventory_adjustment_retry": {
+      "isolated_postgresql": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 48,
+      "new_regressions": 8,
+      "posted_movements": 1,
+      "posts": 2,
+      "restored_after_reopening": true,
+      "verified_at": "2026-11-30T21:59:39.412306+00:00"
+    },
+    "inventory_context": {
+      "ios": "27.0",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "model": "iPhone 17 Pro Max",
+      "native_cases": 18,
+      "regressions": 8,
+      "verified_at": "2026-11-30T03:01:30.761261+00:00"
+    },
+    "inventory_pagination": {
+      "ios": "27.0",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "model": "iPhone 17 Pro Max",
+      "native_cases": 35,
+      "pilot_requests": 2,
+      "pilot_rows": 1,
+      "regressions": 8,
+      "verified_at": "2026-11-30T20:57:22.772475+00:00"
+    },
+    "inventory_pilot": {
+      "activity": "act_staging_restaurant",
+      "balances": 1,
+      "branch": "br_staging_matriz",
+      "database": "nexo_staging",
+      "deployed": true,
+      "flyway": 217,
+      "live_requests": 10,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "movements": 9,
+      "source_commit": "86c02a467d0e6e5320f2039736a93a8915ed0e42",
+      "swift_requests": 4,
+      "verified_at": "2026-11-30T20:25:28.868497+00:00"
+    },
+    "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
+    "order_delivery_review": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 150,
+      "new_native": 11,
+      "orders_requiring_review": 0,
+      "orders_reviewed": 3,
+      "pilot_orders": 3,
+      "pilot_writes": 0,
+      "server_cases": 61,
+      "server_execution": "REUSED_E361",
+      "verified_at": "2026-12-01T17:19:38.054283+00:00",
+      "visible_receipts": 3
+    },
+    "previous_checkpoint": "E371",
+    "previous_scope": "31RPG.E. Reviewed suspension and restoration of customer profiles in Admin, with organisation-scoped permission and separate audit receipts.",
+    "purchase_order_receiving": {
+      "accepted_excess_per_linked_line": "0",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 106,
+      "new_native": 5,
+      "new_server": 4,
+      "pilot_confirmations": 0,
+      "pilot_deployed": true,
+      "pilot_list_http": 200,
+      "pilot_partial": 0,
+      "pilot_sample_orders": 3,
+      "positive_receipts": "ISOLATED_POSTGRESQL",
+      "server_cases": 56,
+      "staging_requests": 28,
+      "verified_at": "2026-12-01T01:46:35.644925+00:00"
+    },
+    "purchase_receipt_trace": {
+      "existing_receipt_cases": 27,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 139,
+      "new_native": 6,
+      "new_server": 5,
+      "pilot_deployed": true,
+      "pilot_effects_http": 200,
+      "pilot_receipts": 3,
+      "pilot_reconciled_movements": 1,
+      "pilot_writes": 0,
+      "positive_posting": "ISOLATED_POSTGRESQL",
+      "server_cases": 61,
+      "staging_requests": 37,
+      "verified_at": "2026-12-01T04:32:15.971155+00:00"
+    },
+    "remaining": [
+      "External publication/moderation and remaining catalogue commands",
+      "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
+      "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
+      "Order and fulfilment policies and remaining procurement controls",
+      "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
+      "Grouped native manual acceptance and E closure"
+    ],
+    "scope": "31RPG.E. Reviewed corrections to customer display names, primary contact details, billing address lines and notes, with scoped access, conflict detection and preserved sale history.",
+    "status": "IN_PROGRESS",
+    "stock_context_filters": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "pilot_deployed": false,
+      "regressions": 9,
+      "server_cases": 33,
+      "verified_at": "2026-11-30T03:21:23.610341+00:00"
+    },
+    "supplier_directory": {
+      "detail_status": 200,
+      "filtered": 3,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "name_matches": 1,
+      "native_cases": 86,
+      "new_native": 5,
+      "new_server": 5,
+      "pilot_deployed": true,
+      "sample": "con_proveedores",
+      "server_cases": 32,
+      "staging_requests": 7,
+      "suppliers": 3,
+      "verified_at": "2026-11-30T23:39:59.743779+00:00"
+    },
+    "supplier_import_preview": {
+      "checked_rows": 5,
+      "directory_previews": 2,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 164,
+      "new_native": 14,
+      "redacted_export": true,
+      "registration_or_merge_commands": 0,
+      "rows_to_review": 4,
+      "server_cases": 61,
+      "server_execution": "REUSED_E361",
+      "verified_at": "2026-12-01T21:41:59.141974+00:00",
+      "verified_source_lines": true
+    },
+    "supplier_import_registration": {
+      "directory_previews": 2,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 170,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_supplier_writes": 0,
+      "rejected_create_requests": 2,
+      "server_cases": 67,
+      "server_execution": "FRESH",
+      "source_receipts_verified_in_isolated_database": true,
+      "staging_rows": 5,
+      "verified_at": "2026-12-01T22:11:11.011989+00:00"
+    },
+    "supplier_import_reversal": {
+      "isolated_reversal_and_replay": true,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 176,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_supplier_writes": 0,
+      "reversal_staging_requests": 3,
+      "server_cases": 73,
+      "server_execution": "FRESH",
+      "staging_source_state": null,
+      "verified_at": "2026-12-01T22:31:49.416187+00:00"
+    },
+    "supplier_payment_terms": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 101,
+      "new_native": 5,
+      "new_server": 5,
+      "pilot_authorized": true,
+      "pilot_confirmations": 0,
+      "pilot_deployed": true,
+      "pilot_preview_http": 200,
+      "positive_write": "ISOLATED_POSTGRESQL",
+      "prior_purchase_orders_and_payable_preserved": true,
+      "server_cases": 52,
+      "staging_requests": 22,
+      "verified_at": "2026-12-01T01:06:41.677857+00:00"
+    },
+    "supplier_registration": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "master_data_preserved": true,
+      "native_cases": 91,
+      "new_native": 5,
+      "new_server": 9,
+      "pilot_deployed": true,
+      "positive_write": "ISOLATED_POSTGRESQL",
+      "preview_identity": false,
+      "preview_name": true,
+      "server_cases": 41,
+      "staging_requests": 12,
+      "suppliers": 3,
+      "verified_at": "2026-12-01T00:12:03.746334+00:00"
+    },
+    "supplier_status": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 96,
+      "new_native": 5,
+      "new_server": 6,
+      "pilot_authorized": true,
+      "pilot_confirmations": 0,
+      "pilot_deployed": true,
+      "pilot_preview_http": 200,
+      "positive_write": "ISOLATED_POSTGRESQL",
+      "purchase_order_history_preserved": true,
+      "server_cases": 47,
+      "staging_requests": 17,
+      "verified_at": "2026-12-01T00:44:25.332993+00:00"
+    },
+    "warehouse_adjustment": {
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 40,
+      "pilot_deployed": true,
+      "postgres_http_cases": 5,
+      "server_cases": 13,
+      "staging_requests": 5,
+      "verified_at": "2026-11-30T21:32:24.375100+00:00"
+    },
+    "warehouse_directory": {
+      "active_pilot_warehouses": 1,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 54,
+      "new_native": 6,
+      "new_server": 6,
+      "pilot_deployed": true,
+      "server_cases": 19,
+      "staging_requests": 3,
+      "verified_at": "2026-11-30T22:35:40.700454+00:00"
+    },
+    "warehouse_integrity": {
+      "checked_at": "2026-11-30T02:43:44.197939+00:00",
+      "counts": {
+        "activeWarehouses": 1,
+        "balances": 1,
+        "branches": 1,
+        "movements": 9,
+        "warehouses": 1
+      },
+      "database": "nexo_staging",
+      "findings": 0,
+      "organization": "org_altos_del_murco_staging",
+      "read_only": true,
+      "reference_branch": "br_staging_matriz",
+      "reference_branch_matches": 1,
+      "reference_branch_warehouses": 1,
+      "synthetic_control_queries": 3
+    },
+    "warehouse_lots": {
+      "dated_lots": 0,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 59,
+      "new_native": 5,
+      "new_server": 4,
+      "pilot_deployed": true,
+      "pilot_lots": 0,
+      "sample": "saldo",
+      "server_cases": 23,
+      "staging_requests": 3,
+      "verified_at": "2026-11-30T23:00:00.818632+00:00"
+    },
+    "warehouse_tracked_units": {
+      "lot_sample": "sin_lote",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 65,
+      "new_native": 6,
+      "new_server": 4,
+      "pilot_deployed": true,
+      "sample": "saldo",
+      "server_cases": 27,
+      "staging_requests": 4,
+      "units": 0,
+      "units_in_sample_lot": 0,
+      "verified_at": "2026-11-30T23:17:00.161778+00:00"
+    }
+  },
+  "accepted": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "active_context_captured_without_prior_content_hash": {},
+  "cause": "E_CUSTOMER_DETAILS_VERIFIED_COMMITTED",
+  "checkpoint": "E372",
+  "close_allowed": false,
+  "commit_policy": "one-local-commit-per-changed-repository-after-verified-pass",
+  "completed": 4,
+  "evidence_archive": "nexo_e372_validation_0875b3f4331f4f97bc1b609acbbb65d5.zip",
+  "evidence_sha256": "627f69704747715fd7f895df05f10f356d2da136790cc6538e47f164593c4089",
+  "git_record": "This record belongs to its containing Git commit. Cross-repository commit IDs are in the checkpoint evidence and local executor state.",
+  "next_allowed_literal": "E",
+  "programme": "31RPG",
+  "programme_status": "OPEN",
+  "remaining_d": "D336 configuration/control acceptance preserved; broader owner work remains in its ledger.",
+  "remaining_e": [
+    "External publication/moderation and remaining catalogue commands",
+    "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
+    "Warehouse and location administration, branch permission enforcement and lots/serials where supported",
+    "Order and fulfilment policies and remaining procurement controls",
+    "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
+    "Grouped native manual acceptance and E closure"
+  ],
+  "repository": "business",
+  "schema_version": 1,
+  "total": 11,
+  "validation": {
+    "admin_native": 221,
+    "admin_native_fresh": 221,
+    "admin_native_reused": 0,
+    "http": 62,
+    "server_jvm": 113,
+    "server_jvm_execution": "FRESH",
+    "server_jvm_fresh": 113,
+    "server_jvm_reused": 0,
+    "swift_postgresql": 22
+  },
+  "verified_at": "2026-12-02T22:07:28.631138+00:00"
+}
