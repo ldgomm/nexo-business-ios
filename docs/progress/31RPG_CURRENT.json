@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E375",
+    "checkpoint": "E376",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -320,6 +320,22 @@
       "staging_configured": 0,
       "verified_at": "2026-12-02T23:21:35.272131+00:00"
     },
+    "customer_order_credit_limit_history": {
+      "currency_scope": "ORDER_CURRENCY",
+      "decision_source": "RECORDED_REVISION_ID",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 239,
+      "new_native": 5,
+      "new_server": 3,
+      "pilot_financial_writes": 0,
+      "pilot_policy_writes": 0,
+      "server_cases": 127,
+      "staging_decisions_with_revision": 0,
+      "staging_pages": 3,
+      "staging_revisions": 0,
+      "staging_withdrawals": 0,
+      "verified_at": "2026-12-02T23:44:19.300609+00:00"
+    },
     "customer_status": {
       "manual": "PENDING_GROUPED_E_SESSION",
       "native_cases": 215,
@@ -406,8 +422,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E374",
-    "previous_scope": "31RPG.E. Customer order credit decision history, with recorded limit and exposure, cursor pagination and verified remote commits.",
+    "previous_checkpoint": "E375",
+    "previous_scope": "31RPG.E. Reviewed customer credit limits by currency for formal order approvals, with verified remote commits.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -448,7 +464,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Reviewed customer credit limits by currency for formal order approvals, with verified remote commits.",
+    "scope": "31RPG.E. Customer credit limit change history by currency and the original policy revision on formal order decisions.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -631,13 +647,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CUSTOMER_ORDER_CREDIT_LIMIT_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E375",
+  "cause": "E_CUSTOMER_ORDER_CREDIT_LIMIT_HISTORY_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E376",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e375_validation_5d7dd7d63a8f42db8e1338921a8eb207.zip",
-  "evidence_sha256": "ecb5e6749de03049a008bca45277f5d71e10b16c1449e0112858e62fe2cac3c8",
+  "evidence_archive": "nexo_e376_validation_6b076fd8a94b41b2872ba01412541ecb.zip",
+  "evidence_sha256": "dbd074a92f45a5349d448fb317cff21a064d37511186864bfa9e41b9d19673bc",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -663,15 +679,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 234,
-    "admin_native_fresh": 234,
+    "admin_native": 239,
+    "admin_native_fresh": 239,
     "admin_native_reused": 0,
-    "http": 86,
-    "server_jvm": 124,
+    "http": 93,
+    "server_jvm": 127,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 124,
+    "server_jvm_fresh": 127,
     "server_jvm_reused": 0,
-    "swift_postgresql": 31
+    "swift_postgresql": 34
   },
-  "verified_at": "2026-12-02T23:21:35.272131+00:00"
+  "verified_at": "2026-12-02T23:44:19.300609+00:00"
 }
