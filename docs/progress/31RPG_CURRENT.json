@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E379",
+    "checkpoint": "E380",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -461,8 +461,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E378",
-    "previous_scope": "31RPG.E. Payment terms change history for the customer and recorded terms on direct, converted and imported orders.",
+    "previous_checkpoint": "E379",
+    "previous_scope": "31RPG.E. Warehouse registration with branch review, explicit confirmation and a durable receipt. New warehouses start active, non-default and empty.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -503,7 +503,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Warehouse registration with branch review, explicit confirmation and a durable receipt. New warehouses start active, non-default and empty.",
+    "scope": "31RPG.E. Reviewed default warehouse selection by branch with versioned confirmation and an audit receipt. Product policies and stock retain their assigned warehouses.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -622,6 +622,24 @@
       "staging_requests": 5,
       "verified_at": "2026-11-30T21:32:24.375100+00:00"
     },
+    "warehouse_branch_default": {
+      "approval": "SET_BRANCH_DEFAULT",
+      "customer_import_regression": 1,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 259,
+      "new_native": 5,
+      "new_warehouse_server": 5,
+      "pilot_default_changes": 0,
+      "product_warehouse_policies_changed": 0,
+      "receipt": "AUDITED_IDEMPOTENT",
+      "scope": "BRANCH",
+      "server_cases": 147,
+      "staging_comparisons": 3,
+      "staging_states": [
+        "FIRST"
+      ],
+      "verified_at": "2026-12-03T14:06:43.406628+00:00"
+    },
     "warehouse_directory": {
       "active_pilot_warehouses": 1,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -703,13 +721,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_WAREHOUSE_REGISTRATION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E379",
+  "cause": "E_WAREHOUSE_BRANCH_DEFAULT_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E380",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e379_validation_e00753268710433081b64c0eb801031b.zip",
-  "evidence_sha256": "93cb912979c1dac09cd2c9f182e985df8c9e3bdd651cd703266d472d192a449a",
+  "evidence_archive": "nexo_e380_validation_bb9c4602ec8b47fd865d8c33656ec574.zip",
+  "evidence_sha256": "c32b4b339ca85c0a10c98b19545d84b2ebcbb4e02611f2d914a84877d81895b6",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -735,15 +753,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 254,
-    "admin_native_fresh": 254,
+    "admin_native": 259,
+    "admin_native_fresh": 259,
     "admin_native_reused": 0,
-    "http": 119,
-    "server_jvm": 141,
+    "http": 126,
+    "server_jvm": 147,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 141,
+    "server_jvm_fresh": 147,
     "server_jvm_reused": 0,
-    "swift_postgresql": 46
+    "swift_postgresql": 49
   },
-  "verified_at": "2026-12-03T02:21:34.372136+00:00"
+  "verified_at": "2026-12-03T14:06:43.406628+00:00"
 }
