@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E383",
+    "checkpoint": "E384",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -461,8 +461,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E382",
-    "previous_scope": "31RPG.E. Show active warehouse and location assignment counts for each logistics operation in the selected Admin branch.",
+    "previous_checkpoint": "E383",
+    "previous_scope": "31RPG.E. Review and confirm physical aisle and bin metadata on the canonical warehouse resource in the selected branch.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -503,7 +503,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review and confirm physical aisle and bin metadata on the canonical warehouse resource in the selected branch.",
+    "scope": "31RPG.E. Allow read-only warehouse location lookup for an authenticated user with branch inventory access and an active whole-warehouse handling assignment.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -621,6 +621,38 @@
       "server_cases": 13,
       "staging_requests": 5,
       "verified_at": "2026-11-30T21:32:24.375100+00:00"
+    },
+    "warehouse_assigned_location": {
+      "actor": "AUTHENTICATED_USER",
+      "finance_only_grant_sufficient": false,
+      "full_access_bypasses_personal_assignment": false,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 286,
+      "new_native": 6,
+      "operations": [
+        "RECEIVE",
+        "PUT_AWAY",
+        "PICK",
+        "PACK",
+        "DISPATCH",
+        "DELIVER",
+        "RETURN"
+      ],
+      "permission": "business.inventory.view",
+      "pilot_grant_writes": 0,
+      "pilot_location_writes": 0,
+      "read_only": true,
+      "scope": "WHOLE_WAREHOUSE_WITH_BRANCH_INVENTORY_READ",
+      "server_cases": 164,
+      "source": "logistics.warehouse_operational_access",
+      "specific_location_grant_sufficient": false,
+      "staging_comparisons": 3,
+      "staging_denied": 1,
+      "staging_permitted": 0,
+      "staging_warehouses": 1,
+      "uses_existing_admin_editor": true,
+      "validity": "INCLUSIVE_START_EXCLUSIVE_END",
+      "verified_at": "2026-12-03T22:52:53.293064+00:00"
     },
     "warehouse_branch_default": {
       "approval": "SET_BRANCH_DEFAULT",
@@ -816,13 +848,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_WAREHOUSE_PHYSICAL_LOCATION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E383",
+  "cause": "E_WAREHOUSE_ASSIGNED_LOCATION_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E384",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e383_validation_c8471e29adda469f8227f659311e083b.zip",
-  "evidence_sha256": "15161443e4c32fa18e4b6201f16080409c6891782c74aaed3a8ae0d0c542b191",
+  "evidence_archive": "nexo_e384_validation_bc4e043238fa4460a218ba3fb52f68eb.zip",
+  "evidence_sha256": "be439d4b99d6b76768548ce6e4e9b39796713610a8bce21a52a18f1bcf7e1d03",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -848,15 +880,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 280,
-    "admin_native_fresh": 280,
+    "admin_native": 286,
+    "admin_native_fresh": 286,
     "admin_native_reused": 0,
-    "http": 146,
-    "server_jvm": 158,
+    "http": 158,
+    "server_jvm": 164,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 158,
+    "server_jvm_fresh": 164,
     "server_jvm_reused": 0,
-    "swift_postgresql": 58
+    "swift_postgresql": 61
   },
-  "verified_at": "2026-12-03T22:28:22.577083+00:00"
+  "verified_at": "2026-12-03T22:52:53.293064+00:00"
 }
