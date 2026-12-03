@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E382",
+    "checkpoint": "E383",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -461,8 +461,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E381",
-    "previous_scope": "31RPG.E. Recover an explicitly confirmed warehouse registration or branch default after application termination using the original reviewed request and key.",
+    "previous_checkpoint": "E382",
+    "previous_scope": "31RPG.E. Show active warehouse and location assignment counts for each logistics operation in the selected Admin branch.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -503,7 +503,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Show active warehouse and location assignment counts for each logistics operation in the selected Admin branch.",
+    "scope": "31RPG.E. Review and confirm physical aisle and bin metadata on the canonical warehouse resource in the selected branch.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -751,6 +751,32 @@
       "valid_at": "SERVER_UTC_INCLUSIVE_FROM_EXCLUSIVE_TO",
       "verified_at": "2026-12-03T21:53:47.689192+00:00"
     },
+    "warehouse_physical_location": {
+      "approval": "SET_PHYSICAL_LOCATION",
+      "audit_action": "INVENTORY.WAREHOUSE.PHYSICAL_LOCATION_CHANGED",
+      "fields": [
+        "aisle",
+        "bin"
+      ],
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 280,
+      "new_native": 6,
+      "owner": "INVENTORY_WAREHOUSE",
+      "pilot_location_writes": 0,
+      "process_interruptions": [
+        "physicalLocation/after_apply",
+        "physicalLocation/before_apply"
+      ],
+      "recovers_original_confirmation": true,
+      "resource_type": "WAREHOUSE_LOCATION",
+      "server_cases": 158,
+      "source": "enterprise.resource_registry",
+      "staging_comparisons": 6,
+      "staging_warehouses": 1,
+      "stale_review_conflict": true,
+      "stock_writes": 0,
+      "verified_at": "2026-12-03T22:28:22.577083+00:00"
+    },
     "warehouse_registration": {
       "approval": "REGISTER_WAREHOUSE",
       "initial_status": "ACTIVE",
@@ -790,13 +816,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_WAREHOUSE_OPERATIONAL_ACCESS_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E382",
+  "cause": "E_WAREHOUSE_PHYSICAL_LOCATION_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E383",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e382_validation_c348ff04b5fe429db4166174024365b4.zip",
-  "evidence_sha256": "0e45758f98a02042d4dbcb76ccb267d1f3f22a134fd6d172adc448db9be4548b",
+  "evidence_archive": "nexo_e383_validation_c8471e29adda469f8227f659311e083b.zip",
+  "evidence_sha256": "15161443e4c32fa18e4b6201f16080409c6891782c74aaed3a8ae0d0c542b191",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -822,15 +848,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 274,
-    "admin_native_fresh": 274,
+    "admin_native": 280,
+    "admin_native_fresh": 280,
     "admin_native_reused": 0,
-    "http": 134,
-    "server_jvm": 152,
+    "http": 146,
+    "server_jvm": 158,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 152,
+    "server_jvm_fresh": 158,
     "server_jvm_reused": 0,
-    "swift_postgresql": 52
+    "swift_postgresql": 58
   },
-  "verified_at": "2026-12-03T21:53:47.689192+00:00"
+  "verified_at": "2026-12-03T22:28:22.577083+00:00"
 }
