@@ -181,7 +181,7 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
-    "checkpoint": "E386",
+    "checkpoint": "E387",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -461,8 +461,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E385",
-    "previous_scope": "31RPG.E. List the active warehouses assigned to the current user in the selected branch and recheck the assignment when opening a location.",
+    "previous_checkpoint": "E386",
+    "previous_scope": "31RPG.E. Grant or withdraw one whole-warehouse handling permission for another organization member after explicit, audited review.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -503,7 +503,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Grant or withdraw one whole-warehouse handling permission for another organization member after explicit, audited review.",
+    "scope": "31RPG.E. Report registered lot and serial capabilities by organization and actual traceability records by warehouse. Compare the existing authenticated lot and tracked-unit pages with PostgreSQL.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -884,6 +884,68 @@
       "staging_reserved_compared": true,
       "verified_at": "2026-12-03T02:21:34.372136+00:00"
     },
+    "warehouse_traceability_matrix": {
+      "acceptance": "SUPPORT_REPORT_AND_READ_PATHS",
+      "configuration_change_verified": false,
+      "controls": [
+        "organization_and_branch",
+        "empty_and_closed_warehouses",
+        "distinct_lots",
+        "serials_separate_from_other_types",
+        "latest_version_and_exclusive_end",
+        "future_and_superseded",
+        "no_definition_and_empty_branch",
+        "inactive_ancestry",
+        "foreign_context"
+      ],
+      "definition_scope": "ORGANIZATION",
+      "definition_source": "foundation.capability_descriptors",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "matrix": {
+        "branch": "br_staging_matriz",
+        "capabilities": {
+          "inventory.lots_light": {
+            "definition": "NO_DEFINITION",
+            "status": null,
+            "version": null
+          },
+          "inventory.serials": {
+            "definition": "NO_DEFINITION",
+            "status": null,
+            "version": null
+          }
+        },
+        "organization": "org_altos_del_murco_staging",
+        "warehouses": [
+          {
+            "other_identified_units": 0,
+            "registered_lots": 0,
+            "serials": 0,
+            "warehouse": "nexo-procurement-runtime-acceptance"
+          }
+        ]
+      },
+      "source": "scripts/support/warehouse_traceability_matrix.sql",
+      "staging_pages": {
+        "lots": {
+          "db_sha256": "bb5bb1b3a77487eecdeb0af136abad36d6d9d84ba2480015de68f2e21a70372a",
+          "has_next": false,
+          "http": 200,
+          "http_sha256": "bb5bb1b3a77487eecdeb0af136abad36d6d9d84ba2480015de68f2e21a70372a",
+          "rows": 0
+        },
+        "units": {
+          "db_sha256": "bb5bb1b3a77487eecdeb0af136abad36d6d9d84ba2480015de68f2e21a70372a",
+          "has_next": false,
+          "http": 200,
+          "http_sha256": "bb5bb1b3a77487eecdeb0af136abad36d6d9d84ba2480015de68f2e21a70372a",
+          "rows": 0
+        }
+      },
+      "staging_sample": "BALANCE",
+      "stock_scope": "BRANCH_AND_WAREHOUSE",
+      "verified_at": "2026-12-04T14:51:24.366222+00:00"
+    },
     "warehouse_tracked_units": {
       "lot_sample": "sin_lote",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -906,13 +968,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_WAREHOUSE_HANDLING_ASSIGNMENTS_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E386",
+  "cause": "E_WAREHOUSE_TRACEABILITY_MATRIX_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E387",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e386_validation_984efe8bc91347578944b94f8fc278db.zip",
-  "evidence_sha256": "bc85c429a7b979bbe0826e4e6e1282c11d2b12f22a6f4db0d196a41d8afaeacb",
+  "evidence_archive": "nexo_e387_validation_c5e9ee15819d4c548c39745539d44ce5.zip",
+  "evidence_sha256": "0994947b6c7a8b81677df83db223815de508ab6e3cbe51b15d762a0eb5e049bb",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -939,14 +1001,14 @@
   "total": 11,
   "validation": {
     "admin_native": 298,
-    "admin_native_fresh": 298,
-    "admin_native_reused": 0,
-    "http": 184,
+    "admin_native_fresh": 0,
+    "admin_native_reused": 298,
+    "http": 4,
     "server_jvm": 176,
-    "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 176,
-    "server_jvm_reused": 0,
-    "swift_postgresql": 71
+    "server_jvm_execution": "REUSED_E386",
+    "server_jvm_fresh": 0,
+    "server_jvm_reused": 176,
+    "swift_postgresql": 0
   },
-  "verified_at": "2026-12-04T01:25:00.823858+00:00"
+  "verified_at": "2026-12-04T14:51:24.366222+00:00"
 }
