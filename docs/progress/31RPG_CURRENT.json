@@ -659,6 +659,78 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T19:52:05.335432+00:00"
     },
+    "catalog_quantity_dependencies": {
+      "active_catalog_units": 1,
+      "audit": "NO_CHANGES",
+      "authority": "CATALOG_INVENTORY_AND_F02",
+      "automatic_conversion": false,
+      "base_currency": "USD",
+      "business_cases": 277,
+      "checkpoint": "E403",
+      "history": "PRESERVED",
+      "inventory_approval": "F01_INVENTORY_ADJUSTMENT",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 332,
+      "new_native": 6,
+      "new_server": 6,
+      "permissions": [
+        "catalog.local.view",
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "scope": "ORGANIZATION",
+      "server_cases": 397,
+      "staging_checks": {
+        "access": true,
+        "active_products": 16,
+        "cases": {
+          "anonymous": 401,
+          "comparison_0": 200,
+          "comparison_1": 200,
+          "comparison_10": 200,
+          "comparison_11": 200,
+          "comparison_12": 200,
+          "comparison_13": 200,
+          "comparison_14": 200,
+          "comparison_15": 200,
+          "comparison_2": 200,
+          "comparison_3": 200,
+          "comparison_4": 200,
+          "comparison_5": 200,
+          "comparison_6": 200,
+          "comparison_7": 200,
+          "comparison_8": 200,
+          "comparison_9": 200,
+          "current": 200,
+          "extra": 400,
+          "invalid_unit": 400,
+          "override": 400,
+          "stale": 409
+        },
+        "coverage": {
+          "active_rules": 0,
+          "different_sales": 5,
+          "independent_policy": 0,
+          "purchases": 1,
+          "sales": 5,
+          "stock": 1,
+          "tracked": 0,
+          "unversioned_template": 16,
+          "without_base": 16,
+          "without_unit": 16
+        },
+        "requests": 22,
+        "result": "PASS",
+        "source_rows_checked": 16,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "stock_writes": false,
+      "template": "VERSION_AND_UNIT_EVIDENCE",
+      "verified_at": "2026-12-13T21:11:51.309559+00:00"
+    },
     "catalog_unit_assignment": {
       "active_catalog_units": 1,
       "assign_permissions": [
@@ -732,7 +804,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E402",
+    "checkpoint": "E403",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1012,8 +1084,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E401",
-    "previous_scope": "31RPG.E. Review assignment of an active catalog unit to a private manual or seeded item without a unit, or correct an unused manual draft of the same dimension. Check references in inventory, procurement, packaging, pending price and sales. Preserve historical values and require a separate authorized confirmation, item version, audit receipt and catalog revision. Do not reinterpret quantities.",
+    "previous_checkpoint": "E402",
+    "previous_scope": "31RPG.E. Review and version future item-specific packaging from the catalog with an exact operational unit match, product and stock compatibility, usage counts and a separate signed confirmation. Apply through the existing F02 foundation definition command. Preserve prior packaging, stock, commercial quantities and historical documents.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1053,7 +1125,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review and version future item-specific packaging from the catalog with an exact operational unit match, product and stock compatibility, usage counts and a separate signed confirmation. Apply through the existing F02 foundation definition command. Preserve prior packaging, stock, commercial quantities and historical documents.",
+    "scope": "31RPG.E. Compare the current commercial, master, stock and operational units on each product. Locate missing template versions, conflicting historical codes, lot and serial dependencies and the current independent inventory approval policy without inferring aliases or posting movements. Compare live responses with read-only PostgreSQL projections.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1623,13 +1695,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_OPERATIONAL_PACKAGING_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E402",
+  "cause": "E_CATALOG_QUANTITY_DEPENDENCIES_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E403",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e402_validation_91468f733de44e0f9be8f9445705d3d1.zip",
-  "evidence_sha256": "dd76409aa31bf30685fadb6caec3bc4af38e84fd3b4e692d526ebf6299ccd9d9",
+  "evidence_archive": "nexo_e403_validation_98bb660fb4f246eda1716502b75c2bac.zip",
+  "evidence_sha256": "c0007e752861ac094275424e48c5ed16b95936c628db7bf072c597fb486321b4",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1654,15 +1726,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 270,
-    "admin_native_fresh": 270,
+    "admin_native": 332,
+    "admin_native_fresh": 332,
     "admin_native_reused": 0,
-    "http": 102,
-    "server_jvm": 391,
+    "http": 124,
+    "server_jvm": 397,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 391,
+    "server_jvm_fresh": 397,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T20:57:36.981100+00:00"
+  "verified_at": "2026-12-13T21:11:51.309559+00:00"
 }
