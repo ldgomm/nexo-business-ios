@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E406",
+    "checkpoint": "E407",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1241,6 +1241,69 @@
       "swift_requests": 4,
       "verified_at": "2026-11-30T20:25:28.868497+00:00"
     },
+    "inventory_product_setup": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 278,
+      "checkpoint": "E407",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "movement_created": false,
+      "native_cases": 347,
+      "negative_stock": false,
+      "new_native": 3,
+      "new_server": 6,
+      "permissions": [
+        "catalog.local.view",
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "policy": "INITIAL_ONLY",
+      "quantity_input": false,
+      "record": "EMPTY_OUT_OF_STOCK",
+      "server_cases": 430,
+      "staging_checks": {
+        "access": true,
+        "cases": {
+          "access": 200,
+          "anonymous": 401,
+          "history": 200,
+          "page_0": 200,
+          "page_1": 200,
+          "page_10": 200,
+          "page_11": 200,
+          "page_12": 200,
+          "page_13": 200,
+          "page_14": 200,
+          "page_15": 200,
+          "page_2": 200,
+          "page_3": 200,
+          "page_4": 200,
+          "page_5": 200,
+          "page_6": 200,
+          "page_7": 200,
+          "page_8": 200,
+          "page_9": 200,
+          "quantity": 400,
+          "scope": 400,
+          "without_key": 400
+        },
+        "configured": 1,
+        "missing_unit": 15,
+        "other": 0,
+        "pages": 16,
+        "products": 16,
+        "ready": 0,
+        "requests": 22,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "stock_owner": "inventory",
+      "update_existing_balance": false,
+      "verified_at": "2026-12-13T22:13:34.486649+00:00"
+    },
     "native_manual_acceptance": "PENDING_GROUPED_E_SESSION",
     "order_credit_history": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1267,8 +1330,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E405",
-    "previous_scope": "31RPG.E. Accept a whole package count on a documented physical count only with an unambiguous current F02 rule for this product and its exact stock unit. Recheck policy, unit identity, rule, factor, scale and dates on approval. Preserve a single source-to-base snapshot on the count line in the same transaction as the independent decision and the variance movement. Keep existing base-unit commands and prior receipts valid.",
+    "previous_checkpoint": "E406",
+    "previous_scope": "31RPG.E. Activate a private imported product for the operating catalog after explicit review of its registered source line, exact price chain, current branch, unit, tax configuration and publication authority. Keep the original CSV batch, identifiers, price history, other drafts, stock and public visibility untouched. Block reversal once a product is in use. Expose a durable receipt and the activation history to authorized operators.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1308,7 +1371,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Activate a private imported product for the operating catalog after explicit review of its registered source line, exact price chain, current branch, unit, tax configuration and publication authority. Keep the original CSV batch, identifiers, price history, other drafts, stock and public visibility untouched. Block reversal once a product is in use. Expose a durable receipt and the activation history to authorized operators.",
+    "scope": "31RPG.E. Review and confirm initial tracking for an active physical catalog product without a stock policy. Resolve the authorized warehouse against its current branch, activity, legal entity and stock unit. Create the initial inventory policy with the selected valuation mode, low stock threshold and an empty stock record using inventory defaults. No quantity, cost or movement is supplied. Preserve any existing policy and balance. Verify Business availability through a separate authorized inventory movement.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1878,13 +1941,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_IMPORT_ACTIVATION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E406",
+  "cause": "E_INVENTORY_PRODUCT_SETUP_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E407",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e406_validation_dd9e3f43c65d4afd959e81538b29f6b5.zip",
-  "evidence_sha256": "72897054652b461cd357063d58d03537f8d5e378bf83286133cc5a8c9b303049",
+  "evidence_archive": "nexo_e407_validation_e8a6eca169bf467097b6251110de1ac9.zip",
+  "evidence_sha256": "f2fc8dccdc5cc2567cf6ab4b99ec510fc735bb9201748acc0dff6706cb30e012",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1909,15 +1972,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 344,
-    "admin_native_fresh": 344,
+    "admin_native": 347,
+    "admin_native_fresh": 347,
     "admin_native_reused": 0,
-    "http": 194,
-    "server_jvm": 424,
+    "http": 216,
+    "server_jvm": 430,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 424,
+    "server_jvm_fresh": 430,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T22:03:44.471607+00:00"
+  "verified_at": "2026-12-13T22:13:34.486649+00:00"
 }
