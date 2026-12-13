@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E408",
+    "checkpoint": "E409",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1378,8 +1378,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E407",
-    "previous_scope": "31RPG.E. Review and confirm initial tracking for an active physical catalog product without a stock policy. Resolve the authorized warehouse against its current branch, activity, legal entity and stock unit. Create the initial inventory policy with the selected valuation mode, low stock threshold and an empty stock record using inventory defaults. No quantity, cost or movement is supplied. Preserve any existing policy and balance. Verify Business availability through a separate authorized inventory movement.",
+    "previous_checkpoint": "E408",
+    "previous_scope": "31RPG.E. Show sales orders for an authorized customer with the captured payment terms, approval and credit status. Compare ordered, fulfilled, cancelled, backordered and remaining quantities by line with documented fulfilments, live F03 reservations, shipment handoffs and F02 conversion evidence. Keep order, inventory and receivable data read-only.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1419,7 +1419,47 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Show sales orders for an authorized customer with the captured payment terms, approval and credit status. Compare ordered, fulfilled, cancelled, backordered and remaining quantities by line with documented fulfilments, live F03 reservations, shipment handoffs and F02 conversion evidence. Keep order, inventory and receivable data read-only.",
+    "sales_order_confirmation": {
+      "active_catalog_units": 1,
+      "balances_changed": false,
+      "base_currency": "USD",
+      "business_cases": 278,
+      "checkpoint": "E409",
+      "command": "commerce.confirm_sales_order",
+      "credit": "CAPTURED_DECISION",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 383,
+      "new_native": 4,
+      "new_server": 10,
+      "permissions": [
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "reservation": "F03",
+      "scope": "commerce.sales_orders",
+      "server_cases": 444,
+      "signature_seconds": 300,
+      "staging_checks": {
+        "access": true,
+        "cases": {
+          "anonymous": 401,
+          "missing_key": 400,
+          "missing_order": 404,
+          "scope": 400,
+          "typed_version": 400
+        },
+        "eligible": 0,
+        "orders": 0,
+        "requests": 5,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-13T22:36:14.876707+00:00"
+    },
+    "scope": "31RPG.E. Review a customer sales order in Admin. Check the stored approval and credit decision, all lines, unit evidence and inventory reservations. Confirm through commerce.confirm_sales_order with a session-bound review, a reason and a durable idempotent receipt. Preserve stock, historical payment terms, credit decisions and balances.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1989,13 +2029,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CUSTOMER_ORDER_FULFILMENT_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E408",
+  "cause": "E_SALES_ORDER_CONFIRMATION_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E409",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e408_validation_ca3b86bcab0e4205bbbe0ccdcaf44615.zip",
-  "evidence_sha256": "3dc354995f13068dd93bad69f345447fd8dd529af145214f6dd71c8411696d23",
+  "evidence_archive": "nexo_e409_validation_bc290610da6444a6ba975497acf6ac2d.zip",
+  "evidence_sha256": "8b68bd03770622b8b78cab2a033c84704ed8ae8d30c18cc788ef3a6c8303eed0",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2020,15 +2060,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 379,
-    "admin_native_fresh": 379,
+    "admin_native": 383,
+    "admin_native_fresh": 383,
     "admin_native_reused": 0,
-    "http": 228,
-    "server_jvm": 434,
+    "http": 233,
+    "server_jvm": 444,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 434,
+    "server_jvm_fresh": 444,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T22:24:39.596222+00:00"
+  "verified_at": "2026-12-13T22:36:14.876707+00:00"
 }
