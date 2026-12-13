@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E411",
+    "checkpoint": "E412",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1463,8 +1463,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T22:46:12.060516+00:00"
     },
-    "previous_checkpoint": "E410",
-    "previous_scope": "31RPG.E. Review and confirm exact base quantities for a customer pickup or a completed service. Require a verified immutable F08 attachment already belonging to the selected order. Apply commerce.record_sales_order_fulfilment and link the evidence in the same transaction. Preserve F03 holds until line completion and distinguish fulfilment from financial and stock postings.",
+    "previous_checkpoint": "E411",
+    "previous_scope": "31RPG.E. Compare existing order shipment handoffs with permitted logistics shipment and delivery records for the order recipient. Derive delivery only from a matching immutable proof and F08 evidence. Show quantities and operational references in Admin without exposing recipient data. Keep Commerce, inventory, financial and logistics records read-only.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1544,7 +1544,52 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T22:36:14.876707+00:00"
     },
-    "scope": "31RPG.E. Compare existing order shipment handoffs with permitted logistics shipment and delivery records for the order recipient. Derive delivery only from a matching immutable proof and F08 evidence. Show quantities and operational references in Admin without exposing recipient data. Keep Commerce, inventory, financial and logistics records read-only.",
+    "sales_order_shipment_handover": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 278,
+      "checkpoint": "E412",
+      "command": "commerce.record_sales_order_fulfilment",
+      "delivery": "DELIVERED",
+      "destination": "logistics.deliveries",
+      "dispatch_writes": false,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "mode": "SHIPMENT",
+      "native_cases": 396,
+      "new_native": 4,
+      "new_server": 6,
+      "permissions": [
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "server_cases": 460,
+      "staging_checks": {
+        "access": true,
+        "cases": {
+          "anonymous": 401,
+          "destination": 400,
+          "extra": 400,
+          "fraction": 400,
+          "invalid_cursor": 400,
+          "missing_key": 400,
+          "unknown": 404,
+          "unknown_order": 404
+        },
+        "denied": 0,
+        "documents": 0,
+        "lines": 0,
+        "requests": 8,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "status": "REQUESTED",
+      "verified_at": "2026-12-13T23:11:23.411486+00:00",
+      "warehouse_operation": "DELIVER"
+    },
+    "scope": "31RPG.E. Record a commercial shipment fulfilment only after Logistics has recorded delivery with matching, immutable evidence on the order. Recheck warehouse delivery authority, recipient, order, line, quantities and stock reservations. Retain the canonical handoff status and preserve dispatches, delivery proof, stock movements and balances.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2114,13 +2159,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CUSTOMER_SHIPMENT_EVIDENCE_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E411",
+  "cause": "E_SALES_ORDER_SHIPMENT_HANDOVER_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E412",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e411_validation_0bae98130072490b96875893010e170f.zip",
-  "evidence_sha256": "b200ba047606c0e488d8f6256ddbeeca14b7a746e7ba32b6f73341300f296b75",
+  "evidence_archive": "nexo_e412_validation_63d6c17cfc614ea38096cfe96630f1e8.zip",
+  "evidence_sha256": "ea37ed82a5a357e9dcd692192b01a54a37ddc345f812853819fa8a4ae5f77caa",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2145,15 +2190,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 392,
-    "admin_native_fresh": 392,
+    "admin_native": 396,
+    "admin_native_fresh": 396,
     "admin_native_reused": 0,
-    "http": 246,
-    "server_jvm": 454,
+    "http": 254,
+    "server_jvm": 460,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 454,
+    "server_jvm_fresh": 460,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T22:59:29.099056+00:00"
+  "verified_at": "2026-12-13T23:11:23.411486+00:00"
 }
