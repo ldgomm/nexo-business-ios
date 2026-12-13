@@ -445,6 +445,76 @@
       "storage": "SCOPED_APPEND_ONLY_AUDIT",
       "verified_at": "2026-12-13T20:22:29.080804+00:00"
     },
+    "catalog_operational_packaging": {
+      "active_catalog_units": 1,
+      "automatic_conversion": false,
+      "base": "UNIQUE_ACTIVE_CODE_AND_DIMENSION",
+      "base_currency": "USD",
+      "business_cases": 176,
+      "checkpoint": "E402",
+      "definition": "F02_PACKAGING_LEVEL",
+      "effectivity": "FUTURE_HALF_OPEN_UTC",
+      "history": "PRESERVED",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 270,
+      "new_native": 7,
+      "new_server": 7,
+      "permissions": [
+        "catalog.local.view",
+        "business.full_access",
+        "foundations.control.view",
+        "foundations.configuration.manage"
+      ],
+      "pilot_writes": false,
+      "receipt": "DEFINITION_SNAPSHOT_AND_CATALOG_REVISION",
+      "review": "SIGNED_SESSION_300S",
+      "revision": "UNIT_CHANGED",
+      "scope": "ORGANIZATION",
+      "server_cases": 391,
+      "staging_checks": {
+        "active_products": 16,
+        "blockers": {
+          "PROVENANCE": 16,
+          "SALE_UNIT": 5
+        },
+        "cases": {
+          "anonymous": 401,
+          "anonymous_confirm": 401,
+          "dependencies_0": 200,
+          "dependencies_1": 200,
+          "dependencies_10": 200,
+          "dependencies_11": 200,
+          "dependencies_12": 200,
+          "dependencies_13": 200,
+          "dependencies_14": 200,
+          "dependencies_15": 200,
+          "dependencies_2": 200,
+          "dependencies_3": 200,
+          "dependencies_4": 200,
+          "dependencies_5": 200,
+          "dependencies_6": 200,
+          "dependencies_7": 200,
+          "dependencies_8": 200,
+          "dependencies_9": 200,
+          "extra_field": 400,
+          "history": 403,
+          "missing_key": 400,
+          "override": 400,
+          "unavailable_unit": 403
+        },
+        "checked": 16,
+        "definition_access": false,
+        "dependency_access": true,
+        "requests": 23,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "stock_writes": false,
+      "verified_at": "2026-12-13T20:57:36.981100+00:00"
+    },
     "catalog_product_import_preview": {
       "checked_rows": 12,
       "columns": [
@@ -662,7 +732,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E401",
+    "checkpoint": "E402",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -942,8 +1012,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E400",
-    "previous_scope": "31RPG.E. Save a reviewed future price in an append-only organization and item schedule. At most one open plan per item. An authorized operator can cancel or activate after the UTC threshold. Recheck current applicability, permissions and version and use the canonical price command at actual activation time. Retain receipts and existing sales. No background activation, backdating or stock writes.",
+    "previous_checkpoint": "E401",
+    "previous_scope": "31RPG.E. Review assignment of an active catalog unit to a private manual or seeded item without a unit, or correct an unused manual draft of the same dimension. Check references in inventory, procurement, packaging, pending price and sales. Preserve historical values and require a separate authorized confirmation, item version, audit receipt and catalog revision. Do not reinterpret quantities.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -983,7 +1053,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review assignment of an active catalog unit to a private manual or seeded item without a unit, or correct an unused manual draft of the same dimension. Check references in inventory, procurement, packaging, pending price and sales. Preserve historical values and require a separate authorized confirmation, item version, audit receipt and catalog revision. Do not reinterpret quantities.",
+    "scope": "31RPG.E. Review and version future item-specific packaging from the catalog with an exact operational unit match, product and stock compatibility, usage counts and a separate signed confirmation. Apply through the existing F02 foundation definition command. Preserve prior packaging, stock, commercial quantities and historical documents.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1553,13 +1623,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_UNIT_ASSIGNMENT_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E401",
+  "cause": "E_CATALOG_OPERATIONAL_PACKAGING_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E402",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e401_validation_4f00bae685854aae8b2a469ac19b7600.zip",
-  "evidence_sha256": "6bfc20dd557b7b5fc3621c033de97bfbc085792efc11e5568b3d3c8e159ec2d9",
+  "evidence_archive": "nexo_e402_validation_91468f733de44e0f9be8f9445705d3d1.zip",
+  "evidence_sha256": "dd76409aa31bf30685fadb6caec3bc4af38e84fd3b4e692d526ebf6299ccd9d9",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1584,15 +1654,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 263,
-    "admin_native_fresh": 263,
+    "admin_native": 270,
+    "admin_native_fresh": 270,
     "admin_native_reused": 0,
-    "http": 79,
-    "server_jvm": 378,
+    "http": 102,
+    "server_jvm": 391,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 378,
+    "server_jvm_fresh": 391,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T20:41:10.602298+00:00"
+  "verified_at": "2026-12-13T20:57:36.981100+00:00"
 }
