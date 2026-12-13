@@ -589,7 +589,80 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T19:52:05.335432+00:00"
     },
-    "checkpoint": "E400",
+    "catalog_unit_assignment": {
+      "active_catalog_units": 1,
+      "assign_permissions": [
+        "catalog.local.view",
+        "business.full_access"
+      ],
+      "automatic_conversion": false,
+      "base_currency": "USD",
+      "business_cases": 176,
+      "checkpoint": "E401",
+      "history": "PRESERVED",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 263,
+      "new_native": 7,
+      "new_server": 8,
+      "pilot_writes": false,
+      "replacement": "UNUSED_MANUAL_DRAFT_SAME_DIMENSION_ONLY",
+      "review": "SIGNED_SESSION_300S",
+      "review_permissions": [
+        "catalog.local.view",
+        "business.full_access"
+      ],
+      "revision": "UNIT_CHANGED",
+      "scope": "ORGANIZATION",
+      "server_cases": 378,
+      "source": "MANUAL_OR_SEED",
+      "staging_checks": {
+        "active_access": true,
+        "cases": {
+          "anonymous": 401,
+          "attempt": 401,
+          "extra": 400,
+          "history": 200,
+          "no_key": 400,
+          "override": 400,
+          "review_0": 200,
+          "review_1": 200,
+          "review_10": 200,
+          "review_11": 200,
+          "review_12": 200,
+          "review_13": 200,
+          "review_14": 200,
+          "review_15": 200,
+          "review_2": 200,
+          "review_3": 200,
+          "review_4": 200,
+          "review_5": 200,
+          "review_6": 200,
+          "review_7": 200,
+          "review_8": 200,
+          "review_9": 200,
+          "stale": 409
+        },
+        "counts": {
+          "blocked": 16,
+          "conversion": 0,
+          "purchase": 1,
+          "ready": 0,
+          "sale": 5,
+          "stock": 1
+        },
+        "eligible": 16,
+        "requests": 23,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "stock_writes": false,
+      "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
+      "verified_at": "2026-12-13T20:41:10.602298+00:00"
+    },
+    "checkpoint": "E401",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -869,8 +942,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E399",
-    "previous_scope": "31RPG.E. Project a proposed price for an exact future instant. Check current price authority, version, currency, applicability in the branch, unit, tax profile and consumers. Separate price projection from sale availability and historical amounts. This step neither schedules nor applies a price.",
+    "previous_checkpoint": "E400",
+    "previous_scope": "31RPG.E. Save a reviewed future price in an append-only organization and item schedule. At most one open plan per item. An authorized operator can cancel or activate after the UTC threshold. Recheck current applicability, permissions and version and use the canonical price command at actual activation time. Retain receipts and existing sales. No background activation, backdating or stock writes.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -910,7 +983,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Save a reviewed future price in an append-only organization and item schedule. At most one open plan per item. An authorized operator can cancel or activate after the UTC threshold. Recheck current applicability, permissions and version and use the canonical price command at actual activation time. Retain receipts and existing sales. No background activation, backdating or stock writes.",
+    "scope": "31RPG.E. Review assignment of an active catalog unit to a private manual or seeded item without a unit, or correct an unused manual draft of the same dimension. Check references in inventory, procurement, packaging, pending price and sales. Preserve historical values and require a separate authorized confirmation, item version, audit receipt and catalog revision. Do not reinterpret quantities.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1480,13 +1553,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_FUTURE_PRICE_SCHEDULE_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E400",
+  "cause": "E_CATALOG_UNIT_ASSIGNMENT_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E401",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e400_validation_7682f92d67ae4159b5b090efccb98106.zip",
-  "evidence_sha256": "9c8a8f4c088444809ece0123cf08fce7813c433ee52a2f0ccf21d874bfc81952",
+  "evidence_archive": "nexo_e401_validation_4f00bae685854aae8b2a469ac19b7600.zip",
+  "evidence_sha256": "6bfc20dd557b7b5fc3621c033de97bfbc085792efc11e5568b3d3c8e159ec2d9",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1511,15 +1584,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 256,
-    "admin_native_fresh": 256,
+    "admin_native": 263,
+    "admin_native_fresh": 263,
     "admin_native_reused": 0,
-    "http": 56,
-    "server_jvm": 370,
+    "http": 79,
+    "server_jvm": 378,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 370,
+    "server_jvm_fresh": 378,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T20:22:29.080804+00:00"
+  "verified_at": "2026-12-13T20:41:10.602298+00:00"
 }
