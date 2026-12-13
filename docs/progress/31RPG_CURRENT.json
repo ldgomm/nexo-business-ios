@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E407",
+    "checkpoint": "E408",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1000,6 +1000,54 @@
       "staging_revisions": 0,
       "staging_withdrawals": 0,
       "verified_at": "2026-12-02T23:44:19.300609+00:00"
+    },
+    "customer_order_fulfilment": {
+      "active_catalog_units": 1,
+      "balances_changed": false,
+      "base_currency": "USD",
+      "business_cases": 278,
+      "checkpoint": "E408",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 379,
+      "new_native": 4,
+      "new_server": 4,
+      "order_writes": false,
+      "permissions": [
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "precision": "NUMERIC_38_12",
+      "read": "CUSTOMER_SALES_ORDER_FULFILMENT",
+      "server_cases": 434,
+      "source": "commerce.sales_orders",
+      "staging_checks": {
+        "access": true,
+        "cases": {
+          "access": 200,
+          "anonymous": 401,
+          "cursor": 400,
+          "extra": 400,
+          "foreign": 404,
+          "list_0": 200,
+          "list_1": 200,
+          "list_2": 200,
+          "list_3": 200,
+          "list_4": 200,
+          "list_5": 200,
+          "version": 400
+        },
+        "customers": 6,
+        "detail_pages": 0,
+        "orders": 0,
+        "pages": 6,
+        "requests": 12,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-13T22:24:39.596222+00:00"
     },
     "customer_order_payment_terms": {
       "applies_to": "NEW_DIRECT_ORDERS_WITH_BOTH_TERMS_OMITTED",
@@ -1330,8 +1378,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E406",
-    "previous_scope": "31RPG.E. Activate a private imported product for the operating catalog after explicit review of its registered source line, exact price chain, current branch, unit, tax configuration and publication authority. Keep the original CSV batch, identifiers, price history, other drafts, stock and public visibility untouched. Block reversal once a product is in use. Expose a durable receipt and the activation history to authorized operators.",
+    "previous_checkpoint": "E407",
+    "previous_scope": "31RPG.E. Review and confirm initial tracking for an active physical catalog product without a stock policy. Resolve the authorized warehouse against its current branch, activity, legal entity and stock unit. Create the initial inventory policy with the selected valuation mode, low stock threshold and an empty stock record using inventory defaults. No quantity, cost or movement is supplied. Preserve any existing policy and balance. Verify Business availability through a separate authorized inventory movement.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1371,7 +1419,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review and confirm initial tracking for an active physical catalog product without a stock policy. Resolve the authorized warehouse against its current branch, activity, legal entity and stock unit. Create the initial inventory policy with the selected valuation mode, low stock threshold and an empty stock record using inventory defaults. No quantity, cost or movement is supplied. Preserve any existing policy and balance. Verify Business availability through a separate authorized inventory movement.",
+    "scope": "31RPG.E. Show sales orders for an authorized customer with the captured payment terms, approval and credit status. Compare ordered, fulfilled, cancelled, backordered and remaining quantities by line with documented fulfilments, live F03 reservations, shipment handoffs and F02 conversion evidence. Keep order, inventory and receivable data read-only.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1941,13 +1989,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_INVENTORY_PRODUCT_SETUP_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E407",
+  "cause": "E_CUSTOMER_ORDER_FULFILMENT_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E408",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e407_validation_e8a6eca169bf467097b6251110de1ac9.zip",
-  "evidence_sha256": "f2fc8dccdc5cc2567cf6ab4b99ec510fc735bb9201748acc0dff6706cb30e012",
+  "evidence_archive": "nexo_e408_validation_ca3b86bcab0e4205bbbe0ccdcaf44615.zip",
+  "evidence_sha256": "3dc354995f13068dd93bad69f345447fd8dd529af145214f6dd71c8411696d23",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1972,15 +2020,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 347,
-    "admin_native_fresh": 347,
+    "admin_native": 379,
+    "admin_native_fresh": 379,
     "admin_native_reused": 0,
-    "http": 216,
-    "server_jvm": 430,
+    "http": 228,
+    "server_jvm": 434,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 430,
+    "server_jvm_fresh": 434,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T22:13:34.486649+00:00"
+  "verified_at": "2026-12-13T22:24:39.596222+00:00"
 }
