@@ -382,7 +382,32 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T18:36:34.109103+00:00"
     },
-    "checkpoint": "E395",
+    "catalog_product_import_reference": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "clean_alerts": 0,
+      "clean_rows": 1,
+      "logical_rollback": "PENDING",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "matched_postgresql": true,
+      "mixed_alert_rows": 12,
+      "mixed_rows": 13,
+      "native_cases": 104,
+      "new_native": 7,
+      "new_server": 5,
+      "permission": "catalog.local.view",
+      "read_only": true,
+      "redacted_export": true,
+      "registration": "PENDING",
+      "scope": "ORGANIZATION",
+      "server_cases": 249,
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "unit_source": "catalog.units",
+      "verified_at": "2026-12-13T19:07:17.690384+00:00"
+    },
+    "checkpoint": "E396",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -662,8 +687,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E394",
-    "previous_scope": "31RPG.E. Review and confirm a compatible category for private manual or imported items and activated template adoptions. Keep all attribute values and provenance. Families, variants, taxonomy changes and manual acceptance remain open.",
+    "previous_checkpoint": "E395",
+    "previous_scope": "31RPG.E. Review a local product CSV against the full organization catalog and effective unit codes. Export redacted line errors. Registration, logical rollback and grouped manual acceptance remain open.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -703,7 +728,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review a local product CSV against the full organization catalog and effective unit codes. Export redacted line errors. Registration, logical rollback and grouped manual acceptance remain open.",
+    "scope": "31RPG.E. Match product CSV rows to effective catalog.units and the organization base currency. Check a clean CSV and a mixed CSV. Product creation, provenance on registration and logical rollback remain open.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1273,13 +1298,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_PRODUCT_IMPORT_PREVIEW_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E395",
+  "cause": "E_CATALOG_PRODUCT_IMPORT_REFERENCE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E396",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e395_validation_382c2472d74746f4b18c372f533d3db1.zip",
-  "evidence_sha256": "2dcaf2f4ea094fddc60c8f0407108185348dcea4e089c18e1b0173c581f9dbb3",
+  "evidence_archive": "nexo_e396_validation_450509a7e8404762a552e5080a343aa3.zip",
+  "evidence_sha256": "fea28197739c8d7b47f26a89f8b8b490fb16237c4fcfa51c8bd4413efb6bdd5c",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1304,15 +1329,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 97,
-    "admin_native_fresh": 97,
+    "admin_native": 104,
+    "admin_native_fresh": 104,
     "admin_native_reused": 0,
-    "http": 26,
-    "server_jvm": 244,
-    "server_jvm_execution": "REUSED_E394",
-    "server_jvm_fresh": 0,
-    "server_jvm_reused": 244,
-    "swift_postgresql": 17
+    "http": 30,
+    "server_jvm": 249,
+    "server_jvm_execution": "FRESH",
+    "server_jvm_fresh": 249,
+    "server_jvm_reused": 0,
+    "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T18:36:34.109103+00:00"
+  "verified_at": "2026-12-13T19:07:17.690384+00:00"
 }
