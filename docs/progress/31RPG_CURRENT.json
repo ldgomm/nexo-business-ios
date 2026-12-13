@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E413",
+    "checkpoint": "E414",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1463,8 +1463,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T22:46:12.060516+00:00"
     },
-    "previous_checkpoint": "E412",
-    "previous_scope": "31RPG.E. Record a commercial shipment fulfilment only after Logistics has recorded delivery with matching, immutable evidence on the order. Recheck warehouse delivery authority, recipient, order, line, quantities and stock reservations. Retain the canonical handoff status and preserve dispatches, delivery proof, stock movements and balances.",
+    "previous_checkpoint": "E413",
+    "previous_scope": "31RPG.E. Show the server’s zero excess allowance on linked purchase receipt drafts to users with access to the receipt and order. Reconcile split quantities, rejected goods, supplier, branch, product and unit. Repeat the check on confirmation before the existing atomic purchase receipt command. Leave standalone receipts, inventory posting, payments and all security permissions under their existing owners.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1628,7 +1628,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Show the server’s zero excess allowance on linked purchase receipt drafts to users with access to the receipt and order. Reconcile split quantities, rejected goods, supplier, branch, product and unit. Repeat the check on confirmation before the existing atomic purchase receipt command. Leave standalone receipts, inventory posting, payments and all security permissions under their existing owners.",
+    "scope": "31RPG.E. Read supplier invoices and expenses through the existing Admin contract. Include recorded lines, taxes, source payments and explicit due dates. Limit purchase, receipt, payable and audit references to authorised reads. Compare the due date with the linked order terms where available. Preserve historical documents and outstanding balances.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1651,6 +1651,50 @@
       "staging_requests": 7,
       "suppliers": 3,
       "verified_at": "2026-11-30T23:39:59.743779+00:00"
+    },
+    "supplier_document_review": {
+      "active_catalog_units": 1,
+      "audit": "procurement.audit_view",
+      "base_currency": "USD",
+      "business_cases": 337,
+      "checkpoint": "E414",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 429,
+      "new_native": 4,
+      "new_server": 4,
+      "payable_writes": false,
+      "permission": "supplier_documents.view",
+      "pilot_writes": false,
+      "scope": "READ_ONLY",
+      "server_cases": 491,
+      "staging_checks": {
+        "cases": {
+          "anonymous": 401,
+          "duplicate": 400,
+          "invalid": 400,
+          "invoice_0": 200,
+          "invoice_1": 200,
+          "invoice_2": 200,
+          "missing": 404,
+          "page": 200,
+          "range": 400,
+          "scope": 400
+        },
+        "confirmed": 3,
+        "differences": 0,
+        "lines": 3,
+        "requests": 10,
+        "result": "PASS",
+        "sample": 3,
+        "terms": 3,
+        "visible": 3,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "suggestions": "LINKED_ORDER_TERMS_ONLY",
+      "verified_at": "2026-12-13T23:34:29.353529+00:00"
     },
     "supplier_import_preview": {
       "checked_rows": 5,
@@ -2198,13 +2242,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_PURCHASE_RECEIPT_TOLERANCE_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E413",
+  "cause": "E_SUPPLIER_DOCUMENT_REVIEW_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E414",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e413_validation_a664e549462d4ba19fb39532dda7890a.zip",
-  "evidence_sha256": "9b4512ca69d2b97c82e0252b6ff775b17c191ec6a59ef59cb7699d4879370b78",
+  "evidence_archive": "nexo_e414_validation_b3634262448c41358f8d6d8ffa12bbaf.zip",
+  "evidence_sha256": "3cfc86734a4d721474688581425957948c2c107c8477b9ad7bb8320336ec7f1a",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2229,15 +2273,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 411,
-    "admin_native_fresh": 411,
+    "admin_native": 429,
+    "admin_native_fresh": 429,
     "admin_native_reused": 0,
-    "http": 261,
-    "server_jvm": 487,
+    "http": 271,
+    "server_jvm": 491,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 487,
+    "server_jvm_fresh": 491,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T23:25:47.571698+00:00"
+  "verified_at": "2026-12-13T23:34:29.353529+00:00"
 }
