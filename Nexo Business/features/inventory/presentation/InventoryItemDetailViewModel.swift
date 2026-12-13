@@ -510,7 +510,9 @@ class InventoryItemDetailViewModel {
         }
         errorMessage = apiError.userMessage
 
-        if apiError.statusCode == 409 || apiError.statusCode == 428 {
+        if apiError.statusCode == 409, apiError.code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED" {
+            infoMessage = nil
+        } else if apiError.statusCode == 409 || apiError.statusCode == 428 {
             infoMessage = "Actualiza el contexto del negocio antes de continuar."
         }
     }

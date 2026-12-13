@@ -143,6 +143,10 @@ enum APIErrorHumanizer {
             return "Este producto no tiene inventario configurado para la sucursal. Configura su perfil y saldo antes de venderlo."
         }
 
+        if statusCode == 409, normalizedCode == "inventory_adjustment_approval_required" {
+            return "Este ajuste requiere aprobación. Abre el producto en el catálogo de Admin y selecciona Conteos con aprobación."
+        }
+
         if normalizedCode == "insufficient_stock" {
             return "No existe stock suficiente para registrar esta venta. Actualiza el inventario o reduce la cantidad."
         }

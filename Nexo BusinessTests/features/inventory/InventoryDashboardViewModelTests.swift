@@ -341,6 +341,22 @@ class InventoryItemDetailViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
+    func testCountApprovalKeepsBalanceAndShowsWhereToRequestItWithoutSuggestingRetry() async {
+        let repository = InventoryRepositorySpy(
+            itemsResponse: InventoryItemsResponse(items: []),
+            adjustmentError: .server(statusCode: 409, code: "INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED", message: "", requestId: nil)
+        )
+        let model = makeDetail(repository: repository)
+        let before = model.item.available
+        model.adjustmentQuantity = "1"
+        model.adjustmentReason = "Control de bodega"
+        await model.adjust()
+        XCTAssertEqual(model.item.available.quantity, before.quantity)
+        XCTAssertEqual(model.errorMessage, "Este ajuste requiere aprobación. Abre el producto en el catálogo de Admin y selecciona Conteos con aprobación.")
+        XCTAssertNil(model.infoMessage)
+        XCTAssertEqual(repository.adjustCallCount, 1)
+    }
+
     func testAdjustmentErrorsAreHumanized() async {
         let cases: [(APIError, String)] = [
             (.server(statusCode: 403, code: nil, message: "", requestId: nil), "No tienes permiso para realizar esta acción."),
