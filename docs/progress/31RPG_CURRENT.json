@@ -250,7 +250,43 @@
       "version": 222,
       "workflow_test": "ISOLATED_POSTGRESQL_AND_KTOR"
     },
-    "checkpoint": "E391",
+    "catalog_discovery_visibility": {
+      "anonymous_endpoint": false,
+      "audit": "CATALOG.DISCOVERY.VISIBILITY_CHANGED",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "operational_status_unchanged": true,
+      "operations": [
+        "PUBLISH",
+        "WITHDRAW",
+        "SUSPEND",
+        "RELEASE"
+      ],
+      "permission": "catalog.discovery.publish",
+      "preview_validity_seconds": 300,
+      "published_fields": [
+        "name",
+        "amount",
+        "currency"
+      ],
+      "reader_permission": "catalog.local.view",
+      "release_visibility": "PRIVATE",
+      "scope": "ORGANIZATION",
+      "search_indexing": false,
+      "separate_approval": true,
+      "staging_admin_can_publish": false,
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "staging_test": "READER_ACCESS_AND_DENIAL",
+      "suspension_permission": "catalog.discovery.suspend",
+      "system_role_for_suspension": "CATALOG_DISCOVERY_MODERATOR",
+      "verified_at": "2026-12-13T03:41:21.233474+00:00",
+      "version": 224,
+      "withdraw_permission": "catalog.discovery.withdraw",
+      "withdraw_visibility": "PRIVATE",
+      "workflow_test": "ISOLATED_POSTGRESQL_AND_KTOR"
+    },
+    "checkpoint": "E392",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -530,8 +566,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E390",
-    "previous_scope": "31RPG.E. Submit a private product for external review after explicit confirmation. The item remains hidden. Platform moderation and grouped manual acceptance remain open.",
+    "previous_checkpoint": "E391",
+    "previous_scope": "31RPG.E. Review external catalogue requests with a separate system reviewer. Approval keeps products hidden. Rejection restores private visibility. Publication controls and grouped manual acceptance remain open.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -571,7 +607,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review external catalogue requests with a separate system reviewer. Approval keeps products hidden. Rejection restores private visibility. Publication controls and grouped manual acceptance remain open.",
+    "scope": "31RPG.E. Control catalogue visibility after independent approval. Withdrawing or lifting a suspension returns the product to private visibility. Search indexing, public endpoints and grouped manual acceptance remain outside this checkpoint.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1141,13 +1177,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_DISCOVERY_MODERATION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E391",
+  "cause": "E_CATALOG_DISCOVERY_VISIBILITY_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E392",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e391_validation_9898398228924485b1ca0e8ec09c4819.zip",
-  "evidence_sha256": "92e8b0856406355569f552fe4279ba37c634713405efa0bb27edd5e03b359d24",
+  "evidence_archive": "nexo_e392_validation_8ffc936d9f244c42b541d1245f9afcc7.zip",
+  "evidence_sha256": "dd6d30f30357c036ba9af3ada312af9b821bdd3e1c17601650a5138600add0fb",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1172,15 +1208,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 332,
-    "admin_native_fresh": 332,
+    "admin_native": 339,
+    "admin_native_fresh": 339,
     "admin_native_reused": 0,
     "http": 7,
-    "server_jvm": 209,
+    "server_jvm": 222,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 209,
+    "server_jvm_fresh": 222,
     "server_jvm_reused": 0,
     "swift_postgresql": 2
   },
-  "verified_at": "2026-12-13T03:24:16.776370+00:00"
+  "verified_at": "2026-12-13T03:41:21.233474+00:00"
 }
