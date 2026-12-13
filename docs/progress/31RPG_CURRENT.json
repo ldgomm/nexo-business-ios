@@ -354,7 +354,35 @@
       "withdraw_visibility": "PRIVATE",
       "workflow_test": "ISOLATED_POSTGRESQL_AND_KTOR"
     },
-    "checkpoint": "E394",
+    "catalog_product_import_preview": {
+      "checked_rows": 12,
+      "columns": [
+        "sku",
+        "nombre",
+        "unidad",
+        "precio",
+        "moneda"
+      ],
+      "logical_rollback": "PENDING",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 97,
+      "new_native": 16,
+      "permission": "catalog.local.view",
+      "read_only": true,
+      "redacted_export": true,
+      "registration": "PENDING",
+      "rows_to_review": 12,
+      "scope": "ORGANIZATION",
+      "server_cases": 244,
+      "server_execution": "REUSED_E394",
+      "source_lines": true,
+      "staging_active_unit_codes": 0,
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-13T18:36:34.109103+00:00"
+    },
+    "checkpoint": "E395",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -634,8 +662,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E393",
-    "previous_scope": "31RPG.E. Read confirmed external catalogue activity by product in Admin. Requests, independent decisions and visibility changes share a session-bound timeline. No edits or role grants. Manual acceptance remains open.",
+    "previous_checkpoint": "E394",
+    "previous_scope": "31RPG.E. Review and confirm a compatible category for private manual or imported items and activated template adoptions. Keep all attribute values and provenance. Families, variants, taxonomy changes and manual acceptance remain open.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -675,7 +703,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review and confirm a compatible category for private manual or imported items and activated template adoptions. Keep all attribute values and provenance. Families, variants, taxonomy changes and manual acceptance remain open.",
+    "scope": "31RPG.E. Review a local product CSV against the full organization catalog and effective unit codes. Export redacted line errors. Registration, logical rollback and grouped manual acceptance remain open.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1245,13 +1273,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_CATEGORY_PRESERVATION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E394",
+  "cause": "E_CATALOG_PRODUCT_IMPORT_PREVIEW_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E395",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e394_validation_d7ce95098a9446018489a71a620d0ea4.zip",
-  "evidence_sha256": "16f4d741f8ac72b2702feaad1c818fc65a690a4914fb776814eb68f817c750b4",
+  "evidence_archive": "nexo_e395_validation_382c2472d74746f4b18c372f533d3db1.zip",
+  "evidence_sha256": "2dcaf2f4ea094fddc60c8f0407108185348dcea4e089c18e1b0173c581f9dbb3",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1276,15 +1304,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 353,
-    "admin_native_fresh": 353,
+    "admin_native": 97,
+    "admin_native_fresh": 97,
     "admin_native_reused": 0,
-    "http": 25,
+    "http": 26,
     "server_jvm": 244,
-    "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 244,
-    "server_jvm_reused": 0,
+    "server_jvm_execution": "REUSED_E394",
+    "server_jvm_fresh": 0,
+    "server_jvm_reused": 244,
     "swift_postgresql": 17
   },
-  "verified_at": "2026-12-13T17:32:37.268809+00:00"
+  "verified_at": "2026-12-13T18:36:34.109103+00:00"
 }
