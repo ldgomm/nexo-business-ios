@@ -397,6 +397,54 @@
       "valid_to": "EXCLUSIVE",
       "verified_at": "2026-12-13T20:03:28.148276+00:00"
     },
+    "catalog_future_price_schedule": {
+      "activation": "AUTHORIZED_ON_OR_AFTER_PLANNED_UTC",
+      "active_catalog_units": 1,
+      "active_plans_per_item": 1,
+      "automatic_worker": false,
+      "base_currency": "USD",
+      "business_cases": 176,
+      "canonical_command": "catalog.confirm_price_change",
+      "checkpoint": "E400",
+      "currency_change": false,
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 256,
+      "new_native": 7,
+      "new_server": 8,
+      "permissions": [
+        "catalog.local.view",
+        "catalog.price.manage"
+      ],
+      "pilot_writes": false,
+      "prior_sales": "UNCHANGED",
+      "review": "SIGNED_SESSION_300S",
+      "scope": "ORGANIZATION",
+      "server_cases": 370,
+      "staging_checks": {
+        "active_access": false,
+        "cases": {
+          "activations_anonymous": 401,
+          "activations_key": 400,
+          "anonymous": 401,
+          "cancellations_anonymous": 401,
+          "cancellations_key": 400,
+          "limit": 400,
+          "query": 400,
+          "read": 403,
+          "schedules_anonymous": 401,
+          "schedules_key": 400
+        },
+        "requests": 10,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "stock_writes": false,
+      "storage": "SCOPED_APPEND_ONLY_AUDIT",
+      "verified_at": "2026-12-13T20:22:29.080804+00:00"
+    },
     "catalog_product_import_preview": {
       "checked_rows": 12,
       "columns": [
@@ -541,7 +589,7 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T19:52:05.335432+00:00"
     },
-    "checkpoint": "E399",
+    "checkpoint": "E400",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -821,8 +869,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E398",
-    "previous_scope": "31RPG.E. Preview and confirm all-or-nothing logical reversal of a registered product file. Use the existing archive commands for unchanged, unused private drafts. Keep original bytes, per-row provenance, receipts and stock. Preserve existing authorities and require a current archive right. No publication or manual acceptance.",
+    "previous_checkpoint": "E399",
+    "previous_scope": "31RPG.E. Project a proposed price for an exact future instant. Check current price authority, version, currency, applicability in the branch, unit, tax profile and consumers. Separate price projection from sale availability and historical amounts. This step neither schedules nor applies a price.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -862,7 +910,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Project a proposed price for an exact future instant. Check current price authority, version, currency, applicability in the branch, unit, tax profile and consumers. Separate price projection from sale availability and historical amounts. This step neither schedules nor applies a price.",
+    "scope": "31RPG.E. Save a reviewed future price in an append-only organization and item schedule. At most one open plan per item. An authorized operator can cancel or activate after the UTC threshold. Recheck current applicability, permissions and version and use the canonical price command at actual activation time. Retain receipts and existing sales. No background activation, backdating or stock writes.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1432,13 +1480,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_FUTURE_PRICE_PREVIEW_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E399",
+  "cause": "E_CATALOG_FUTURE_PRICE_SCHEDULE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E400",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e399_validation_4b9bbc48dd4e41b8a8e2e4d0678f20db.zip",
-  "evidence_sha256": "f735f07591bd6689cc39519faf21397e00bb4775fa6ab4ecd8dcb864f38b07e4",
+  "evidence_archive": "nexo_e400_validation_7682f92d67ae4159b5b090efccb98106.zip",
+  "evidence_sha256": "9c8a8f4c088444809ece0123cf08fce7813c433ee52a2f0ccf21d874bfc81952",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1463,15 +1511,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 249,
-    "admin_native_fresh": 249,
+    "admin_native": 256,
+    "admin_native_fresh": 256,
     "admin_native_reused": 0,
-    "http": 46,
-    "server_jvm": 362,
+    "http": 56,
+    "server_jvm": 370,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 362,
+    "server_jvm_fresh": 370,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T20:03:28.148276+00:00"
+  "verified_at": "2026-12-13T20:22:29.080804+00:00"
 }
