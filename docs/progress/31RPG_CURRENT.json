@@ -198,7 +198,31 @@
       "status": "VERIFIED_READ_ONLY",
       "verified_at": "2026-12-13T02:32:50.668286+00:00"
     },
-    "checkpoint": "E389",
+    "catalog_discovery_submission": {
+      "audit": "CATALOG.DISCOVERY.SUBMITTED",
+      "eligibility": "PRIVATE_ACTIVE_SIMPLE_PRODUCT",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "operational_status_unchanged": true,
+      "permission": "catalog.discovery.submit",
+      "preview_validity_seconds": 300,
+      "publication": false,
+      "reader_permission": "catalog.local.view",
+      "remaining_commands": "Platform moderation, approval or rejection and publication controls",
+      "scope": "ORGANIZATION",
+      "staging_admin_can_submit": false,
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "staging_test": "READER_ACCESS_AND_DENIAL",
+      "transition": [
+        "PRIVATE",
+        "PUBLIC_PENDING_REVIEW"
+      ],
+      "verified_at": "2026-12-13T03:04:39.750193+00:00",
+      "version": 222,
+      "workflow_test": "ISOLATED_POSTGRESQL_AND_KTOR"
+    },
+    "checkpoint": "E390",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -478,8 +502,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E388",
-    "previous_scope": "31RPG.E. Verify warehouse operations and branch authorization for the Matriz staging pilot. Determine conditional lot and serial configuration from organisation-wide governance and inventory. Retain grouped manual acceptance.",
+    "previous_checkpoint": "E389",
+    "previous_scope": "31RPG.E. Consult organization catalogue items pending external review in Admin iOS, reconcile all pages and distinguish visibility from operational status. External commands and grouped manual acceptance remain pending.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -519,7 +543,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Consult organization catalogue items pending external review in Admin iOS, reconcile all pages and distinguish visibility from operational status. External commands and grouped manual acceptance remain pending.",
+    "scope": "31RPG.E. Submit a private product for external review after explicit confirmation. The item remains hidden. Platform moderation and grouped manual acceptance remain open.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1089,13 +1113,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_DISCOVERY_REVIEW_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E389",
+  "cause": "E_CATALOG_DISCOVERY_SUBMISSION_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E390",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e389_validation_a35f5dc743b64712bd397bbefee41e40.zip",
-  "evidence_sha256": "f251c8a18ec5368a7689e8d391c8f7f04f7760f87003074a997d182f321d71e2",
+  "evidence_archive": "nexo_e390_validation_a7a8abca49ee4b139baba2f93e500627.zip",
+  "evidence_sha256": "8cc2d06f2cd4e96707495361bd49722864846c6d1aee142374488d026bfac5d0",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1120,15 +1144,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 318,
-    "admin_native_fresh": 0,
-    "admin_native_reused": 318,
-    "http": 3,
-    "server_jvm": 176,
-    "server_jvm_execution": "REUSED_E386",
-    "server_jvm_fresh": 0,
-    "server_jvm_reused": 176,
+    "admin_native": 325,
+    "admin_native_fresh": 325,
+    "admin_native_reused": 0,
+    "http": 7,
+    "server_jvm": 196,
+    "server_jvm_execution": "FRESH",
+    "server_jvm_fresh": 196,
+    "server_jvm_reused": 0,
     "swift_postgresql": 1
   },
-  "verified_at": "2026-12-13T02:32:50.668286+00:00"
+  "verified_at": "2026-12-13T03:04:39.750193+00:00"
 }
