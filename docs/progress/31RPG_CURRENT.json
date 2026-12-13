@@ -804,7 +804,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E404",
+    "checkpoint": "E405",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1114,6 +1114,67 @@
       "stock_owner": "inventory.apply_count_session",
       "verified_at": "2026-12-13T21:36:27.789132+00:00"
     },
+    "inventory_count_packaging": {
+      "active_catalog_units": 1,
+      "approval": "F01_INVENTORY_ADJUSTMENT",
+      "authority": "F02_ITEM_SPECIFIC_RULE",
+      "balance_update": false,
+      "base_currency": "USD",
+      "business_cases": 278,
+      "checkpoint": "E405",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 340,
+      "negative_or_rounded": false,
+      "new_native": 3,
+      "new_server": 6,
+      "permissions": [
+        "catalog.local.view",
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "reference": "INVENTORY_COUNT_LINE",
+      "server_cases": 416,
+      "snapshot": "foundation.capture_quantity_conversion",
+      "staging_checks": {
+        "access": true,
+        "cases": {
+          "anonymous": 401,
+          "forged_snapshot": 400,
+          "missing_conversionId": 400,
+          "missing_packageCount": 400,
+          "missing_packagingId": 400,
+          "override": 400,
+          "references_0": 200,
+          "references_1": 200,
+          "references_10": 200,
+          "references_11": 200,
+          "references_12": 200,
+          "references_13": 200,
+          "references_14": 200,
+          "references_15": 200,
+          "references_2": 200,
+          "references_3": 200,
+          "references_4": 200,
+          "references_5": 200,
+          "references_6": 200,
+          "references_7": 200,
+          "references_8": 200,
+          "references_9": 200,
+          "unknown_balance": 409
+        },
+        "compared": 16,
+        "packages": 0,
+        "products": 16,
+        "requests": 23,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "stock_owner": "inventory.apply_count_session",
+      "verified_at": "2026-12-13T21:51:53.911507+00:00"
+    },
     "inventory_pagination": {
       "ios": "27.0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1164,8 +1225,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E403",
-    "previous_scope": "31RPG.E. Compare the current commercial, master, stock and operational units on each product. Locate missing template versions, conflicting historical codes, lot and serial dependencies and the current independent inventory approval policy without inferring aliases or posting movements. Compare live responses with read-only PostgreSQL projections.",
+    "previous_checkpoint": "E404",
+    "previous_scope": "31RPG.E. Review a dated physical count against one branch, warehouse, item and versioned stock balance. Submit one document and one immutable line for an active independent F01 inventory policy. Only a separate authorized decision posts the exact variance through the inventory owner. Preserve denials, withdrawal, history and durable replay across restarts. Enforce the configured workflow on prior adjustment routes in both apps. No policy or grant changes in staging.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1205,7 +1266,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Review a dated physical count against one branch, warehouse, item and versioned stock balance. Submit one document and one immutable line for an active independent F01 inventory policy. Only a separate authorized decision posts the exact variance through the inventory owner. Preserve denials, withdrawal, history and durable replay across restarts. Enforce the configured workflow on prior adjustment routes in both apps. No policy or grant changes in staging.",
+    "scope": "31RPG.E. Accept a whole package count on a documented physical count only with an unambiguous current F02 rule for this product and its exact stock unit. Recheck policy, unit identity, rule, factor, scale and dates on approval. Preserve a single source-to-base snapshot on the count line in the same transaction as the independent decision and the variance movement. Keep existing base-unit commands and prior receipts valid.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1775,13 +1836,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_INVENTORY_COUNT_APPROVAL_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E404",
+  "cause": "E_INVENTORY_COUNT_PACKAGING_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E405",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e404_validation_8b54cfbaf30f4447b9d9dd2507ca0a2b.zip",
-  "evidence_sha256": "879a0ab61bf2b2b3b09c397eb1a6a9f189024fa1f18a1f74bf72f3140eb48417",
+  "evidence_archive": "nexo_e405_validation_d6ab380dd8db48d0954090ba593245b7.zip",
+  "evidence_sha256": "648f7f4ce15b38d0f0deec01b8f723fa4a1b4c6516bf6d17f71701c7095663b9",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1806,15 +1867,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 337,
-    "admin_native_fresh": 337,
+    "admin_native": 340,
+    "admin_native_fresh": 340,
     "admin_native_reused": 0,
-    "http": 164,
-    "server_jvm": 410,
+    "http": 187,
+    "server_jvm": 416,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 410,
+    "server_jvm_fresh": 416,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T21:36:27.789132+00:00"
+  "verified_at": "2026-12-13T21:51:53.911507+00:00"
 }
