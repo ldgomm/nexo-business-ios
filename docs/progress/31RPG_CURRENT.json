@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E415",
+    "checkpoint": "E416",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1463,8 +1463,55 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T22:46:12.060516+00:00"
     },
-    "previous_checkpoint": "E414",
-    "previous_scope": "31RPG.E. Read supplier invoices and expenses through the existing Admin contract. Include recorded lines, taxes, source payments and explicit due dates. Limit purchase, receipt, payable and audit references to authorised reads. Compare the due date with the linked order terms where available. Preserve historical documents and outstanding balances.",
+    "payable_review": {
+      "active_catalog_units": 1,
+      "ageing": "payables.aging_view",
+      "authority": "payables.view",
+      "base_currency": "USD",
+      "business_cases": 493,
+      "calendar": "ORGANISATION_LOCAL_DATE",
+      "checkpoint": "E416",
+      "currency": "ONE_PER_REPORT",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 455,
+      "new_native": 5,
+      "new_server": 6,
+      "pilot_writes": false,
+      "read_only": true,
+      "server_cases": 521,
+      "settlement": "procurement.payables",
+      "staging_checks": {
+        "buckets": 6,
+        "cases": {
+          "age_filter": 400,
+          "ageing": 200,
+          "anonymous": 401,
+          "business": 200,
+          "extra": 400,
+          "invalid_cutoff": 400,
+          "malformed": 400,
+          "missing": 404,
+          "page": 200,
+          "payable_0": 200,
+          "payable_1": 200,
+          "payable_2": 200
+        },
+        "grouped": 3,
+        "overdue": 3,
+        "requests": 12,
+        "result": "PASS",
+        "sample": 3,
+        "settled": 0,
+        "visible": 3,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-13T23:59:08.176910+00:00"
+    },
+    "previous_checkpoint": "E415",
+    "previous_scope": "31RPG.E. Keep invoice and expense lines within their selected purchase order or receipt. Recheck supplier, branch, currency, product and unit on creation, editing and confirmation. Capture the original payment terms for new documents in the existing audit journal. Show an authorised Admin reader the source and the suggested date alongside the agreed date. Keep historical records, the payable engine and inventory intact.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1628,7 +1675,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Keep invoice and expense lines within their selected purchase order or receipt. Recheck supplier, branch, currency, product and unit on creation, editing and confirmation. Capture the original payment terms for new documents in the existing audit journal. Show an authorised Admin reader the source and the suggested date alongside the agreed date. Keep historical records, the payable engine and inventory intact.",
+    "scope": "31RPG.E. Enable existing read-only Admin payable lists, details and ageing. Reconcile confirmed supplier documents, payments and reversals. Apply branch and audit permissions, one currency per ageing report and the organisation’s local date. Use the exact payable in invoice responses. Preserve amounts and payment commands.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2280,13 +2327,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_INVOICE_SOURCES_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E415",
+  "cause": "E_PAYABLE_REVIEW_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E416",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e415_validation_d5534f9dd809499f80a3c60a092c5fb6.zip",
-  "evidence_sha256": "38fc59845bb67c6a07cf3c7898b50f2cc746a246bb071090969ece21b30dbae3",
+  "evidence_archive": "nexo_e416_validation_9cdbd81e654e4eeeabd765572b465456.zip",
+  "evidence_sha256": "4152100db5f80ee6e6b410fc21cbd1f5a27ce75ac3814d3c086e457a603447a2",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2311,15 +2358,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 432,
-    "admin_native_fresh": 432,
+    "admin_native": 455,
+    "admin_native_fresh": 455,
     "admin_native_reused": 0,
-    "http": 275,
-    "server_jvm": 496,
+    "http": 287,
+    "server_jvm": 521,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 496,
+    "server_jvm_fresh": 521,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T23:46:14.871463+00:00"
+  "verified_at": "2026-12-13T23:59:08.176910+00:00"
 }
