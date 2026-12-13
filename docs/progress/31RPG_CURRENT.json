@@ -407,7 +407,54 @@
       "unit_source": "catalog.units",
       "verified_at": "2026-12-13T19:07:17.690384+00:00"
     },
-    "checkpoint": "E396",
+    "catalog_product_import_registration": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "checkpoint": "E397",
+      "confirmation_seconds": 300,
+      "explicit_confirmation": true,
+      "logical_rollback": "PENDING",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "max_rows": 500,
+      "native_cases": 114,
+      "new_native": 10,
+      "new_server": 15,
+      "original_sha256": true,
+      "per_line_provenance": true,
+      "permissions": [
+        "catalog.local.view",
+        "business.full_access"
+      ],
+      "private_drafts_only": true,
+      "receipt_lookup": "SOURCE_SHA256",
+      "registration": "VERIFIED_ISOLATED_POSTGRESQL",
+      "scope": "ORGANIZATION",
+      "server_cases": 264,
+      "source": "PRODUCTS_V1",
+      "staging_checks": {
+        "branches": 1,
+        "can_register": true,
+        "cases": {
+          "absent_receipt": 409,
+          "anonymous": 401,
+          "anonymous_register": 401,
+          "missing_key": 400,
+          "options": 200,
+          "scope": 400,
+          "scope_in_file": 400
+        },
+        "confirmed": 0,
+        "profiles": 0,
+        "requests": 7,
+        "result": "PASS",
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-13T19:37:59.459828+00:00"
+    },
+    "checkpoint": "E397",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -687,8 +734,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E395",
-    "previous_scope": "31RPG.E. Review a local product CSV against the full organization catalog and effective unit codes. Export redacted line errors. Registration, logical rollback and grouped manual acceptance remain open.",
+    "previous_checkpoint": "E396",
+    "previous_scope": "31RPG.E. Match product CSV rows to effective catalog.units and the organization base currency. Check a clean CSV and a mixed CSV. Product creation, provenance on registration and logical rollback remain open.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -728,7 +775,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Match product CSV rows to effective catalog.units and the organization base currency. Check a clean CSV and a mixed CSV. Product creation, provenance on registration and logical rollback remain open.",
+    "scope": "31RPG.E. Register one reviewed CSV of products as private drafts for a selected branch and an enabled tax profile. Recheck units, currency, duplicates, session and access at confirmation. Retain the original CSV, provenance per line, a catalog revision and an audited receipt. Leave stock, publication, permissions and acceptance unchanged. Logical reversal remains pending.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1298,13 +1345,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_PRODUCT_IMPORT_REFERENCE_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E396",
+  "cause": "E_CATALOG_PRODUCT_IMPORT_REGISTRATION_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E397",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e396_validation_450509a7e8404762a552e5080a343aa3.zip",
-  "evidence_sha256": "fea28197739c8d7b47f26a89f8b8b490fb16237c4fcfa51c8bd4413efb6bdd5c",
+  "evidence_archive": "nexo_e397_validation_45a968a8a93d46ee9d1e0a819c764e3b.zip",
+  "evidence_sha256": "2e3949640be3f0de7d7af3328fd4e4917ee951e5448c1597412f92c0bb76e13c",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1329,15 +1376,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 104,
-    "admin_native_fresh": 104,
+    "admin_native": 114,
+    "admin_native_fresh": 114,
     "admin_native_reused": 0,
-    "http": 30,
-    "server_jvm": 249,
+    "http": 37,
+    "server_jvm": 264,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 249,
+    "server_jvm_fresh": 264,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T19:07:17.690384+00:00"
+  "verified_at": "2026-12-13T19:37:59.459828+00:00"
 }
