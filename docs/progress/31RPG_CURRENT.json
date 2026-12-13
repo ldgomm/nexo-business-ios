@@ -181,6 +181,34 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
+    "catalog_discovery_moderation": {
+      "approval_visibility": "PUBLIC_PENDING_REVIEW",
+      "audit": "CATALOG.DISCOVERY.MODERATED",
+      "decisions": [
+        "APPROVE",
+        "REJECT"
+      ],
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "operational_status_unchanged": true,
+      "permission": "catalog.discovery.moderate",
+      "preview_validity_seconds": 300,
+      "publication": false,
+      "reader_permission": "catalog.local.view",
+      "rejection_visibility": "PRIVATE",
+      "remaining_commands": "Publication controls, withdrawal and suspension",
+      "reviewer_distinct_from_requester": true,
+      "role": "CATALOG_DISCOVERY_MODERATOR",
+      "scope": "ORGANIZATION",
+      "staging_admin_can_moderate": false,
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "staging_test": "READER_ACCESS_AND_DENIAL",
+      "system_role_required": true,
+      "verified_at": "2026-12-13T03:24:16.776370+00:00",
+      "version": 223,
+      "workflow_test": "ISOLATED_POSTGRESQL_AND_KTOR"
+    },
     "catalog_discovery_review": {
       "catalogue_writes": 0,
       "organization": "org_altos_del_murco_staging",
@@ -222,7 +250,7 @@
       "version": 222,
       "workflow_test": "ISOLATED_POSTGRESQL_AND_KTOR"
     },
-    "checkpoint": "E390",
+    "checkpoint": "E391",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -502,8 +530,8 @@
       "verified_at": "2026-12-01T17:19:38.054283+00:00",
       "visible_receipts": 3
     },
-    "previous_checkpoint": "E389",
-    "previous_scope": "31RPG.E. Consult organization catalogue items pending external review in Admin iOS, reconcile all pages and distinguish visibility from operational status. External commands and grouped manual acceptance remain pending.",
+    "previous_checkpoint": "E390",
+    "previous_scope": "31RPG.E. Submit a private product for external review after explicit confirmation. The item remains hidden. Platform moderation and grouped manual acceptance remain open.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -543,7 +571,7 @@
       "AR/AP terms, limits and policies without rewriting balances; authorized adjustment commands",
       "Grouped native manual acceptance and E closure"
     ],
-    "scope": "31RPG.E. Submit a private product for external review after explicit confirmation. The item remains hidden. Platform moderation and grouped manual acceptance remain open.",
+    "scope": "31RPG.E. Review external catalogue requests with a separate system reviewer. Approval keeps products hidden. Rejection restores private visibility. Publication controls and grouped manual acceptance remain open.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1113,13 +1141,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_DISCOVERY_SUBMISSION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E390",
+  "cause": "E_CATALOG_DISCOVERY_MODERATION_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E391",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e390_validation_a7a8abca49ee4b139baba2f93e500627.zip",
-  "evidence_sha256": "8cc2d06f2cd4e96707495361bd49722864846c6d1aee142374488d026bfac5d0",
+  "evidence_archive": "nexo_e391_validation_9898398228924485b1ca0e8ec09c4819.zip",
+  "evidence_sha256": "92e8b0856406355569f552fe4279ba37c634713405efa0bb27edd5e03b359d24",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -1144,15 +1172,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 325,
-    "admin_native_fresh": 325,
+    "admin_native": 332,
+    "admin_native_fresh": 332,
     "admin_native_reused": 0,
     "http": 7,
-    "server_jvm": 196,
+    "server_jvm": 209,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 196,
+    "server_jvm_fresh": 209,
     "server_jvm_reused": 0,
-    "swift_postgresql": 1
+    "swift_postgresql": 2
   },
-  "verified_at": "2026-12-13T03:04:39.750193+00:00"
+  "verified_at": "2026-12-13T03:24:16.776370+00:00"
 }
