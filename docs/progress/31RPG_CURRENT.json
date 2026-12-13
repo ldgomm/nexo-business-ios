@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E410",
+    "checkpoint": "E411",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1087,6 +1087,45 @@
       "staging_orders_using_defaults": 0,
       "staging_revision_rows": 0,
       "verified_at": "2026-12-03T01:17:00.549626+00:00"
+    },
+    "customer_shipment_evidence": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 278,
+      "checkpoint": "E411",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 392,
+      "new_native": 4,
+      "new_server": 4,
+      "permissions": [
+        "business.full_access"
+      ],
+      "pilot_writes": false,
+      "proof": "logistics.proof_of_deliveries",
+      "read": "logistics.deliveries",
+      "scope": "EXISTING_HANDOFF_ONLY",
+      "server_cases": 454,
+      "shipment_writes": false,
+      "source": "commerce.sales_order_lines",
+      "staging_checks": {
+        "access": true,
+        "cases": {
+          "anonymous": 401,
+          "cursor": 400,
+          "missing": 404,
+          "scope": 400,
+          "version": 400
+        },
+        "lines": 0,
+        "requests": 5,
+        "result": "PASS",
+        "shipments": 0,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-13T22:59:29.099056+00:00"
     },
     "customer_status": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1424,8 +1463,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T22:46:12.060516+00:00"
     },
-    "previous_checkpoint": "E409",
-    "previous_scope": "31RPG.E. Review a customer sales order in Admin. Check the stored approval and credit decision, all lines, unit evidence and inventory reservations. Confirm through commerce.confirm_sales_order with a session-bound review, a reason and a durable idempotent receipt. Preserve stock, historical payment terms, credit decisions and balances.",
+    "previous_checkpoint": "E410",
+    "previous_scope": "31RPG.E. Review and confirm exact base quantities for a customer pickup or a completed service. Require a verified immutable F08 attachment already belonging to the selected order. Apply commerce.record_sales_order_fulfilment and link the evidence in the same transaction. Preserve F03 holds until line completion and distinguish fulfilment from financial and stock postings.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1505,7 +1544,7 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T22:36:14.876707+00:00"
     },
-    "scope": "31RPG.E. Review and confirm exact base quantities for a customer pickup or a completed service. Require a verified immutable F08 attachment already belonging to the selected order. Apply commerce.record_sales_order_fulfilment and link the evidence in the same transaction. Preserve F03 holds until line completion and distinguish fulfilment from financial and stock postings.",
+    "scope": "31RPG.E. Compare existing order shipment handoffs with permitted logistics shipment and delivery records for the order recipient. Derive delivery only from a matching immutable proof and F08 evidence. Show quantities and operational references in Admin without exposing recipient data. Keep Commerce, inventory, financial and logistics records read-only.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2075,13 +2114,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_ORDER_LINE_FULFILMENT_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E410",
+  "cause": "E_CUSTOMER_SHIPMENT_EVIDENCE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E411",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e410_validation_460c67e6162d47dab08b74b77c0b5348.zip",
-  "evidence_sha256": "954e06b626e5e3f3306960ef49b66e94752d873ebf208bff5984d48ab901d1ac",
+  "evidence_archive": "nexo_e411_validation_0bae98130072490b96875893010e170f.zip",
+  "evidence_sha256": "b200ba047606c0e488d8f6256ddbeeca14b7a746e7ba32b6f73341300f296b75",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2106,15 +2145,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 388,
-    "admin_native_fresh": 388,
+    "admin_native": 392,
+    "admin_native_fresh": 392,
     "admin_native_reused": 0,
-    "http": 241,
-    "server_jvm": 450,
+    "http": 246,
+    "server_jvm": 454,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 450,
+    "server_jvm_fresh": 454,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T22:46:12.060516+00:00"
+  "verified_at": "2026-12-13T22:59:29.099056+00:00"
 }
