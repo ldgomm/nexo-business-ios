@@ -894,7 +894,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E424",
+    "checkpoint": "E425",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1558,8 +1558,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E423",
-    "previous_scope": "31RPG.E. Serve supplier statements in Admin and Business from confirmed documents, recorded source credits and signed payment allocations. Keep both entries for reversed payments. Enforce the existing branch, currency and statement permission, audit reads and keep a running balance across windows and pages. Prevent mixed or inconsistent statements. Do not change the ledger, grants or payment terms.",
+    "previous_checkpoint": "E424",
+    "previous_scope": "31RPG.E. Add the existing supplier statement CSV endpoint for both apps. Require the active purchases module, explicit view and export permissions, the same organisation and branch scope as the statement and a recent sign-in. Include every movement in the chosen period, verify the totals and record a separate access receipt. Submit no pilot payment or balance command. Test authorised exports on synthetic records only.",
     "procurement_versions": {
       "active_catalog_units": 1,
       "authority": "business.full_access",
@@ -1723,6 +1723,50 @@
       "staging_requests": 37,
       "verified_at": "2026-12-01T04:32:15.971155+00:00"
     },
+    "purchasing_module_scope": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 733,
+      "checkpoint": "E425",
+      "effective": "valid_from inclusive, valid_to exclusive",
+      "failure": "module_not_available",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "module": "module.purchases",
+      "native_cases": 657,
+      "new_native": 4,
+      "new_server": 5,
+      "pilot_updates": false,
+      "profile": "F10",
+      "server_cases": 604,
+      "staging_checks": {
+        "active": true,
+        "allowed": 12,
+        "cases": {
+          "admin_payables": 200,
+          "admin_purchase-orders": 200,
+          "admin_purchase-receipts": 200,
+          "admin_supplier-documents": 200,
+          "admin_supplier-payments": 200,
+          "admin_suppliers": 200,
+          "business_payables": 200,
+          "business_purchase-orders": 200,
+          "business_purchase-receipts": 200,
+          "business_supplier-documents": 200,
+          "business_supplier-payments": 200,
+          "business_suppliers": 200,
+          "context": 200
+        },
+        "configured": true,
+        "requests": 13,
+        "result": "PASS",
+        "settings_unchanged": true,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-14T02:05:10.770454+00:00"
+    },
     "remaining": [
       "External publication/moderation and remaining catalogue commands",
       "Attribute/provenance-aware category changes and platform taxonomy governance; scheduled pricing, versioned assignment and posting of operational conversions",
@@ -1815,7 +1859,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Add the existing supplier statement CSV endpoint for both apps. Require the active purchases module, explicit view and export permissions, the same organisation and branch scope as the statement and a recent sign-in. Include every movement in the chosen period, verify the totals and record a separate access receipt. Submit no pilot payment or balance command. Test authorised exports on synthetic records only.",
+    "scope": "31RPG.E. Require the current module.purchases setting and any active business profile for purchase orders, receipts, supplier records, debts, payments, statements and downloads. Keep all existing permissions and branch checks. Make Admin check the selected organisation and session before displaying purchasing controls. Exercise missing, expired, future, disabled and conflicting test configurations. No staging settings, schema or grants change.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2758,13 +2802,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_STATEMENT_CSV_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E424",
+  "cause": "E_PURCHASING_MODULE_SCOPE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E425",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e424_validation_58aa3f4eabfd4979b7f054a4e7bd2b7e.zip",
-  "evidence_sha256": "6c6f5a5af8e41f3e053306175e7c00ddde67a125f68772bed31595e37e0654c9",
+  "evidence_archive": "nexo_e425_validation_e9a99afcbcfe4e30962deb146f8eb400.zip",
+  "evidence_sha256": "b1cc973d48af07824c23a1fabc28124c1322ca427f8f368763ec3ea03253e11a",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2789,15 +2833,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 631,
-    "admin_native_fresh": 631,
+    "admin_native": 657,
+    "admin_native_fresh": 657,
     "admin_native_reused": 0,
-    "http": 436,
-    "server_jvm": 594,
+    "http": 449,
+    "server_jvm": 604,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 594,
+    "server_jvm_fresh": 604,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-14T01:53:44.873092+00:00"
+  "verified_at": "2026-12-14T02:05:10.770454+00:00"
 }
