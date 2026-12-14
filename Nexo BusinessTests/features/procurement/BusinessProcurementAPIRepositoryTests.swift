@@ -253,13 +253,15 @@ class BusinessProcurementAPIRepositoryTests: XCTestCase {
         XCTAssertEqual(jsonRequest.queryDictionary["cursor"], "cursor_statement")
 
         client.dataResponse = APIDataResponse(
-            data: Data("fecha,documento,debito,credito,saldo\n".utf8),
+            data: Data("fecha,origen,descripcion,cargo,abono,saldo,moneda\n".utf8),
             statusCode: 200,
             headers: [
                 "content-type": "text/csv; charset=utf-8",
                 "Content-Disposition": "attachment; filename=\"../supplier-statement.csv\"",
                 "X-Nexo-Export-Type": "supplier_statement",
                 "X-Nexo-Export-Version": "27R.J.v1",
+                "X-Nexo-Export-Row-Count": "0",
+                "X-Nexo-Export-SHA256": "7218dbdd2bf3e7f3b1dc241451b7ffb85d837427a13f5f6f0ba1dd62c88a528f",
             ]
         )
         let downloaded = try await repository.downloadSupplierStatementCSV(

@@ -580,7 +580,9 @@ class BusinessProcurementAPIRepository: BusinessProcurementRepository, @unchecke
         supplierId: String,
         filters: BusinessProcurementSupplierStatementFilters
     ) async throws -> BusinessProcurementSupplierStatementResponse {
-        try await apiClient.send(
+        guard supplierId.range(of: #"^sup_[A-Za-z0-9][A-Za-z0-9._-]{0,123}\z"#, options: .regularExpression) != nil
+        else { throw APIError.invalidURL }
+        return try await apiClient.send(
             APIRequest(
                 method: .get,
                 path: BusinessProcurementRoutes.supplierStatement(supplierId),
@@ -598,6 +600,9 @@ class BusinessProcurementAPIRepository: BusinessProcurementRepository, @unchecke
         supplierId: String,
         filters: BusinessProcurementSupplierStatementFilters
     ) async throws -> BusinessProcurementDownloadedFile {
+        guard supplierId.range(of: #"^sup_[A-Za-z0-9][A-Za-z0-9._-]{0,123}\z"#, options: .regularExpression) != nil
+        else { throw APIError.invalidURL }
+        try Task.checkCancellation()
         let dataClient = try requiredDataClient()
         let response = try await dataClient.sendData(
             APIRequest<EmptyResponse>(
@@ -607,9 +612,14 @@ class BusinessProcurementAPIRepository: BusinessProcurementRepository, @unchecke
                 headers: contextHeaders(
                     organizationId: organizationId,
                     branchId: filters.branchId
-                )
+                ),
+                allowsAutomaticRetry: false
             )
         )
+        guard await SupplierStatementCSV.accepts(
+            response, currency: filters.currency, from: filters.from, to: filters.to, asOf: filters.asOf
+        ) else { throw APIError.decodingFailed("El CSV de movimientos no coincide con el estado de cuenta solicitado.") }
+        try Task.checkCancellation()
         return try persist(
             response: response,
             fallbackFileName: "supplier-statement-\(supplierId).csv",

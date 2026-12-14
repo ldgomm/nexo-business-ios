@@ -894,7 +894,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E423",
+    "checkpoint": "E424",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1558,8 +1558,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E422",
-    "previous_scope": "31RPG.E. Enforce numeric version preconditions on existing supplier, order, receipt, invoice and payment commands. Validate under the current row lock, preserve recognised retries, and reject stale actions before any stock or ledger effect. Resolve the individual Business detail reads through the existing branch and field checks. Refuse an older detail in Admin. Require a fresh Business review after a conflict. Keep PostgreSQL versions and the existing state transitions authoritative.",
+    "previous_checkpoint": "E423",
+    "previous_scope": "31RPG.E. Serve supplier statements in Admin and Business from confirmed documents, recorded source credits and signed payment allocations. Keep both entries for reversed payments. Enforce the existing branch, currency and statement permission, audit reads and keep a running balance across windows and pages. Prevent mixed or inconsistent statements. Do not change the ledger, grants or payment terms.",
     "procurement_versions": {
       "active_catalog_units": 1,
       "authority": "business.full_access",
@@ -1815,7 +1815,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Serve supplier statements in Admin and Business from confirmed documents, recorded source credits and signed payment allocations. Keep both entries for reversed payments. Enforce the existing branch, currency and statement permission, audit reads and keep a running balance across windows and pages. Prevent mixed or inconsistent statements. Do not change the ledger, grants or payment terms.",
+    "scope": "31RPG.E. Add the existing supplier statement CSV endpoint for both apps. Require the active purchases module, explicit view and export permissions, the same organisation and branch scope as the statement and a recent sign-in. Include every movement in the chosen period, verify the totals and record a separate access receipt. Submit no pilot payment or balance command. Test authorised exports on synthetic records only.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2179,6 +2179,56 @@
       "staging_requests": 12,
       "suppliers": 3,
       "verified_at": "2026-12-01T00:12:03.746334+00:00"
+    },
+    "supplier_statement_csv": {
+      "access_event": "PROCUREMENT.STATEMENT.EXPORTED",
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 726,
+      "checkpoint": "E424",
+      "contract": "27R.J.v1",
+      "export": "supplier_statements.export",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "max_lines": 100000,
+      "native_cases": 631,
+      "new_native": 5,
+      "new_server": 5,
+      "pilot_downloads": false,
+      "recent_primary_session_seconds": 300,
+      "server_cases": 594,
+      "staging_checks": {
+        "cases": {
+          "admin_anonymous": 401,
+          "admin_branch": 400,
+          "admin_currency": 400,
+          "admin_cursor": 400,
+          "admin_date": 400,
+          "admin_duplicate": 400,
+          "admin_interval": 400,
+          "admin_limit": 400,
+          "admin_unknown": 404,
+          "business_anonymous": 401,
+          "business_branch": 400,
+          "business_currency": 400,
+          "business_cursor": 400,
+          "business_date": 400,
+          "business_duplicate": 400,
+          "business_interval": 400,
+          "business_limit": 400,
+          "business_unknown": 404
+        },
+        "downloads": 0,
+        "export_events": 0,
+        "requests": 18,
+        "result": "PASS",
+        "unchanged": true,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-14T01:53:44.873092+00:00",
+      "view": "supplier_statements.view"
     },
     "supplier_statements": {
       "access_event": "PROCUREMENT.STATEMENT.VIEWED",
@@ -2708,13 +2758,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_STATEMENTS_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E423",
+  "cause": "E_SUPPLIER_STATEMENT_CSV_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E424",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e423_validation_d5c0d0958c9c42d4ae6da11efbc33ca3.zip",
-  "evidence_sha256": "cd78c541ab284c58511520b9e42f2d9c5a3f8207b8e4b424deb8a3791ccf6c71",
+  "evidence_archive": "nexo_e424_validation_58aa3f4eabfd4979b7f054a4e7bd2b7e.zip",
+  "evidence_sha256": "6c6f5a5af8e41f3e053306175e7c00ddde67a125f68772bed31595e37e0654c9",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2739,15 +2789,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 626,
-    "admin_native_fresh": 626,
+    "admin_native": 631,
+    "admin_native_fresh": 631,
     "admin_native_reused": 0,
-    "http": 418,
-    "server_jvm": 589,
+    "http": 436,
+    "server_jvm": 594,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 589,
+    "server_jvm_fresh": 594,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-14T01:42:06.072070+00:00"
+  "verified_at": "2026-12-14T01:53:44.873092+00:00"
 }

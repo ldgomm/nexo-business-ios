@@ -74,6 +74,9 @@ class URLSessionAPIClient: APIDataClient, @unchecked Sendable {
             return try decoder.decode(Response.self, from: data)
         } catch {
             #if DEBUG
+            if Self.isPrivateProcurementPath(request.path) {
+                throw APIError.decodingFailed("No se pudo leer la respuesta de compras.")
+            }
             print("❌ DECODING ERROR")
             print(error)
             if let responseString = String(data: data, encoding: .utf8) {
@@ -122,6 +125,11 @@ class URLSessionAPIClient: APIDataClient, @unchecked Sendable {
                 result[key] = String(describing: entry.value)
             }
         )
+    }
+
+    nonisolated static func isPrivateProcurementPath(_ path: String?) -> Bool {
+        guard let path else { return true }
+        return path.hasPrefix("/api/v1/business/procurement/")
     }
 
     private func makeURLRequest<Response: Decodable>(
@@ -194,6 +202,7 @@ class URLSessionAPIClient: APIDataClient, @unchecked Sendable {
 
     #if DEBUG
     private func debugPrintRequest(_ request: URLRequest, includeBody: Bool) {
+        guard !Self.isPrivateProcurementPath(request.url?.path) else { return }
         print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
         print("➡️ API REQUEST")
         print("METHOD:", request.httpMethod ?? "")
@@ -217,6 +226,7 @@ class URLSessionAPIClient: APIDataClient, @unchecked Sendable {
     }
 
     private func debugPrintJSONResponse(data: Data, http: HTTPURLResponse, urlRequest: URLRequest) {
+        guard !Self.isPrivateProcurementPath(urlRequest.url?.path) else { return }
         print("⬅️ API RESPONSE")
         print("STATUS:", http.statusCode)
         print("URL:", urlRequest.url?.absoluteString ?? "")
@@ -229,6 +239,7 @@ class URLSessionAPIClient: APIDataClient, @unchecked Sendable {
     }
 
     private func debugPrintBinaryResponse(data: Data, http: HTTPURLResponse, urlRequest: URLRequest) {
+        guard !Self.isPrivateProcurementPath(urlRequest.url?.path) else { return }
         print("⬅️ API DATA RESPONSE")
         print("STATUS:", http.statusCode)
         print("URL:", urlRequest.url?.absoluteString ?? "")

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CryptoKit
 import XCTest
 @testable import Nexo_Business
 
@@ -493,6 +494,122 @@ class BusinessSupplierStatementViewModelTests: XCTestCase {
         }
     }
 
+    private var exportHeading: String { "fecha,origen,descripcion,cargo,abono,saldo,moneda\r\n" }
+
+    private var exportedMovements: [String] { [
+        "2026-01-12T00:00:00Z,SUPPLIER_DOCUMENT,Documento de proveedor,11.000001,0,11.000001,USD",
+        "2026-01-12T00:00:00Z,SOURCE_PAYMENT,Pago al registrar el documento,0,1,10.000001,USD",
+        "2026-01-31T00:00:00Z,PAYMENT_ALLOCATION,Pago aplicado,0,1.3,8.700001,USD",
+        "2026-02-01T12:00:00.123456Z,PAYMENT_ALLOCATION_REVERSAL,Reversión de pago,1.3,0,10.000001,USD"
+    ] }
+
+    private func statementExport(
+        _ lines: [String], custom: [String: String] = [:], status: Int = 200, raw: Data? = nil
+    ) -> APIDataResponse {
+        let data = raw ?? Data((exportHeading + lines.map { $0 + "\r\n" }.joined()).utf8)
+        let headers = [
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": "attachment; filename=\"supplier-statement.csv\"",
+            "X-Nexo-Export-Type": "supplier_statement",
+            "X-Nexo-Export-Version": "27R.J.v1",
+            "X-Nexo-Export-Row-Count": String(lines.count),
+            "X-Nexo-Export-SHA256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        ]
+        return APIDataResponse(data: data, statusCode: status, headers: headers.merging(custom) { _, new in new })
+    }
+
+    private func verifyExport(_ response: APIDataResponse, from: String? = nil, to: String? = nil, asOf: String? = nil) async -> Bool {
+        await SupplierStatementCSV.accepts(response, currency: "USD", from: from, to: to, asOf: asOf)
+    }
+
+    func testSupplierCSVValidatesAllFourMovementsAndAnIntervalStartingWithACredit() async {
+        let lines = exportedMovements
+        let full = await verifyExport(statementExport(lines), asOf: "2026-02-01")
+        let carried = await verifyExport(statementExport([lines[2]]), from: "2026-01-31", to: "2026-01-31")
+        let empty = await verifyExport(statementExport([]))
+        XCTAssertTrue(full && carried && empty)
+        let unbalanced = await verifyExport(statementExport([lines[2]]))
+        let late = await verifyExport(statementExport(lines), asOf: "2026-01-31")
+        let early = await verifyExport(statementExport(lines), from: "2026-01-13")
+        let after = await verifyExport(statementExport(lines), to: "2026-01-31")
+        XCTAssertFalse(unbalanced || late || early || after)
+    }
+
+    func testSupplierCSVRejectsFalseHeadersAmbiguousCountsAndTruncatedOrDifferentBytes() async {
+        let content = exportedMovements
+        for bad in [
+            ["Content-Type": "text/html"], ["Content-Type": "application/not-text/csv"],
+            ["Content-Type": "text/csv; charset=iso-8859-1"], ["content-type": "text/html"],
+            ["X-Nexo-Export-Type": "supplier_payments"], ["X-Nexo-Export-Version": "27R.L.v1"],
+            ["X-Nexo-Export-Row-Count": "3"], ["X-Nexo-Export-Row-Count": "+4"],
+            ["X-Nexo-Export-Row-Count": "100001"], ["X-Nexo-Export-SHA256": String(repeating: "f", count: 64)]
+        ] {
+            let result = await verifyExport(statementExport(content, custom: bad))
+            XCTAssertFalse(result)
+        }
+        for bad in [Data(), Data([0xff, 10]), Data(exportHeading.dropLast().utf8),
+                    Data("<html>\n".utf8), Data((exportHeading + "\r\n").utf8)] {
+            let result = await verifyExport(statementExport([], raw: bad))
+            XCTAssertFalse(result)
+        }
+        let partial = await verifyExport(statementExport(content, status: 206))
+        XCTAssertFalse(partial)
+    }
+
+    func testSupplierCSVRejectsFormulaTextInvalidDatesAmountsCurrencyAndReorderedRowsEvenWithAValidDigest() async {
+        let lines = exportedMovements
+        for (before, after) in [
+            ("USD", "EUR"), ("2026-01-12", "2026-02-29"), ("00:00:00", "24:00:00"),
+            ("Documento de proveedor", "=1+2"), ("Documento de proveedor", "Private note"),
+            ("Documento de proveedor", "Texto,adicional"), ("SUPPLIER_DOCUMENT", "PAYMENT_ALLOCATION"),
+            ("11.000001", "11.0000001"), ("11.000001", "11e3"), ("11.000001", "+11"),
+            ("11.000001", "-11"), ("11.000001", "0011"), (",0,11", ",1,11")
+        ] {
+            let response = statementExport([lines[0].replacingOccurrences(of: before, with: after)])
+            let valid = await verifyExport(response)
+            XCTAssertFalse(valid, after)
+        }
+        var tampered = lines
+        tampered[1] = lines[1].replacingOccurrences(of: "10.000001", with: "10")
+        let wrongBalance = await verifyExport(statementExport(tampered))
+        tampered[1] = lines[1].replacingOccurrences(of: "2026-01-12", with: "2026-02-01")
+        let wrongDate = await verifyExport(statementExport(tampered))
+        XCTAssertFalse(wrongBalance || wrongDate)
+    }
+
+    func testSupplierDownloadDoesNotStoreAnIncorrectChecksumOrDispatchAnInvalidSupplierPath() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let bad = statementExport(exportedMovements, custom: ["X-Nexo-Export-SHA256": "invalid"])
+        let client = QueuedSupplierStatementsAPIClient(responses: [], dataResponses: [bad])
+        let model = makeViewModel(permissions: [BusinessProcurementPermission.supplierStatementsView,
+            BusinessProcurementPermission.supplierStatementsExport], client: client, downloadDirectory: folder)
+        await model.exportCSV()
+        XCTAssertNil(model.downloadedCSVFile)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.lastFailureWasExport)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        let repository = BusinessProcurementAPIRepository(apiClient: client, downloadDirectory: folder)
+        for id in ["../sup_1", "sup_1?currency=EUR", "sup_1\n", "sup_1%2Fother"] {
+            do {
+                _ = try await repository.downloadSupplierStatementCSV(organizationId: "org_1", supplierId: id,
+                    filters: .init(currency: "USD"))
+                XCTFail("Invalid supplier accepted")
+            } catch { XCTAssertEqual(error as? APIError, .invalidURL) }
+        }
+        XCTAssertEqual(client.capturedDataRequests.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testProcurementDiagnosticsProtectStatementRequestsAndUnsuccessfulDecoding() {
+        for path in [BusinessProcurementRoutes.supplierStatement("sup_1"),
+                     BusinessProcurementRoutes.supplierStatementCSV("sup_1"),
+                     BusinessProcurementRoutes.supplierPayments, BusinessProcurementRoutes.supplierDocuments] {
+            XCTAssertTrue(URLSessionAPIClient.isPrivateProcurementPath(path))
+        }
+        XCTAssertTrue(URLSessionAPIClient.isPrivateProcurementPath(nil))
+        XCTAssertFalse(URLSessionAPIClient.isPrivateProcurementPath("/api/v1/business/health"))
+    }
+
     private func makeViewModel(
         activeModules: Set<ModuleCode> = [.modulePurchases],
         permissions: Set<String> = [
@@ -539,6 +656,8 @@ class BusinessSupplierStatementViewModelTests: XCTestCase {
                 "Content-Disposition": "attachment; filename=\"../supplier-statement.csv\"",
                 "X-Nexo-Export-Type": "supplier_statement",
                 "X-Nexo-Export-Version": "27R.J.v1",
+                "X-Nexo-Export-Row-Count": "0",
+                "X-Nexo-Export-SHA256": "7218dbdd2bf3e7f3b1dc241451b7ffb85d837427a13f5f6f0ba1dd62c88a528f",
             ]
         )
     }
@@ -715,6 +834,7 @@ private class QueuedSupplierStatementsAPIClient: APIDataClient, @unchecked Senda
     }
 
     func sendData(_ request: APIRequest<EmptyResponse>) async throws -> APIDataResponse {
+        XCTAssertFalse(request.allowsAutomaticRetry)
         capturedDataRequests.append(
             CapturedSupplierStatementRequest(
                 method: request.method,
