@@ -402,7 +402,8 @@ class BusinessSupplierPaymentDetailViewModel {
     var referenceWarning: String? { hasLoaded ? storedReferenceWarning : nil }
     var authorizationID: UUID? { hasLoaded ? storedAuthorizationID : nil }
     var canViewSensitiveEvidence: Bool { hasCurrentContext && accessPolicy.allows(BusinessProcurementPermission.supplierPaymentsSensitiveView) }
-    var canVoid: Bool { hasCurrentContext && accessPolicy.canVoidSupplierPayment(status: supplierPayment.status) }
+    private var rejectedVersion: Int64?
+    var canVoid: Bool { rejectedVersion == nil && hasCurrentContext && accessPolicy.canVoidSupplierPayment(status: supplierPayment.status) }
     var isLoading: Bool { loading && requestGeneration == accessScope.generation }
     var isVoiding: Bool { voiding && requestGeneration == accessScope.generation }
     var isBusy: Bool { isLoading || isVoiding }
@@ -452,6 +453,11 @@ class BusinessSupplierPaymentDetailViewModel {
             guard matchesIdentity(response.data) else { errorMessage = "La respuesta no corresponde a este pago a proveedor."; return }
             let references = try await readReferences(for: response.data, operation: operation, generation: generation)
             guard isCurrent(operation, generation), accessScope.acceptRead(generation) else { return }
+            guard response.data.version > (rejectedVersion ?? 0) else {
+                errorMessage = "Falta la versión actual del pago. Vuelve a consultar el detalle."
+                return
+            }
+            rejectedVersion = nil
             storedPayment = response.data; storedSupplierName = references.supplier
             storedPayableReferences = references.payables; storedReferenceWarning = references.warning
             contextGeneration = generation; readGeneration = generation; storedAuthorizationID = UUID()
@@ -469,6 +475,7 @@ class BusinessSupplierPaymentDetailViewModel {
         guard canView else { errorMessage = "No tienes permiso para consultar este pago a proveedor."; return nil }
         guard accessPolicy.allows(BusinessProcurementPermission.supplierPaymentsVoid) else { errorMessage = "No tienes permiso para anular pagos a proveedores."; return nil }
         guard hasCurrentContext, let current = storedPayment else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
+        guard rejectedVersion == nil else { return nil }
         guard current.status == .recorded else { errorMessage = "Solo un pago registrado puede anularse. Actualiza el detalle para confirmar su estado."; return nil }
         guard current.version > 0 else { errorMessage = "No se encontró una versión válida del pago."; return nil }
         let normalizedReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -501,7 +508,10 @@ class BusinessSupplierPaymentDetailViewModel {
             if BusinessReadAccessState.isDenial(error) {
                 accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
             } else if error is CancellationError { conceal() }
-            else if let error = error as? APIError { errorMessage = supplierPaymentVoidErrorMessage(error) }
+            else if let error = error as? APIError {
+                if error.requiresProcurementRefresh { rejectedVersion = current.version }
+                errorMessage = supplierPaymentVoidErrorMessage(error)
+            }
             else { errorMessage = error.localizedDescription }
             return nil
         }
@@ -589,7 +599,7 @@ class BusinessSupplierPaymentDetailViewModel {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "El pago cambió en el servidor. Actualiza el detalle antes de reintentar."
         case "procurement_state_conflict":
             return "El estado del pago cambió. Actualiza el detalle antes de continuar."

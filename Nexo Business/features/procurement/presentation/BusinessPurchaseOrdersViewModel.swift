@@ -340,6 +340,7 @@ class BusinessPurchaseOrderDetailViewModel {
     var isPerformingAction: Bool { performingAction && actionGeneration == accessScope.generation }
     var activeAction: BusinessPurchaseOrderAction? { isPerformingAction ? pendingAction : nil }
     var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || snapshotGeneration != accessScope.generation }
+    private var rejectedVersion: Int64?
     private var actionSnapshot: BusinessProcurementPurchaseOrderResponse? {
         !isAccessDenied && accessPolicy.isModuleActive && !organizationId.isEmpty && !orderId.isEmpty && !branchId.isEmpty ? snapshot : nil
     }
@@ -403,29 +404,29 @@ class BusinessPurchaseOrderDetailViewModel {
     }
 
     var canEdit: Bool {
-        guard let purchaseOrder = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseOrder = actionSnapshot else { return false }
         return accessPolicy.canEditPurchaseOrder(status: purchaseOrder.status) &&
         canViewCosts &&
         purchaseOrder.lines.allSatisfy { $0.unitCost != nil && $0.discountAmount != nil }
     }
 
     var canSend: Bool {
-        guard let purchaseOrder = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseOrder = actionSnapshot else { return false }
         return accessPolicy.canSendPurchaseOrder(status: purchaseOrder.status) && canViewCosts
     }
 
     var canCancel: Bool {
-        guard let purchaseOrder = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseOrder = actionSnapshot else { return false }
         return accessPolicy.canCancelPurchaseOrder(status: purchaseOrder.status)
     }
 
     var canClose: Bool {
-        guard let purchaseOrder = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseOrder = actionSnapshot else { return false }
         return accessPolicy.canClosePurchaseOrder(status: purchaseOrder.status)
     }
 
     var canReceive: Bool {
-        guard let purchaseOrder = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseOrder = actionSnapshot else { return false }
         return accessPolicy.canReceivePurchaseOrder(status: purchaseOrder.status)
     }
 
@@ -474,6 +475,11 @@ class BusinessPurchaseOrderDetailViewModel {
                 errorMessage = "El servidor devolvió otra orden o sucursal."; return
             }
             guard accessScope.acceptRead(generation) else { return }
+            guard response.data.version > (rejectedVersion ?? 0) else {
+                errorMessage = "El servidor aún no devolvió la versión actual. Vuelve a consultar el detalle."
+                return
+            }
+            rejectedVersion = nil
             snapshot = response.data; readGeneration = generation; snapshotGeneration = generation
         } catch {
             guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
@@ -502,6 +508,7 @@ class BusinessPurchaseOrderDetailViewModel {
     ) async -> BusinessProcurementPurchaseOrderResponse? {
         guard !isPerformingAction, !isLoading, !Task.isCancelled else { return nil }
         guard let purchaseOrder = actionSnapshot else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
+        guard rejectedVersion == nil else { return nil }
         guard isActionAllowed(action) else {
             errorMessage = "La acción ya no está disponible para el estado actual o tus permisos."
             return nil
@@ -556,6 +563,7 @@ class BusinessPurchaseOrderDetailViewModel {
             if BusinessReadAccessState.isDenial(error) {
                 accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
             } else if !(error is CancellationError) {
+                if (error as? APIError)?.requiresProcurementRefresh == true { rejectedVersion = purchaseOrder.version }
                 errorMessage = (error as? APIError).map(purchaseOrderActionErrorMessage) ?? "No fue posible completar la acción."
             }
             return nil
@@ -595,7 +603,7 @@ class BusinessPurchaseOrderDetailViewModel {
     private func purchaseOrderActionErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "La orden cambió en el servidor. Actualiza el detalle antes de reintentar."
         case "procurement_state_conflict":
             return "El estado de la orden cambió. Actualiza el detalle antes de continuar."

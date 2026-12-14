@@ -464,6 +464,7 @@ class BusinessPurchaseReceiptDetailViewModel {
     var isPerformingAction: Bool { performingAction && actionGeneration == accessScope.generation }
     var activeAction: BusinessPurchaseReceiptAction? { isPerformingAction ? pendingAction : nil }
     var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || snapshotGeneration != accessScope.generation }
+    private var rejectedVersion: Int64?
     private var actionSnapshot: BusinessProcurementPurchaseReceiptResponse? {
         !isAccessDenied && accessPolicy.isModuleActive && !organizationId.isEmpty && !receiptId.isEmpty && !branchId.isEmpty ? snapshot : nil
     }
@@ -530,7 +531,7 @@ class BusinessPurchaseReceiptDetailViewModel {
     }
 
     var canEdit: Bool {
-        guard let purchaseReceipt = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseReceipt = actionSnapshot else { return false }
         return accessPolicy.canEditPurchaseReceipt(status: purchaseReceipt.status) &&
         accessPolicy.allows(BusinessProcurementPermission.purchaseOrdersCostView) &&
         purchaseOrder != nil &&
@@ -538,12 +539,12 @@ class BusinessPurchaseReceiptDetailViewModel {
     }
 
     var canConfirm: Bool {
-        guard let purchaseReceipt = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseReceipt = actionSnapshot else { return false }
         return accessPolicy.canConfirmPurchaseReceipt(status: purchaseReceipt.status)
     }
 
     var canCancel: Bool {
-        guard let purchaseReceipt = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let purchaseReceipt = actionSnapshot else { return false }
         return accessPolicy.canCancelPurchaseReceipt(status: purchaseReceipt.status)
     }
 
@@ -603,6 +604,11 @@ class BusinessPurchaseReceiptDetailViewModel {
             }
             guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
             guard accessScope.acceptRead(generation) else { return }
+            guard response.data.version > (rejectedVersion ?? 0) else {
+                errorMessage = "El servidor aún no devolvió la versión actual. Vuelve a consultar el detalle."
+                return
+            }
+            rejectedVersion = nil
             snapshot = response.data; snapshotGeneration = generation; readGeneration = generation
             referenceOrder = references.order; referenceSupplier = references.supplier; warning = references.warning; referenceGeneration = generation
         } catch {
@@ -630,6 +636,7 @@ class BusinessPurchaseReceiptDetailViewModel {
     ) async -> BusinessProcurementPurchaseReceiptResponse? {
         guard !isPerformingAction, !isLoading, !Task.isCancelled else { return nil }
         guard let purchaseReceipt = actionSnapshot else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
+        guard rejectedVersion == nil else { return nil }
         guard isActionAllowed(action) else {
             errorMessage = "La acción ya no está disponible para el estado actual o tus permisos."
             return nil
@@ -690,6 +697,7 @@ class BusinessPurchaseReceiptDetailViewModel {
             if BusinessReadAccessState.isDenial(error) {
                 accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
             } else if !(error is CancellationError) {
+                if (error as? APIError)?.requiresProcurementRefresh == true { rejectedVersion = purchaseReceipt.version }
                 errorMessage = (error as? APIError).map(purchaseReceiptActionErrorMessage) ?? "No fue posible completar la acción de la recepción."
             }
             return nil
@@ -758,7 +766,7 @@ class BusinessPurchaseReceiptDetailViewModel {
     private func purchaseReceiptActionErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "La recepción cambió en el servidor. Actualiza el detalle antes de reintentar."
         case "procurement_state_conflict":
             return "El estado de la recepción cambió. Actualiza el detalle antes de continuar."

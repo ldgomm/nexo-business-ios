@@ -478,6 +478,9 @@ class BusinessSupplierPaymentsViewModelTests: XCTestCase {
             viewModel.errorMessage,
             "El pago cambió en el servidor. Actualiza el detalle antes de reintentar."
         )
+        XCTAssertFalse(viewModel.canVoid)
+        _ = await viewModel.void(reason: "Corrección autorizada")
+        XCTAssertEqual(client.capturedRequests.count, 1)
     }
 
     func testPaymentPresentationUsesBackendStatusMethodMoneyAndCounts() throws {

@@ -224,6 +224,7 @@ class BusinessPurchaseOrderFormViewModel {
     private let purchaseOrderId: String?
     private let purchaseOrderStatus: BusinessPurchaseOrderStatus?
     private let expectedVersion: Int64?
+    private(set) var needsVersionRefresh = false
     private let attachmentIds: [String]
     private let hasCompleteCostSnapshot: Bool
     private let createIdempotencyKey: IdempotencyKey
@@ -283,7 +284,7 @@ class BusinessPurchaseOrderFormViewModel {
     }
 
     var canSave: Bool {
-        hasCurrentAccess && !isSaving && inputValidationMessage == nil
+        !needsVersionRefresh && hasCurrentAccess && !isSaving && inputValidationMessage == nil
     }
 
     var accessValidationMessage: String? {
@@ -499,6 +500,7 @@ class BusinessPurchaseOrderFormViewModel {
     }
 
     func save() async -> BusinessProcurementPurchaseOrderResponse? {
+        guard !needsVersionRefresh else { return nil }
         guard !isRetired, !Task.isCancelled else { return nil }
         guard !isSaving else { return nil }
         if let accessValidationMessage {
@@ -553,6 +555,7 @@ class BusinessPurchaseOrderFormViewModel {
             guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
             handleFailure(error)
             if hasCurrentAccess, !(error is CancellationError) {
+                if isEditing, (error as? APIError)?.requiresProcurementRefresh == true { needsVersionRefresh = true }
                 errorMessage = (error as? APIError).map(purchaseOrderErrorMessage) ?? "No fue posible guardar la orden."
             }
             return nil
@@ -604,7 +607,7 @@ class BusinessPurchaseOrderFormViewModel {
     private func purchaseOrderErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "La orden cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
         case "procurement_state_conflict":
             return "El estado de la orden cambió. Actualiza el detalle antes de continuar."

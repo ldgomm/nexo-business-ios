@@ -352,6 +352,7 @@ class BusinessSupplierDocumentFormViewModel {
     private let supplierDocumentId: String?
     private let supplierDocumentStatus: BusinessSupplierDocumentStatus?
     private let expectedVersion: Int64?
+    private(set) var needsVersionRefresh = false
     private let createIdempotencyKey: IdempotencyKey
 
     init(
@@ -429,7 +430,7 @@ class BusinessSupplierDocumentFormViewModel {
     }
 
     var canSave: Bool {
-        !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
+        !needsVersionRefresh && !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
     }
 
     var hasSourceTotals: Bool {
@@ -616,6 +617,7 @@ class BusinessSupplierDocumentFormViewModel {
     }
 
     func save() async -> BusinessProcurementSupplierDocumentResponse? {
+        guard !needsVersionRefresh else { return nil }
         guard !isSaving, !isLoadingReferenceData, !Task.isCancelled else { return nil }
         if let accessValidationMessage {
             errorMessage = accessValidationMessage
@@ -667,6 +669,7 @@ class BusinessSupplierDocumentFormViewModel {
             if BusinessReadAccessState.isDenial(error) {
                 accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
             } else if !(error is CancellationError) {
+                if isEditing, (error as? APIError)?.requiresProcurementRefresh == true { needsVersionRefresh = true }
                 errorMessage = (error as? APIError).map(supplierDocumentErrorMessage) ?? "No fue posible guardar el documento."
             }
             return nil
@@ -747,7 +750,7 @@ class BusinessSupplierDocumentFormViewModel {
     private func supplierDocumentErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "El documento cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
         case "procurement_state_conflict":
             return "El estado del documento cambió. Actualiza el detalle antes de continuar."

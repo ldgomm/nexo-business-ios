@@ -219,6 +219,7 @@ class BusinessPurchaseReceiptFormViewModel {
     private let purchaseReceiptStatus: BusinessPurchaseReceiptStatus?
     private let purchaseReceiptContextMatchesOrder: Bool
     private let expectedVersion: Int64?
+    private(set) var needsVersionRefresh = false
     private let attachmentIds: [String]
     private let warehouseId: String?
     private let warehouseIssue: String?
@@ -325,7 +326,7 @@ class BusinessPurchaseReceiptFormViewModel {
     }
 
     var canSave: Bool {
-        !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
+        !needsVersionRefresh && !isSaving && accessValidationMessage == nil && inputValidationMessage == nil
     }
 
     var accessValidationMessage: String? {
@@ -450,6 +451,7 @@ class BusinessPurchaseReceiptFormViewModel {
     }
 
     func save() async -> BusinessProcurementPurchaseReceiptResponse? {
+        guard !needsVersionRefresh else { return nil }
         guard !isSaving, !Task.isCancelled else { return nil }
         if let accessValidationMessage {
             errorMessage = accessValidationMessage
@@ -503,6 +505,7 @@ class BusinessPurchaseReceiptFormViewModel {
             if BusinessReadAccessState.isDenial(error) {
                 accessScope.deny(); concealDraft(); errorMessage = BusinessReadAccessState.restrictedMessage
             } else if !(error is CancellationError) {
+                if isEditing, (error as? APIError)?.requiresProcurementRefresh == true { needsVersionRefresh = true }
                 errorMessage = (error as? APIError).map(purchaseReceiptErrorMessage) ?? "No fue posible guardar la recepción."
             }
             return nil
@@ -551,7 +554,7 @@ class BusinessPurchaseReceiptFormViewModel {
     private func purchaseReceiptErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "La recepción cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
         case "procurement_state_conflict":
             return "El estado de la recepción cambió. Actualiza el detalle antes de continuar."

@@ -496,6 +496,7 @@ class BusinessSupplierDocumentDetailViewModel {
     var isPerformingAction: Bool { performingAction && actionGeneration == accessScope.generation }
     var activeAction: BusinessSupplierDocumentAction? { isPerformingAction ? pendingAction : nil }
     var isAccessDenied: Bool { accessScope.organizationId != organizationId || accessScope.isDenied || snapshotGeneration != accessScope.generation }
+    private var rejectedVersion: Int64?
     private var actionSnapshot: BusinessProcurementSupplierDocumentResponse? {
         !isAccessDenied && accessPolicy.isModuleActive && !organizationId.isEmpty && !documentId.isEmpty && !branchId.isEmpty ? snapshot : nil
     }
@@ -576,17 +577,17 @@ class BusinessSupplierDocumentDetailViewModel {
     }
 
     var canEdit: Bool {
-        guard let supplierDocument = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let supplierDocument = actionSnapshot else { return false }
         return accessPolicy.canEditSupplierDocument(status: supplierDocument.status)
     }
 
     var canConfirm: Bool {
-        guard let supplierDocument = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let supplierDocument = actionSnapshot else { return false }
         return accessPolicy.canConfirmSupplierDocument(status: supplierDocument.status)
     }
 
     var canCancel: Bool {
-        guard let supplierDocument = actionSnapshot else { return false }
+        guard rejectedVersion == nil, let supplierDocument = actionSnapshot else { return false }
         return accessPolicy.canCancelSupplierDocument(status: supplierDocument.status)
     }
 
@@ -641,6 +642,11 @@ class BusinessSupplierDocumentDetailViewModel {
             }
             guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
             guard accessScope.acceptRead(generation) else { return }
+            guard response.data.version > (rejectedVersion ?? 0) else {
+                errorMessage = "El servidor aún no devolvió la versión actual. Vuelve a consultar el detalle."
+                return
+            }
+            rejectedVersion = nil
             snapshot = response.data; snapshotGeneration = generation; readGeneration = generation
             referenceSupplier = supplier; referencePayable = matchingPayable(response)
             warning = referenceMessage(response)
@@ -669,6 +675,7 @@ class BusinessSupplierDocumentDetailViewModel {
     ) async -> BusinessProcurementSupplierDocumentResponse? {
         guard !isPerformingAction, !isLoading, !Task.isCancelled else { return nil }
         guard let supplierDocument = actionSnapshot else { errorMessage = BusinessReadAccessState.restrictedMessage; return nil }
+        guard rejectedVersion == nil else { return nil }
         guard isActionAllowed(action) else {
             errorMessage = "La acción ya no está disponible para el estado actual o tus permisos."
             return nil
@@ -728,6 +735,7 @@ class BusinessSupplierDocumentDetailViewModel {
             if BusinessReadAccessState.isDenial(error) {
                 accessScope.deny(); conceal(); errorMessage = BusinessReadAccessState.restrictedMessage
             } else if !(error is CancellationError) {
+                if (error as? APIError)?.requiresProcurementRefresh == true { rejectedVersion = supplierDocument.version }
                 errorMessage = (error as? APIError).map(supplierDocumentActionErrorMessage) ?? "No fue posible completar la acción del documento."
             }
             return nil
@@ -776,7 +784,7 @@ class BusinessSupplierDocumentDetailViewModel {
     private func supplierDocumentActionErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
+        case "procurement_version_conflict", "procurement_version_precondition_required", "procurement_invalid_version":
             return "El documento cambió en el servidor. Actualiza el detalle antes de reintentar."
         case "procurement_state_conflict":
             return "El estado del documento cambió. Actualiza el detalle antes de continuar."

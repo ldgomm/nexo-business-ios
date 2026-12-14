@@ -167,7 +167,56 @@ class BusinessPurchaseOrderFormViewModelTests: XCTestCase {
             viewModel.errorMessage,
             "La orden cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
         )
+        XCTAssertTrue(viewModel.needsVersionRefresh)
+        XCTAssertFalse(viewModel.canSave)
+        let secondAttempt = await viewModel.save()
+        XCTAssertNil(secondAttempt)
+        XCTAssertEqual(client.capturedRequests.count, 1)
     }
+
+    func testRejectedOrderVersionCannotBeSentAgainUntilANewerReadSucceeds() async throws {
+        let current = try Self.decodeEnvelope(Self.envelopeJSON(status: "DRAFT", version: 7)).data
+        let client = PurchaseOrderMutationAPIClient(outcomes: [
+            .error(.server(statusCode: 409, code: "procurement_version_conflict", message: "stale", requestId: nil)),
+            .response(Self.envelopeJSON(status: "DRAFT", version: 7)),
+            .response(Self.envelopeJSON(status: "DRAFT", version: 8)),
+            .response(Self.envelopeJSON(status: "SENT", version: 9))
+        ])
+        let model = BusinessPurchaseOrderDetailViewModel(
+            organizationId: "org_1",
+            activeModules: [.modulePurchases],
+            effectivePermissions: [
+                BusinessProcurementPermission.purchaseOrdersView,
+                BusinessProcurementPermission.purchaseOrdersSend,
+                BusinessProcurementPermission.purchaseOrdersCostView
+            ],
+            purchaseOrder: current,
+            repository: BusinessProcurementAPIRepository(apiClient: client),
+            actionIdempotencyKeys: Self.actionKeys
+        )
+        _ = await model.perform(action: .send)
+        XCTAssertFalse(model.canSend)
+        _ = await model.perform(action: .send)
+        XCTAssertEqual(client.capturedRequests.count, 1)
+        await model.refresh()
+        XCTAssertFalse(model.canSend)
+        await model.refresh()
+        XCTAssertTrue(model.canSend)
+        XCTAssertEqual(client.capturedRequests.count, 3)
+        let result = await model.perform(action: .send)
+        XCTAssertEqual(result?.version, 9)
+        let request = try XCTUnwrap(client.capturedRequests.last)
+        XCTAssertEqual(try request.jsonObject()["expectedVersion"] as? Int, 8)
+    }
+
+    func testOnlyVersionFailuresBlockANormalTransportRetry() {
+        for code in ["procurement_version_conflict", "PROCUREMENT_INVALID_VERSION", "procurement_version_precondition_required"] {
+            XCTAssertTrue(APIError.server(statusCode: 409, code: code, message: "error", requestId: nil).requiresProcurementRefresh)
+        }
+        XCTAssertFalse(APIError.transport("offline").requiresProcurementRefresh)
+        XCTAssertFalse(APIError.server(statusCode: 409, code: "idempotency_conflict", message: "error", requestId: nil).requiresProcurementRefresh)
+    }
+
 
     func testSendUsesNumericVersionAndStableActionIdempotencyKeyOnRetry() async throws {
         let current = try Self.decodeEnvelope(

@@ -272,6 +272,11 @@ class BusinessSupplierDocumentFormViewModelTests: XCTestCase {
             viewModel.errorMessage,
             "El documento cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
         )
+        XCTAssertTrue(viewModel.needsVersionRefresh)
+        XCTAssertFalse(viewModel.canSave)
+        let secondAttempt = await viewModel.save()
+        XCTAssertNil(secondAttempt)
+        XCTAssertEqual(client.capturedRequests.count, 1)
     }
 
     func testConfirmUsesNumericVersionStableIdempotencyAndReturnedPayable() async throws {

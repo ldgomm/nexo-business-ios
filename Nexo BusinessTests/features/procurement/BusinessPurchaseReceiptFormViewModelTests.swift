@@ -464,6 +464,11 @@ class BusinessPurchaseReceiptFormViewModelTests: XCTestCase {
             viewModel.errorMessage,
             "La recepción cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
         )
+        XCTAssertTrue(viewModel.needsVersionRefresh)
+        XCTAssertFalse(viewModel.canSave)
+        let secondAttempt = await viewModel.save()
+        XCTAssertNil(secondAttempt)
+        XCTAssertEqual(client.capturedRequests.count, 1)
     }
 
     func testConfirmUsesNumericVersionAndStableIdempotencyKeyOnRetry() async throws {
@@ -661,6 +666,7 @@ class BusinessPurchaseReceiptFormViewModelTests: XCTestCase {
                     requestId: "req_version"
                 )
             ),
+            .response(Self.receiptEnvelopeJSON(status: "DRAFT", version: 8)),
             .error(
                 .server(
                     statusCode: 409,
@@ -672,7 +678,7 @@ class BusinessPurchaseReceiptFormViewModelTests: XCTestCase {
         ])
         let viewModel = makeDetailViewModel(
             receipt: draft,
-            permissions: [BusinessProcurementPermission.purchaseReceiptsConfirm],
+            permissions: [BusinessProcurementPermission.purchaseReceiptsView, BusinessProcurementPermission.purchaseReceiptsConfirm],
             client: client
         )
 
@@ -682,6 +688,12 @@ class BusinessPurchaseReceiptFormViewModelTests: XCTestCase {
             "La recepción cambió en el servidor. Actualiza el detalle antes de reintentar."
         )
 
+        XCTAssertFalse(viewModel.canConfirm)
+        _ = await viewModel.perform(action: .confirm)
+        XCTAssertEqual(client.capturedRequests.count, 1)
+        await viewModel.refresh()
+        XCTAssertTrue(viewModel.canConfirm)
+        XCTAssertEqual(client.capturedRequests.count, 2)
         _ = await viewModel.perform(action: .confirm)
         XCTAssertEqual(
             viewModel.errorMessage,
