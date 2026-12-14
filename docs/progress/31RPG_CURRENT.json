@@ -229,6 +229,57 @@
       "verified_at": "2026-12-14T01:05:39.049657+00:00",
       "version_required": true
     },
+    "catalog_category_evidence": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 733,
+      "checkpoint": "E426",
+      "confirmation": false,
+      "history": "CATALOG.ITEM.CATEGORY_CHANGED",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "mode": "READ_ONLY",
+      "native_cases": 662,
+      "new_native": 5,
+      "new_server": 6,
+      "permissions": [
+        "catalog.local.view",
+        "business.full_access",
+        "catalog.category.change"
+      ],
+      "pilot_writes": false,
+      "policy": "V226",
+      "scope": "ORGANIZATION",
+      "server_cases": 610,
+      "staging_checks": {
+        "access": false,
+        "active_products": 16,
+        "cases": {
+          "anonymous": 401,
+          "current": 403,
+          "extra": 400,
+          "override": 400
+        },
+        "coverage": {
+          "ambiguous": 0,
+          "missing_required": 0,
+          "missing_revision": 0,
+          "previous_changes": 0,
+          "related": 0,
+          "unlinked_csv": 0,
+          "unverified_adoption": 0,
+          "with_attributes": 0,
+          "with_category": 0
+        },
+        "requests": 4,
+        "result": "PASS",
+        "source_rows_checked": 0,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-14T02:13:43.106229+00:00"
+    },
     "catalog_category_preservation": {
       "attribute_types": [
         "TEXT",
@@ -894,7 +945,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E425",
+    "checkpoint": "E426",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1558,8 +1609,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E424",
-    "previous_scope": "31RPG.E. Add the existing supplier statement CSV endpoint for both apps. Require the active purchases module, explicit view and export permissions, the same organisation and branch scope as the statement and a recent sign-in. Include every movement in the chosen period, verify the totals and record a separate access receipt. Submit no pilot payment or balance command. Test authorised exports on synthetic records only.",
+    "previous_checkpoint": "E425",
+    "previous_scope": "31RPG.E. Require the current module.purchases setting and any active business profile for purchase orders, receipts, supplier records, debts, payments, statements and downloads. Keep all existing permissions and branch checks. Make Admin check the selected organisation and session before displaying purchasing controls. Exercise missing, expired, future, disabled and conflicting test configurations. No staging settings, schema or grants change.",
     "procurement_versions": {
       "active_catalog_units": 1,
       "authority": "business.full_access",
@@ -1859,7 +1910,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Require the current module.purchases setting and any active business profile for purchase orders, receipts, supplier records, debts, payments, statements and downloads. Keep all existing permissions and branch checks. Make Admin check the selected organisation and session before displaying purchasing controls. Exercise missing, expired, future, disabled and conflicting test configurations. No staging settings, schema or grants change.",
+    "scope": "31RPG.E. Check the current category and ancestors, effective attribute definitions, unit, adoption or CSV evidence, and audited revision history before changing a catalogue item. Surface the precise supported reasons for a refused classification without exposing database text. Keep existing authorisation, confirmation, import and publication rules intact. Compare private read-only reports with the pilot database. All changes to catalogue records use disposable test data only.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2802,13 +2853,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_PURCHASING_MODULE_SCOPE_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E425",
+  "cause": "E_CATALOG_CATEGORY_EVIDENCE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E426",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e425_validation_e9a99afcbcfe4e30962deb146f8eb400.zip",
-  "evidence_sha256": "b1cc973d48af07824c23a1fabc28124c1322ca427f8f368763ec3ea03253e11a",
+  "evidence_archive": "nexo_e426_validation_1b08ae82e88b44b092e4c0fe4b1644fa.zip",
+  "evidence_sha256": "0210a533bb642a8f36068aae09c4379ff3cae6e5fb969096d0354aa50580c728",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2833,15 +2884,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 657,
-    "admin_native_fresh": 657,
+    "admin_native": 662,
+    "admin_native_fresh": 662,
     "admin_native_reused": 0,
-    "http": 449,
-    "server_jvm": 604,
+    "http": 453,
+    "server_jvm": 610,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 604,
+    "server_jvm_fresh": 610,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-14T02:05:10.770454+00:00"
+  "verified_at": "2026-12-14T02:13:43.106229+00:00"
 }
