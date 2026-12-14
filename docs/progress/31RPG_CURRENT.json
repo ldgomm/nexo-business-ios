@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E418",
+    "checkpoint": "E419",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1510,8 +1510,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E417",
-    "previous_scope": "31RPG.E. Prevent a supplier payment or reversal from crossing the branch of its payable. Verify allocation totals and reversal links. Let authorised Admin and Business readers review original amounts and linked reversal evidence without counting a reversal as a second payment. Keep the existing payment and void commands, role requirements and ledger intact. R2 corrects the catalogue date mismatch found by R1. Both Business searches, sale preview and checkout now evaluate product, branch and activity validity using the UTC calendar agreed for imports and pricing. Verify exclusive end dates across four database time zones.",
+    "previous_checkpoint": "E418",
+    "previous_scope": "31RPG.E. Restore the existing Admin supplier editor with a read-only preview, exact name matches, scoped version checks, audit and retry. Preserve the original tax identifier, contact references, order snapshots, commercial terms and balances. Keep source links and existing statuses. Do not edit shared customer records or remove contacts.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1675,7 +1675,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Restore the existing Admin supplier editor with a read-only preview, exact name matches, scoped version checks, audit and retry. Preserve the original tax identifier, contact references, order snapshots, commercial terms and balances. Keep source links and existing statuses. Do not edit shared customer records or remove contacts.",
+    "scope": "31RPG.E. Review possible duplicate suppliers with organisation-wide access. Compare legal and trading names, current identifiers and email addresses. Return indicators without exposing private values. Let authorised staff record an explicit decision to keep two suppliers separate, retaining both original records and preventing reversal of a referenced import.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1821,6 +1821,49 @@
       "staging_permission_grants": 0,
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:46:14.871463+00:00"
+    },
+    "supplier_match_review": {
+      "active_catalog_units": 1,
+      "base_currency": "USD",
+      "business_cases": 608,
+      "checkpoint": "E419",
+      "decision": "business.full_access",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 555,
+      "new_native": 5,
+      "new_server": 5,
+      "pilot_writes": false,
+      "read": "suppliers.view",
+      "sensitive": "suppliers.sensitive_view",
+      "server_cases": 566,
+      "staging_checks": {
+        "can_decide": 3,
+        "cases": {
+          "anonymous": 401,
+          "cursor_0": 400,
+          "cursor_1": 400,
+          "cursor_2": 400,
+          "filter": 400,
+          "limit": 400,
+          "matches_0": 200,
+          "matches_1": 200,
+          "matches_2": 200,
+          "unknown": 404
+        },
+        "directed_matches": 0,
+        "requests": 10,
+        "result": "PASS",
+        "reviewed": 0,
+        "sample": 3,
+        "sensitive": 3,
+        "visible": 3,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "store": "foundation.merge_decisions",
+      "verified_at": "2026-12-14T00:42:16.899861+00:00"
     },
     "supplier_payment_evidence": {
       "active_catalog_units": 1,
@@ -2427,13 +2470,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_PROFILE_REVIEW_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E418",
+  "cause": "E_SUPPLIER_MATCH_REVIEW_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E419",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e418_validation_e444062720754d3e921b20084d65ec5e.zip",
-  "evidence_sha256": "0b1bbaa9db9c8f758dbb195bdc34b1f99af56b22620dd5633403b9f26041233f",
+  "evidence_archive": "nexo_e419_validation_1d69ab6c543344caa8d5b6f5f3839640.zip",
+  "evidence_sha256": "57538178f5b796bc3a3c0468a721c19c87cf7781a821f3ffb1ef0a2316c004d8",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2458,15 +2501,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 550,
-    "admin_native_fresh": 550,
+    "admin_native": 555,
+    "admin_native_fresh": 555,
     "admin_native_reused": 0,
-    "http": 312,
-    "server_jvm": 561,
+    "http": 322,
+    "server_jvm": 566,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 561,
+    "server_jvm_fresh": 566,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-14T00:32:30.479424+00:00"
+  "verified_at": "2026-12-14T00:42:16.899861+00:00"
 }
