@@ -208,6 +208,81 @@ class BusinessSupplierFormViewModelTests: XCTestCase {
         XCTAssertTrue(source.contains("onSupplierChanged"))
     }
 
+    func testSupplierEditKeepsExistingCurrencyAndRejectsAnUnrelatedConfirmation() async throws {
+        let eur = Self.updatedEnvelopeJSON.replacingOccurrences(of: "\"USD\"", with: "\"EUR\"")
+        let current = try JSONDecoder().decode(BusinessProcurementSupplierEnvelopeResponse.self, from: Data(eur.utf8)).data
+        let next = eur.replacingOccurrences(of: "\"version\":8", with: "\"version\":9")
+            .replacingOccurrences(of: "Ferretería Uno", with: "Ferretería actual")
+        let client = SupplierFormAPIClient(outcomes: [.response(next)])
+        let model = makeEditViewModel(supplier: current, client: client)
+        XCTAssertEqual(model.profileCurrency, "EUR")
+        model.tradeName = "Ferretería actual"
+        let updated = await model.save()
+        XCTAssertEqual(updated?.defaultCurrency, "EUR")
+        XCTAssertEqual(updated?.version, 9)
+        let body = try XCTUnwrap(client.capturedRequests.last).jsonObject()
+        XCTAssertEqual(body["defaultCurrency"] as? String, "EUR")
+        XCTAssertEqual(body["expectedVersion"] as? Int, 8)
+        let wrong = SupplierFormAPIClient(outcomes: [.response(next.replacingOccurrences(of: "EUR", with: "USD"))])
+        let other = makeEditViewModel(supplier: current, client: wrong)
+        other.tradeName = "Ferretería actual"
+        let refused = await other.save()
+        XCTAssertNil(refused)
+        XCTAssertTrue(other.needsRefresh)
+        XCTAssertFalse(other.canSave)
+    }
+
+    func testSupplierEditRetainsExistingContactAndCategoryAndRejectsChangedIdentificationBeforeSending() async {
+        let client = SupplierFormAPIClient(outcomes: [])
+        let row = Self.makeSupplier(contacts: [.init(id: "scon_known", name: "Market", role: nil,
+            email: nil, phone: nil, isPrimary: true, notes: nil)])
+        let form = makeEditViewModel(supplier: row, client: client)
+        form.addContact()
+        form.removeContacts(at: IndexSet([0, 1]))
+        XCTAssertEqual(form.contacts.map(\.serverId), ["scon_known"])
+        form.categoriesText = "other"
+        XCTAssertFalse(form.canSave)
+        form.categoriesText = "hardware, other"
+        XCTAssertTrue(form.canSave)
+        form.identificationNumber = "another"
+        let result = await form.save()
+        XCTAssertNil(result)
+        XCTAssertTrue(client.capturedRequests.isEmpty)
+        form.identificationNumber = row.identificationNumber ?? ""
+        form.email = ""
+        XCTAssertFalse(form.canSave)
+        form.concealDraft()
+        XCTAssertTrue(form.profileCurrency.isEmpty)
+        XCTAssertTrue(form.identificationNumber.isEmpty)
+    }
+
+    func testSupplierVersionConflictRequiresFreshDataBeforeResubmission() async {
+        let client = SupplierFormAPIClient(outcomes: [
+            .error(.server(statusCode: 409, code: "procurement_version_conflict", message: "Changed", requestId: nil))
+        ])
+        let form = makeEditViewModel(supplier: Self.makeSupplier(), client: client)
+        form.tradeName = "Updated"
+        let saved = await form.save()
+        XCTAssertNil(saved)
+        XCTAssertTrue(form.needsRefresh)
+        XCTAssertFalse(form.canSave)
+        let retry = await form.save()
+        XCTAssertNil(retry)
+        XCTAssertEqual(client.capturedRequests.count, 1)
+        XCTAssertFalse(form.isAccessDenied)
+    }
+
+    func testSupplierEditCannotClaimSuccessWhenResponseKeepsAnOldVersion() async throws {
+        let client = SupplierFormAPIClient(outcomes: [.response(Self.updatedEnvelopeJSON)])
+        let current = try JSONDecoder().decode(BusinessProcurementSupplierEnvelopeResponse.self,
+            from: Data(Self.updatedEnvelopeJSON.utf8)).data
+        let form = makeEditViewModel(supplier: current, client: client)
+        form.legalName = "New trade"
+        let result = await form.save()
+        XCTAssertNil(result)
+        XCTAssertTrue(form.needsRefresh)
+    }
+
     private func makeCreateViewModel(
         permissions: Set<String> = [BusinessProcurementPermission.suppliersCreate],
         client: SupplierFormAPIClient

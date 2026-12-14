@@ -9,6 +9,7 @@ import SwiftUI
 struct BusinessSupplierFormView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel: BusinessSupplierFormViewModel
+    @State private var reviewingEdit = false
     private let onSaved: (BusinessProcurementSupplierResponse) -> Void
 
     init(
@@ -39,6 +40,16 @@ struct BusinessSupplierFormView: View {
         .navigationTitle(viewModel.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isSaving)
+        .confirmationDialog("Confirmar cambios del proveedor", isPresented: $reviewingEdit, titleVisibility: .visible) {
+            if viewModel.hasCurrentAccess && viewModel.canSave {
+                Button("Confirmar cambios") { save() }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            if viewModel.hasCurrentAccess {
+                Text("Se conserva la moneda \(viewModel.profileCurrency). Los nuevos pedidos usarán las condiciones actualizadas. Los documentos y saldos anteriores se mantienen.")
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancelar") { dismiss() }
@@ -47,12 +58,7 @@ struct BusinessSupplierFormView: View {
 
             ToolbarItem(placement: .confirmationAction) {
                 Button {
-                    Task {
-                        if let supplier = await viewModel.save(), viewModel.hasCurrentAccess {
-                            onSaved(supplier)
-                            dismiss()
-                        }
-                    }
+                    if viewModel.isEditing { reviewingEdit = true } else { save() }
                 } label: {
                     if viewModel.isSaving {
                         ProgressView()
@@ -62,6 +68,15 @@ struct BusinessSupplierFormView: View {
                     }
                 }
                 .disabled(!viewModel.canSave)
+            }
+        }
+    }
+
+    private func save() {
+        Task {
+            if let supplier = await viewModel.save(), viewModel.hasCurrentAccess {
+                onSaved(supplier)
+                dismiss()
             }
         }
     }
@@ -89,16 +104,22 @@ struct BusinessSupplierFormView: View {
             TextField("Nombre comercial (opcional)", text: $viewModel.tradeName)
                 .textInputAutocapitalization(.words)
 
-            Picker("Tipo de identificación", selection: $viewModel.identificationKind) {
-                ForEach(BusinessSupplierIdentificationKind.allCases) { kind in
-                    Text(kind.title).tag(kind)
+            if viewModel.isEditing {
+                LabeledContent("Identificación", value: viewModel.identificationNumber.isEmpty ? "Sin identificación" : viewModel.identificationNumber)
+                Text("Este cambio conserva la identificación y la moneda del proveedor.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Picker("Tipo de identificación", selection: $viewModel.identificationKind) {
+                    ForEach(BusinessSupplierIdentificationKind.allCases) { kind in
+                        Text(kind.title).tag(kind)
+                    }
                 }
-            }
 
-            if viewModel.identificationKind != .none {
-                TextField("Número de identificación", text: $viewModel.identificationNumber)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
+                if viewModel.identificationKind != .none {
+                    TextField("Número de identificación", text: $viewModel.identificationNumber)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                }
             }
         }
     }
@@ -128,6 +149,7 @@ struct BusinessSupplierFormView: View {
             Text("Categorías")
         } footer: {
             Text("Separa cada categoría con coma o salto de línea.")
+            if viewModel.isEditing { Text("Añade categorías sin quitar las anteriores.") }
         }
     }
 
@@ -156,7 +178,7 @@ struct BusinessSupplierFormView: View {
             TextField("Notas de pago (opcional)", text: $viewModel.paymentTermsNotes, axis: .vertical)
                 .lineLimit(1...3)
 
-            LabeledContent("Moneda", value: "USD")
+            LabeledContent("Moneda", value: viewModel.profileCurrency)
         }
     }
 
@@ -186,6 +208,7 @@ struct BusinessSupplierFormView: View {
                     )
                 }
                 .padding(.vertical, 4)
+                .deleteDisabled(contact.serverId != nil)
             }
             .onDelete(perform: viewModel.removeContacts)
 

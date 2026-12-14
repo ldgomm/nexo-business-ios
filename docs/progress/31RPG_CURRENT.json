@@ -181,6 +181,54 @@
     "admin_bundle_identifier": "com.premierdarkcoffee.nexo.Nexo-Admin",
     "admin_minimum_ios": "27.0",
     "automated_subblock": "PASS",
+    "business_supplier_profile": {
+      "active_catalog_units": 1,
+      "audit": "PROCUREMENT.SUPPLIER.PROFILE_CHANGED",
+      "base_currency": "USD",
+      "business_cases": 612,
+      "checkpoint": "E421",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "moves_balances": false,
+      "native_cases": 562,
+      "new_native": 2,
+      "new_server": 5,
+      "pilot_writes": false,
+      "server_cases": 577,
+      "staging_checks": {
+        "cases": {
+          "admin_0": 200,
+          "admin_1": 200,
+          "admin_2": 200,
+          "anonymous": 401,
+          "business_0": 200,
+          "business_1": 200,
+          "business_2": 200,
+          "cursor": 400,
+          "date": 400,
+          "day_0": 200,
+          "day_1": 200,
+          "day_2": 200,
+          "detail_query": 400,
+          "limit": 400,
+          "list": 200,
+          "order": 400,
+          "unknown": 404
+        },
+        "history": 3,
+        "requests": 17,
+        "result": "PASS",
+        "sample": 3,
+        "sensitive": 3,
+        "visible": 3,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "update": "business.full_access",
+      "verified_at": "2026-12-14T01:05:39.049657+00:00",
+      "version_required": true
+    },
     "catalog_category_preservation": {
       "attribute_types": [
         "TEXT",
@@ -846,7 +894,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E420",
+    "checkpoint": "E421",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1510,8 +1558,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E419",
-    "previous_scope": "31RPG.E. Review possible duplicate suppliers with organisation-wide access. Compare legal and trading names, current identifiers and email addresses. Return indicators without exposing private values. Let authorised staff record an explicit decision to keep two suppliers separate, retaining both original records and preventing reversal of a referenced import.",
+    "previous_checkpoint": "E420",
+    "previous_scope": "31RPG.E. Let authorised staff review an inactive duplicate against an active supplier, inspect which original records will be kept and explicitly confirm the direction of the link. Keep commercial histories, balances, contacts and source references on the original profiles. Expose the primary supplier and related profiles, reject conflicting identifiers and prior decisions, and protect linked profiles from reuse.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1675,7 +1723,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Let authorised staff review an inactive duplicate against an active supplier, inspect which original records will be kept and explicitly confirm the direction of the link. Keep commercial histories, balances, contacts and source references on the original profiles. Expose the primary supplier and related profiles, reject conflicting identifiers and prior decisions, and protect linked profiles from reuse.",
+    "scope": "31RPG.E. Apply the existing Business supplier PUT with its required numeric version and current full-access restriction. Preserve the profile currency, identifier, contacts, supplier categories, customer links, commercial history and original import. Audit amendments in place. Reject unreviewed duplicate names. Keep authorised changes to terms for subsequent orders and check that obsolete Admin reviews are refused.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2515,13 +2563,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_SUPPLIER_LINK_REVIEW_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E420",
+  "cause": "E_BUSINESS_SUPPLIER_PROFILE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E421",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e420_validation_0ed1a53a338a4f19b5785fe0f47c1de8.zip",
-  "evidence_sha256": "4525f0f643f3425de4523ef28f03b1676c258ff2314c7afede0748af2b723a1c",
+  "evidence_archive": "nexo_e421_validation_4aaa84adc0434cf78f70ae071bf046fb.zip",
+  "evidence_sha256": "e3e618220a631045c685ccb9481e921d35f3fe4d086e727b591e09f0771ac21c",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2546,15 +2594,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 560,
-    "admin_native_fresh": 560,
+    "admin_native": 562,
+    "admin_native_fresh": 562,
     "admin_native_reused": 0,
-    "http": 335,
-    "server_jvm": 572,
+    "http": 352,
+    "server_jvm": 577,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 572,
+    "server_jvm_fresh": 577,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-14T00:54:02.012670+00:00"
+  "verified_at": "2026-12-14T01:05:39.049657+00:00"
 }

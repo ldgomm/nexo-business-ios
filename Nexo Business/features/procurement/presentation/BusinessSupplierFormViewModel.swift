@@ -184,6 +184,8 @@ class BusinessSupplierFormViewModel {
     var hasCurrentAccess: Bool { !isRetired && accessValidationMessage == nil }
     func concealDraft() {
         isRetired = true; saveRequest = nil; isSaving = false; saved = nil; message = nil
+        original = nil
+        originalInput = nil
         draft_legalName = ""
         draft_tradeName = ""
         draft_identificationKind = .none
@@ -200,6 +202,10 @@ class BusinessSupplierFormViewModel {
         draft_notes = ""
     }
 
+    private var original: BusinessProcurementSupplierResponse?
+    private var originalInput: BusinessProcurementSupplierWriteRequest?
+    private(set) var needsRefresh = false
+    var profileCurrency: String { hasCurrentAccess ? (original?.defaultCurrency ?? "USD") : "" }
     private let supplierId: String?
     private let expectedVersion: Int64?
     private let hasCompleteSensitiveSnapshot: Bool
@@ -228,6 +234,7 @@ class BusinessSupplierFormViewModel {
         self.hasCompleteSensitiveSnapshot = supplier == nil || supplier?.contacts != nil
         self.createIdempotencyKey = createIdempotencyKey ?? .generate(prefix: "supplier-create")
 
+        if hasCompleteSensitiveSnapshot && hasCurrentAccess { original = supplier }
         legalName = supplier?.legalName ?? ""
         tradeName = supplier?.tradeName ?? ""
         identificationKind = BusinessSupplierIdentificationKind(
@@ -251,6 +258,7 @@ class BusinessSupplierFormViewModel {
         paymentTermsLabel = supplier?.paymentTerms.label ?? ""
         paymentTermsNotes = supplier?.paymentTerms.notes ?? ""
         notes = supplier?.notes ?? ""
+        if original != nil { originalInput = makeRequest() }
     }
 
     var isEditing: Bool {
@@ -285,7 +293,7 @@ class BusinessSupplierFormViewModel {
             guard hasCompleteSensitiveSnapshot else {
                 return "Actualiza el detalle antes de editar para no sobrescribir datos protegidos."
             }
-            guard let expectedVersion, expectedVersion > 0 else {
+            guard let expectedVersion, expectedVersion > 0, expectedVersion < Int64.max else {
                 return "No se encontró una versión válida del proveedor."
             }
         } else if !accessPolicy.allows(BusinessProcurementPermission.suppliersCreate) {
@@ -299,6 +307,23 @@ class BusinessSupplierFormViewModel {
             return "Ingresa la razón social del proveedor."
         }
 
+        if needsRefresh { return refreshMessage }
+        if let original {
+            guard profileCurrency.range(of: #"^[A-Z]{3}\z"#, options: .regularExpression) != nil else {
+                return "Comprueba la moneda en la ficha actual."
+            }
+            guard (original.identificationType ?? "") == identificationKind.rawValue,
+                  original.identificationNumber == optional(identificationNumber) else {
+                return "La identificación se conserva al editar esta ficha."
+            }
+            guard Set(original.categories).isSubset(of: Set(normalizedCategories)) else {
+                return "Conserva las categorías que ya tiene el proveedor."
+            }
+            guard contacts.compactMap(\.serverId).sorted() == (original.contacts ?? []).map(\.id).sorted(),
+                  original.email == nil || optional(email) != nil, original.phone == nil || optional(phone) != nil else {
+                return "Conserva las personas, el correo y el teléfono existentes."
+            }
+        }
         let hasIdentificationNumber = !normalized(identificationNumber).isEmpty
         if identificationKind == .none, hasIdentificationNumber {
             return "Selecciona el tipo de identificación o elimina el número."
@@ -337,6 +362,7 @@ class BusinessSupplierFormViewModel {
     func removeContacts(at offsets: IndexSet) {
         guard hasCurrentAccess, !isSaving else { return }
         for index in offsets.sorted(by: >) where contacts.indices.contains(index) {
+            guard contacts[index].serverId == nil else { continue }
             contacts.remove(at: index)
         }
     }
@@ -386,6 +412,16 @@ class BusinessSupplierFormViewModel {
             guard saveRequest == operation, hasCurrentAccess, !Task.isCancelled else { return nil }
             guard !response.data.id.isEmpty, supplierId == nil || response.data.id == supplierId else {
                 errorMessage = "El servidor devolvió otro proveedor."; return nil
+            }
+            if let original {
+                guard response.data.defaultCurrency == original.defaultCurrency, response.data.contacts != nil,
+                      response.data.identificationType == original.identificationType,
+                      response.data.identificationNumber == original.identificationNumber,
+                      response.data.version == original.version + 1 || (response.data == original && request == originalInput) else {
+                    needsRefresh = true
+                    errorMessage = refreshMessage
+                    return nil
+                }
             }
             saved = response.data
             if response.meta.idempotencyReplayed == true {
@@ -454,7 +490,7 @@ class BusinessSupplierFormViewModel {
                 )
             },
             paymentTerms: terms,
-            defaultCurrency: "USD",
+            defaultCurrency: profileCurrency,
             notes: optional(notes),
             expectedVersion: expectedVersion
         )
@@ -468,11 +504,28 @@ class BusinessSupplierFormViewModel {
         return Array(Set(values)).sorted()
     }
 
+    private var refreshMessage: String {
+        "El proveedor cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
+    }
+
     private func supplierErrorMessage(_ error: APIError) -> String {
         let code = error.code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch code {
-        case "procurement_version_conflict", "procurement_version_precondition_required":
-            return "El proveedor cambió en el servidor. Cierra este formulario, actualiza el detalle e inténtalo nuevamente."
+        case "procurement_version_conflict", "procurement_version_precondition_required", "supplier_profile_version_changed",
+             "supplier_profile_currency", "supplier_profile_review_changed", "supplier_profile_identity":
+            needsRefresh = true
+            return refreshMessage
+        case "supplier_profile_match_review_required":
+            return "Hay otros proveedores con ese nombre. Revisa las coincidencias en Admin."
+        case "supplier_profile_shared_party":
+            return "El proveedor comparte sus datos con un cliente. Conserva el nombre, el teléfono y el correo."
+        case "supplier_profile_unchanged":
+            return "La ficha no tiene cambios."
+        case "supplier_link_archived":
+            needsRefresh = true
+            return "La ficha está vinculada. Consulta el proveedor principal en Admin."
+        case "supplier_profile_category_removal", "supplier_profile_contact_review":
+            return "Conserva las categorías y los contactos que ya están registrados."
         case "procurement_duplicate_supplier_identification":
             return "Ya existe un proveedor con esa identificación."
         default:
