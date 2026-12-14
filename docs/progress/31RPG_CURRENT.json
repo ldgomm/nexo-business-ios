@@ -1072,7 +1072,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E428",
+    "checkpoint": "E429",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1736,8 +1736,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E427",
-    "previous_scope": "31RPG.E. Reconstruct the original imported draft and every intervening approved category or price change. Require a matching receipt, revision, version, lineage, current category rules, amount and source fingerprint. Show the category history in Admin before activation. Preserve private visibility and stock, prevent reversal of an edited batch and verify separate stock set-up. No pilot commands or schema changes.",
+    "previous_checkpoint": "E428",
+    "previous_scope": "31RPG.E. Make the same item and scope produce matching fingerprints during submission, moderation, publication and withdrawal regardless of the JDBC time zone. In Admin cross-check the latest history with the current external state, including approvals at the same version. Exercise a classified CSV product through the independent moderator and verify that a later classification cannot reuse a past approval. Check staging reads against independent database counts. No external publishing on staging or changes to roles.",
     "procurement_versions": {
       "active_catalog_units": 1,
       "authority": "business.full_access",
@@ -2037,7 +2037,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Make the same item and scope produce matching fingerprints during submission, moderation, publication and withdrawal regardless of the JDBC time zone. In Admin cross-check the latest history with the current external state, including approvals at the same version. Exercise a classified CSV product through the independent moderator and verify that a later classification cannot reuse a past approval. Check staging reads against independent database counts. No external publishing on staging or changes to roles.",
+    "scope": "31RPG.E. Read the selected branch and warehouse under existing inventory scope and the current operator’s active whole-warehouse assignments in one snapshot. Combine concurrent terms by operation. Show expiry in Admin, refresh automatically and discard stale responses. Include all eight warehouse suites and the scoped inventory read tests. Compare the assigned location with staging using read-only requests. No changes to stock, assignments or permissions.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2584,6 +2584,42 @@
       "validity": "INCLUSIVE_START_EXCLUSIVE_END",
       "verified_at": "2026-12-03T22:52:53.293064+00:00"
     },
+    "warehouse_assignment_operations": {
+      "active_catalog_units": 1,
+      "authority": "CURRENT_OPERATOR",
+      "base_currency": "USD",
+      "business_cases": 733,
+      "checkpoint": "E429",
+      "coverage": "CURRENT_WHOLE_WAREHOUSE_HANDLING",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "membership": "EXISTING_INVENTORY_READ",
+      "native_cases": 726,
+      "new_native": 6,
+      "new_server": 4,
+      "scope": "ASSIGNED_WAREHOUSE",
+      "server_cases": 633,
+      "staging_checks": {
+        "cases": {
+          "actorId": 400,
+          "anonymous": 401,
+          "asOf": 400,
+          "locationId": 400,
+          "location_0": 403,
+          "permission": 400,
+          "report_0": 403
+        },
+        "requests": 7,
+        "result": "PASS",
+        "visible": 0,
+        "warehouses": 1,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "verified_at": "2026-12-14T02:43:08.260409+00:00",
+      "writes": false
+    },
     "warehouse_branch_default": {
       "approval": "SET_BRANCH_DEFAULT",
       "customer_import_regression": 1,
@@ -2980,13 +3016,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_CATALOG_DISCOVERY_RECONCILIATION_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E428",
+  "cause": "E_WAREHOUSE_ASSIGNMENT_OPERATIONS_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E429",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e428_validation_2b5fd187665844eb9b9a2e8984794142.zip",
-  "evidence_sha256": "0e72006c67acf72b48d35f9edf8ab7ac9d53f3e55e3c09884edec72ed964a2c3",
+  "evidence_archive": "nexo_e429_validation_3f8280533ee74621ba8a410765a534d0.zip",
+  "evidence_sha256": "0b0c02b22370bf27a0ecaa5da7f233f24116d8bdfad6966363f5802648d87e23",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -3011,15 +3047,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 671,
-    "admin_native_fresh": 671,
+    "admin_native": 726,
+    "admin_native_fresh": 726,
     "admin_native_reused": 0,
-    "http": 513,
-    "server_jvm": 620,
+    "http": 520,
+    "server_jvm": 633,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 620,
+    "server_jvm_fresh": 633,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-14T02:33:28.399160+00:00"
+  "verified_at": "2026-12-14T02:43:08.260409+00:00"
 }
