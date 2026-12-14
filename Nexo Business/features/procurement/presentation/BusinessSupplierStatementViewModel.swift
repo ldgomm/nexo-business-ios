@@ -259,7 +259,10 @@ class BusinessSupplierStatementViewModel {
                 filters: filters
             )
             guard readRequest == operation, generation == accessScope.generation, !Task.isCancelled else { return }
-            guard accepts(response, filters: filters) else {
+            guard accepts(response, filters: filters),
+                  response.validStatementPage(after: reset ? [] : stored_lines,
+                      opening: reset ? nil : stored_openingBalance, closing: reset ? nil : stored_closingBalance,
+                      filters: filters) else {
                 errorMessage = "El servidor devolvió un estado de cuenta de otro contexto. No se mezclaron saldos ni movimientos."
                 return
             }
@@ -461,6 +464,9 @@ extension BusinessProcurementSupplierStatementLineResponse {
         switch sourceType.uppercased() {
         case "SUPPLIER_DOCUMENT": return "Documento de proveedor"
         case "SUPPLIER_PAYMENT": return "Pago a proveedor"
+        case "SOURCE_PAYMENT": return "Pago al registrar el documento"
+        case "PAYMENT_ALLOCATION": return "Pago aplicado"
+        case "PAYMENT_ALLOCATION_REVERSAL": return "Reversión de pago"
         case "PAYABLE": return "Cuenta por pagar"
         case "OPENING_BALANCE": return "Saldo inicial"
         case "ADJUSTMENT": return "Ajuste operativo"

@@ -441,6 +441,58 @@ class BusinessSupplierStatementViewModelTests: XCTestCase {
         XCTAssertFalse(viewSource.contains("NavigationLink"))
     }
 
+    func testStatementAcceptsThePreviousClosingAmountAsAnOpeningAndShowsTheReversalSeparately() async throws {
+        let applied = Self.lineJSON(id: "s2", occurredAt: "2026-07-16T00:00:00Z", sourceType: "PAYMENT_ALLOCATION",
+                                    description: "Pago", charge: "0", credit: "0.001", runningBalance: "59.999")
+        let reversed = Self.lineJSON(id: "s3", occurredAt: "2026-07-16T00:00:01.456123Z", sourceType: "PAYMENT_ALLOCATION_REVERSAL",
+                                     description: "Reversión", charge: "0.001", credit: "0", runningBalance: "60")
+        let second = Self.statementJSON(lines: [applied, reversed], openingBalance: "60.00", closingBalance: "60",
+                                        nextCursor: nil, hasMore: false)
+        let model = makeViewModel(client: QueuedSupplierStatementsAPIClient(responses: [Self.firstPageJSON, second]))
+        await model.loadIfNeeded()
+        let first = try XCTUnwrap(model.lines.first)
+        await model.loadNextPageIfNeeded(currentLine: first)
+        XCTAssertEqual(model.lines.map(\.id), ["stmt_1", "s2", "s3"])
+        XCTAssertEqual(model.lines.last?.businessSupplierStatementSourceName, "Reversión de pago")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.closingBalance?.amount, "60")
+    }
+
+    func testStatementRejectsBrokenContinuityDuplicateIdentifiersAndConflictingReplays() async throws {
+        let bill = Self.lineJSON(id: "stmt_1", occurredAt: "2026-07-15T15:00:00Z", sourceType: "SUPPLIER_DOCUMENT",
+                                 description: "Different invoice", charge: "50", credit: "0", runningBalance: "60")
+        let applied = Self.lineJSON(id: "s2", occurredAt: "2026-07-16T00:00:00Z", sourceType: "PAYMENT_ALLOCATION",
+                                    description: "Pago", charge: "0", credit: "20", runningBalance: "40")
+        let invalid = [
+            Self.statementJSON(lines: [applied], openingBalance: "59", closingBalance: "40", nextCursor: nil, hasMore: false),
+            Self.statementJSON(lines: [bill, applied], openingBalance: "10.00", closingBalance: "40", nextCursor: nil, hasMore: false),
+            Self.statementJSON(lines: [applied, applied], openingBalance: "60.00", closingBalance: "40", nextCursor: nil, hasMore: false),
+            Self.statementJSON(lines: [applied], openingBalance: "60.00", closingBalance: "40", nextCursor: "cursor_2", hasMore: true)
+        ]
+        for page in invalid {
+            let model = makeViewModel(client: QueuedSupplierStatementsAPIClient(responses: [Self.firstPageJSON, page]))
+            await model.loadIfNeeded()
+            let first = try XCTUnwrap(model.lines.first)
+            await model.loadNextPageIfNeeded(currentLine: first)
+            XCTAssertEqual(model.lines, [first])
+            XCTAssertEqual(model.closingBalance?.amount, "60.00")
+            XCTAssertNotNil(model.errorMessage)
+        }
+    }
+
+    func testStatementRejectsInvalidMonetaryRepresentationsAndSignsBeforeShowingAnyAmount() async {
+        for amount in ["50.00extra", "5e1", "50,00", "50.0000000", "-50", "49.999999"] {
+            let bill = Self.lineJSON(id: "stmt_1", occurredAt: "2026-07-15T15:00:00Z", sourceType: "SUPPLIER_DOCUMENT",
+                                     description: "Factura", charge: amount, credit: "0", runningBalance: "60")
+            let page = Self.statementJSON(lines: [bill], openingBalance: "10", closingBalance: "60", nextCursor: nil, hasMore: false)
+            let model = makeViewModel(client: QueuedSupplierStatementsAPIClient(responses: [page]))
+            await model.loadIfNeeded()
+            XCTAssertFalse(model.hasLoaded)
+            XCTAssertNil(model.closingBalance)
+            XCTAssertNotNil(model.errorMessage)
+        }
+    }
+
     private func makeViewModel(
         activeModules: Set<ModuleCode> = [.modulePurchases],
         permissions: Set<String> = [

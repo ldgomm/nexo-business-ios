@@ -328,7 +328,8 @@ private enum SupplierAccessFixture {
             sourceId: "doc", description: "Documento privado", charge: balance, credit: .init(amount: "0.00", currency: currency),
             runningBalance: balance, currency: currency, auditResourceType: "SUPPLIER_DOCUMENT", auditResourceId: "doc")
         return .init(supplierId: supplier, branchId: branch, currency: currency, from: from, to: to, asOf: asOf,
-            openingBalance: balance, lines: [line], closingBalance: balance, nextCursor: "next", hasMore: true)
+            openingBalance: .init(amount: "0.00", currency: currency), lines: [line],
+            closingBalance: balance, nextCursor: "next", hasMore: true)
     }
     static func file() -> BusinessProcurementDownloadedFile {
         .init(localURL: URL(fileURLWithPath: "/tmp/supplier-access-test.csv"), fileName: "statement.csv", contentType: "text/csv", sizeBytes: 12, responseHeaders: [:])
