@@ -846,7 +846,7 @@
       "target": "EFFECTIVE_CATALOG_UNIT_VERSION",
       "verified_at": "2026-12-13T20:41:10.602298+00:00"
     },
-    "checkpoint": "E416",
+    "checkpoint": "E417",
     "customer_credit_preview": {
       "limit_persisted": false,
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1510,8 +1510,8 @@
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:59:08.176910+00:00"
     },
-    "previous_checkpoint": "E415",
-    "previous_scope": "31RPG.E. Keep invoice and expense lines within their selected purchase order or receipt. Recheck supplier, branch, currency, product and unit on creation, editing and confirmation. Capture the original payment terms for new documents in the existing audit journal. Show an authorised Admin reader the source and the suggested date alongside the agreed date. Keep historical records, the payable engine and inventory intact.",
+    "previous_checkpoint": "E416",
+    "previous_scope": "31RPG.E. Enable existing read-only Admin payable lists, details and ageing. Reconcile confirmed supplier documents, payments and reversals. Apply branch and audit permissions, one currency per ageing report and the organisation’s local date. Use the exact payable in invoice responses. Preserve amounts and payment commands.",
     "purchase_order_receiving": {
       "accepted_excess_per_linked_line": "0",
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1675,7 +1675,7 @@
       "verified_at": "2026-12-13T23:11:23.411486+00:00",
       "warehouse_operation": "DELIVER"
     },
-    "scope": "31RPG.E. Enable existing read-only Admin payable lists, details and ageing. Reconcile confirmed supplier documents, payments and reversals. Apply branch and audit permissions, one currency per ageing report and the organisation’s local date. Use the exact payable in invoice responses. Preserve amounts and payment commands.",
+    "scope": "31RPG.E. Prevent a supplier payment or reversal from crossing the branch of its payable. Verify allocation totals and reversal links. Let authorised Admin and Business readers review original amounts and linked reversal evidence without counting a reversal as a second payment. Keep the existing payment and void commands, role requirements and ledger intact. R2 corrects the catalogue date mismatch found by R1. Both Business searches, sale preview and checkout now evaluate product, branch and activity validity using the UTC calendar agreed for imports and pricing. Verify exclusive end dates across four database time zones.",
     "status": "IN_PROGRESS",
     "stock_context_filters": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -1821,6 +1821,56 @@
       "staging_permission_grants": 0,
       "staging_product_writes": 0,
       "verified_at": "2026-12-13T23:46:14.871463+00:00"
+    },
+    "supplier_payment_evidence": {
+      "active_catalog_units": 1,
+      "adjustment": "EXISTING_COMMANDS_ONLY",
+      "audit": "procurement.audit_view",
+      "base_currency": "USD",
+      "business_cases": 552,
+      "catalogue_calendar": "UTC",
+      "checkpoint": "E417",
+      "manual": "PENDING_GROUPED_E_SESSION",
+      "native_cases": 483,
+      "new_native": 4,
+      "new_server": 6,
+      "permission": "supplier_payments.view",
+      "pilot_writes": false,
+      "read_only_admin": true,
+      "sensitive": "supplier_payments.sensitive_view",
+      "server_cases": 551,
+      "staging_checks": {
+        "applications": 3,
+        "cases": {
+          "anonymous": 401,
+          "business": 200,
+          "invalid": 400,
+          "invalid_date": 400,
+          "missing": 404,
+          "page": 200,
+          "payment_0": 200,
+          "payment_1": 200,
+          "payment_2": 200,
+          "scope": 400
+        },
+        "requests": 10,
+        "result": "PASS",
+        "reversals": 3,
+        "sample": 3,
+        "visible": 3,
+        "voided": 3,
+        "writes": 0
+      },
+      "staging_items": 16,
+      "staging_permission_grants": 0,
+      "staging_product_writes": 0,
+      "time_zones_tested": [
+        "UTC",
+        "America/Guayaquil",
+        "Pacific/Kiritimati",
+        "Etc/GMT+12"
+      ],
+      "verified_at": "2026-12-14T00:17:12.592435+00:00"
     },
     "supplier_payment_terms": {
       "manual": "PENDING_GROUPED_E_SESSION",
@@ -2327,13 +2377,13 @@
     "D"
   ],
   "active_context_captured_without_prior_content_hash": {},
-  "cause": "E_PAYABLE_REVIEW_VERIFIED_COMMITTED_PUSHED",
-  "checkpoint": "E416",
+  "cause": "E_SUPPLIER_PAYMENT_EVIDENCE_VERIFIED_COMMITTED_PUSHED",
+  "checkpoint": "E417",
   "close_allowed": false,
   "commit_policy": "Commit each validated change as José Ruiz and verify it on the configured remote branch.",
   "completed": 4,
-  "evidence_archive": "nexo_e416_validation_9cdbd81e654e4eeeabd765572b465456.zip",
-  "evidence_sha256": "4152100db5f80ee6e6b410fc21cbd1f5a27ce75ac3814d3c086e457a603447a2",
+  "evidence_archive": "nexo_e417_validation_393589be9e604b159fb35b371c4e656f.zip",
+  "evidence_sha256": "44497a9c54269179872a86afec44391a8f7b28d9b16167f97a6289167413f4ba",
   "git_publication": {
     "author": "José Ruiz",
     "committer": "José Ruiz",
@@ -2358,15 +2408,15 @@
   "schema_version": 1,
   "total": 11,
   "validation": {
-    "admin_native": 455,
-    "admin_native_fresh": 455,
+    "admin_native": 483,
+    "admin_native_fresh": 483,
     "admin_native_reused": 0,
-    "http": 287,
-    "server_jvm": 521,
+    "http": 297,
+    "server_jvm": 551,
     "server_jvm_execution": "FRESH",
-    "server_jvm_fresh": 521,
+    "server_jvm_fresh": 551,
     "server_jvm_reused": 0,
     "swift_postgresql": 18
   },
-  "verified_at": "2026-12-13T23:59:08.176910+00:00"
+  "verified_at": "2026-12-14T00:17:12.592435+00:00"
 }
